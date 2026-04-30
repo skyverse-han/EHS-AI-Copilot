@@ -1,0 +1,35 @@
+appId: com.compliance-vault.app
+productName: ComplianceVault
+copyright: Copyright © 2026 ComplianceVault
+
+# 打包配置
+win:
+  target:
+    - nsis
+    - msi
+  icon: build/icon.ico
+
+mac:
+  target:
+    - dmg
+  icon: build/icon.icns
+
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: build/icon.png
+
+# 资源文件
+files:
+  - dist/**/*
+  - models/**/*
+
+# 构建目录
+buildResources: build
+
+# 发布配置
+publish:
+  provider: github
+  repo: compliance-vault/app
+  private: false

@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 深色主题配色 */
+:root {
+  /* 背景层次（三级灰度递进） */
+  --bg-darkest: #1a1a2e;
+  --bg-dark: #16213e;
+  --bg-medium: #1a1a2e;
+  --bg-card: #0f3460;
+  --bg-hover: #1a3a5c;
+  --bg-active: #1e3a5f;
+
+  /* 文字层次 */
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --text-heading: #f1f5f9;
+
+  /* 品牌强调色 */
+  --accent-primary: #3b82f6;
+  --accent-purple: #8b5cf6;
+  --accent-cyan: #06b6d4;
+
+  /* 语义色 */
+  --success: #22c55e;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --info: #3b82f6;
+
+  /* 推理模式色 */
+  --local-model: #8b5cf6;
+  --api-model: #06b6d4;
+
+  /* 边框与分隔 */
+  --border: #334155;
+  --border-light: #1e293b;
+  --divider: #475569;
+
+  /* 图谱专用色 */
+  --graph-node-regulation: #8b5cf6;
+  --graph-node-standard: #06b6d4;
+  --graph-node-article: #3b82f6;
+  --graph-node-keyword: #f59e0b;
+  --graph-node-current: #22c55e;
+  --graph-link: #475569;
+  --graph-link-highlight: #3b82f6;
+}
+
+/* 浅色主题配色 */
+.light {
+  /* 背景层次 */
+  --bg-darkest: #f8fafc;
+  --bg-dark: #f1f5f9;
+  --bg-medium: #e2e8f0;
+  --bg-card: #ffffff;
+  --bg-hover: #f1f5f9;
+  --bg-active: #e2e8f0;
+
+  /* 文字层次 */
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+  --text-muted: #94a3b8;
+  --text-heading: #0f172a;
+
+  /* 边框与分隔 */
+  --border: #e2e8f0;
+  --border-light: #f1f5f9;
+  --divider: #cbd5e1;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: var(--bg-dark);
+  color: var(--text-primary);
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+    monospace;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-darkest);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--divider);
+}
