@@ -1,0 +1,110 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { TabInfo, GraphFilter } from '../types';
+
+interface UIState {
+  // 面板状态
+  leftPanelCollapsed: boolean;
+  rightPanelCollapsed: boolean;
+
+  // 标签页
+  openTabs: TabInfo[];
+  activeTabId: string | null;
+
+  // 图谱过滤
+  graphFilter: GraphFilter;
+  graphFocusNodeId: string | null;
+  hoveredNodeId: string | null;
+
+  // 设置弹窗
+  showSettings: boolean;
+
+  // Actions
+  toggleLeftPanel: () => void;
+  toggleRightPanel: () => void;
+  openTab: (regulationFileId: string, title: string) => void;
+  closeTab: (tabId: string) => void;
+  setActiveTab: (tabId: string | null) => void;
+  setGraphFilter: (filter: Partial<GraphFilter>) => void;
+  setGraphFocusNode: (nodeId: string | null) => void;
+  setHoveredNode: (nodeId: string | null) => void;
+  setShowSettings: (show: boolean) => void;
+  isTabOpen: (regulationFileId: string) => string | null;
+}
+
+export const useUIStore = create<UIState>()(
+  persist(
+    (set, get) => ({
+      leftPanelCollapsed: false,
+      rightPanelCollapsed: false,
+      openTabs: [],
+      activeTabId: null,
+      graphFilter: {
+        searchText: '',
+        nodeTypes: ['regulation', 'standard', 'article', 'keyword'],
+        statusFilter: ['compliant', 'non_compliant', 'pending', 'unjudged'],
+        minSimilarity: 0.3,
+        focusNodeId: null,
+        depth: 2,
+      },
+      graphFocusNodeId: null,
+      hoveredNodeId: null,
+      showSettings: false,
+
+      toggleLeftPanel: () => set(s => ({ leftPanelCollapsed: !s.leftPanelCollapsed })),
+      toggleRightPanel: () => set(s => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
+
+      openTab: (regulationFileId, title) => {
+        const state = get();
+        const existing = state.openTabs.find(t => t.regulationFileId === regulationFileId);
+        if (existing) {
+          set({ activeTabId: existing.id });
+          return;
+        }
+        const newTab: TabInfo = {
+          id: `tab-${Date.now()}`,
+          regulationFileId,
+          title,
+        };
+        set(s => ({
+          openTabs: [...s.openTabs, newTab],
+          activeTabId: newTab.id,
+        }));
+      },
+
+      closeTab: (tabId) => {
+        set(s => {
+          const newTabs = s.openTabs.filter(t => t.id !== tabId);
+          let newActive = s.activeTabId;
+          if (s.activeTabId === tabId) {
+            newActive = newTabs.length > 0 ? newTabs[newTabs.length - 1].id : null;
+          }
+          return { openTabs: newTabs, activeTabId: newActive };
+        });
+      },
+
+      setActiveTab: (tabId) => set({ activeTabId: tabId }),
+
+      setGraphFilter: (filter) => set(s => ({
+        graphFilter: { ...s.graphFilter, ...filter },
+      })),
+
+      setGraphFocusNode: (nodeId) => set({ graphFocusNodeId: nodeId }),
+      setHoveredNode: (nodeId) => set({ hoveredNodeId: nodeId }),
+      setShowSettings: (show) => set({ showSettings: show }),
+
+      isTabOpen: (regulationFileId) => {
+        const tab = get().openTabs.find(t => t.regulationFileId === regulationFileId);
+        return tab ? tab.id : null;
+      },
+    }),
+    {
+      name: 'compliance-vault-ui',
+      partialize: (state) => ({
+        leftPanelCollapsed: state.leftPanelCollapsed,
+        rightPanelCollapsed: state.rightPanelCollapsed,
+        graphFilter: state.graphFilter,
+      }),
+    }
+  )
+);

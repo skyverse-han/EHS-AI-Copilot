@@ -1,11 +1,46 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import electron from 'vite-plugin-electron';
 import path from 'path';
 
-// https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    electron([
+      {
+        entry: 'src/main/main.ts',
+        vite: {
+          build: {
+            outDir: 'dist',
+            rollupOptions: {
+              external: [
+                'electron',
+                'better-sqlite3',
+                'onnxruntime-node',
+                'electron-log',
+                'fs-extra',
+                'archiver',
+                'extract-zip',
+              ],
+            },
+          },
+        },
+      },
+      {
+        entry: 'src/preload/preload.ts',
+        onstart(args) {
+          args.reload();
+        },
+        vite: {
+          build: {
+            outDir: 'dist',
+            rollupOptions: {
+              external: ['electron'],
+            },
+          },
+        },
+      },
+    ]),
   ],
   build: {
     outDir: 'dist',

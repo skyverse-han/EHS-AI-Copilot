@@ -1,177 +1,257 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { RegulationArticle } from '../../types';
+import ReasoningPanel from '../ReasoningPanel';
 
 interface ArticleTableProps {
   articles: RegulationArticle[];
-  onUpdateStatus: (articleId: string, isCompliant: boolean | null, method: 'manual' | 'auto', confidence?: number) => void;
-  onUpdateNote: (articleId: string, note: string) => void;
+  onUpdateStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => void;
+  onUpdateNote: (articleId: string, notes: string) => void;
 }
 
+const ROW_HEIGHT = 72;
+const BUFFER = 5;
+
 const ArticleTable: React.FC<ArticleTableProps> = ({ articles, onUpdateStatus, onUpdateNote }) => {
-  const [expandedArticleId, setExpandedArticleId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [noteValue, setNoteValue] = useState('');
+  const [scrollTop, setScrollTop] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(600);
+  const [filter, setFilter] = useState<'all' | 'compliant' | 'non-compliant' | 'not-applicable' | 'pending'>('all');
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  const toggleExpand = (articleId: string) => {
-    setExpandedArticleId(expandedArticleId === articleId ? null : articleId);
+  useEffect(() => {
+    if (containerRef.current) {
+      const observer = new ResizeObserver(entries => {
+        for (const entry of entries) {
+          setContainerHeight(entry.contentRect.height);
+        }
+      });
+      observer.observe(containerRef.current);
+      return () => observer.disconnect();
+    }
+  }, []);
+
+  const filteredArticles = articles.filter(a => {
+    switch (filter) {
+      case 'compliant': return a.isCompliant === true;
+      case 'non-compliant': return a.isCompliant === false;
+      case 'not-applicable': return a.isCompliant === 'not_applicable';
+      case 'pending': return a.isCompliant === null;
+      default: return true;
+    }
+  });
+
+  const expandedIndex = expandedId ? filteredArticles.findIndex(a => a.id === expandedId) : -1;
+
+  const getRowTop = useCallback((index: number) => {
+    let top = index * ROW_HEIGHT;
+    if (expandedIndex >= 0 && index > expandedIndex) {
+      top += 200;
+    }
+    return top;
+  }, [expandedIndex]);
+
+  const totalHeight = filteredArticles.length * ROW_HEIGHT + (expandedIndex >= 0 ? 200 : 0);
+  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - BUFFER);
+  const endIndex = Math.min(filteredArticles.length, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + BUFFER);
+
+  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    setScrollTop(e.currentTarget.scrollTop);
+  }, []);
+
+  const getStatusDisplay = (isCompliant: boolean | null | 'not_applicable') => {
+    if (isCompliant === true) return { text: '合规', bg: 'bg-success', textColor: 'text-white' };
+    if (isCompliant === false) return { text: '不合规', bg: 'bg-danger', textColor: 'text-white' };
+    if (isCompliant === 'not_applicable') return { text: '不涉及', bg: 'bg-info', textColor: 'text-white' };
+    return { text: '待确认', bg: 'bg-border', textColor: 'text-text-muted' };
   };
 
-  const handleStatusChange = (articleId: string, isCompliant: boolean | null) => {
-    onUpdateStatus(articleId, isCompliant, 'manual');
-  };
-
-  const handleNoteChange = (articleId: string, note: string) => {
-    setNotes(prev => ({ ...prev, [articleId]: note }));
-    onUpdateNote(articleId, note);
-  };
-
-  const getStatusColor = (isCompliant: boolean | null) => {
-    if (isCompliant === true) return 'bg-success text-white';
-    if (isCompliant === false) return 'bg-danger text-white';
-    return 'border border-border text-text-muted';
-  };
-
-  const getStatusText = (isCompliant: boolean | null) => {
-    if (isCompliant === true) return '合规';
-    if (isCompliant === false) return '不合规';
-    return '未判定';
-  };
+  const handleNoteSave = useCallback((articleId: string) => {
+    onUpdateNote(articleId, noteValue);
+    setEditingNoteId(null);
+  }, [noteValue, onUpdateNote]);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead>
-          <tr className="border-b border-border">
-            <th className="px-4 py-3 text-left text-text-secondary font-medium w-16">序号</th>
-            <th className="px-4 py-3 text-left text-text-secondary font-medium flex-1">条款内容</th>
-            <th className="px-4 py-3 text-left text-text-secondary font-medium w-24">状态</th>
-            <th className="px-4 py-3 text-left text-text-secondary font-medium w-48">备注</th>
-            <th className="px-4 py-3 text-left text-text-secondary font-medium w-32">验证材料</th>
-          </tr>
-        </thead>
-        <tbody>
-          {articles.map((article, index) => (
-            <React.Fragment key={article.id}>
-              <tr 
-                className="border-b border-border hover:bg-bg-hover transition-colors"
-                onClick={() => toggleExpand(article.id)}
-              >
-                <td className="px-4 py-3 text-text-secondary">
-                  <button className="focus:outline-none">
-                    {expandedArticleId === article.id ? '▼' : '▶'}
-                  </button>
-                </td>
-                <td className="px-4 py-3 text-text-primary">
-                  <div className="font-medium">{article.articleNumber}</div>
-                  <div className="text-sm text-text-secondary mt-1">
-                    {article.content.length > 200 ? `${article.content.substring(0, 200)}...` : article.content}
-                  </div>
-                </td>
-                <td className="px-4 py-3">
-                  <div className="relative">
-                    <button 
-                      className={`px-3 py-1 rounded-full text-sm ${getStatusColor(article.isCompliant)}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        // 这里可以添加状态选择下拉菜单
-                      }}
+    <div className="h-full flex flex-col">
+      {/* 过滤标签 */}
+      <div className="flex items-center gap-2 px-4 py-2 border-b border-border bg-bg-card flex-shrink-0">
+        {([
+          { key: 'all', label: '全部', count: articles.length },
+          { key: 'compliant', label: '合规', count: articles.filter(a => a.isCompliant === true).length, color: 'text-success' },
+          { key: 'non-compliant', label: '不合规', count: articles.filter(a => a.isCompliant === false).length, color: 'text-danger' },
+          { key: 'not-applicable', label: '不涉及', count: articles.filter(a => a.isCompliant === 'not_applicable').length, color: 'text-info' },
+          { key: 'pending', label: '待确认', count: articles.filter(a => a.isCompliant === null).length, color: 'text-warning' },
+        ] as const).map(item => (
+          <button
+            key={item.key}
+            onClick={() => setFilter(item.key)}
+            className={`px-2.5 py-1 rounded text-xs font-medium transition-colors border ${
+              filter === item.key
+                ? 'bg-accent-primary text-white border-accent-primary'
+                : `border-border text-text-secondary hover:bg-bg-hover ${item.color || ''}`
+            }`}
+          >
+            {item.count} {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 表头 */}
+      <div className="flex items-center px-4 py-2 border-b border-border bg-bg-darkest text-xs font-medium text-text-secondary flex-shrink-0">
+        <div className="w-16">序号</div>
+        <div className="flex-1 min-w-[200px]">条款内容</div>
+        <div className="w-24 text-center">状态</div>
+        <div className="w-48">备注</div>
+      </div>
+
+      {/* 虚拟滚动列表 */}
+      <div
+        ref={containerRef}
+        className="flex-1 overflow-y-auto"
+        onScroll={handleScroll}
+      >
+        <div style={{ height: totalHeight, position: 'relative' }}>
+          {filteredArticles.slice(startIndex, endIndex).map((article, i) => {
+            const index = startIndex + i;
+            const isExpanded = expandedId === article.id;
+            const status = getStatusDisplay(article.isCompliant);
+            const top = getRowTop(index);
+
+            return (
+              <div key={article.id} style={{ position: 'absolute', top, left: 0, right: 0 }}>
+                {/* 主行 */}
+                <div
+                  className={`flex items-center px-4 border-b border-border hover:bg-bg-hover transition-colors cursor-pointer ${
+                    isExpanded ? 'bg-bg-active' : ''
+                  }`}
+                  style={{ height: ROW_HEIGHT }}
+                  onClick={() => setExpandedId(isExpanded ? null : article.id)}
+                >
+                  <div className="w-16 flex items-center">
+                    <svg
+                      className={`w-3 h-3 mr-2 transition-transform text-text-muted ${isExpanded ? 'rotate-90' : ''}`}
+                      viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
                     >
-                      {getStatusText(article.isCompliant)}
-                    </button>
-                    <div className="absolute right-0 top-0 transform translate-x-full mt-1 bg-bg-darkest border border-border rounded-md shadow-lg p-2 z-10 hidden">
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusChange(article.id, true);
-                        }}
-                        className="block w-full text-left px-2 py-1 hover:bg-bg-hover rounded"
-                      >
-                        ✅ 合规
-                      </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusChange(article.id, false);
-                        }}
-                        className="block w-full text-left px-2 py-1 hover:bg-bg-hover rounded"
-                      >
-                        ❌ 不合规
-                      </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStatusChange(article.id, null);
-                        }}
-                        className="block w-full text-left px-2 py-1 hover:bg-bg-hover rounded"
-                      >
-                        ⏳ 未判定
-                      </button>
+                      <polyline points="9,18 15,12 9,6" />
+                    </svg>
+                    <span className="text-text-secondary text-sm">{index + 1}</span>
+                  </div>
+
+                  <div className="flex-1 min-w-[200px] pr-4">
+                    <div className="text-sm font-medium text-text-primary">{article.articleNumber}</div>
+                    <div className="text-xs text-text-secondary mt-0.5 line-clamp-2 leading-relaxed">
+                      {article.content.length > 200 ? article.content.substring(0, 200) + '...' : article.content}
                     </div>
                   </div>
-                </td>
-                <td className="px-4 py-3">
-                  {editingNoteId === article.id ? (
-                    <textarea
-                      value={notes[article.id] || ''}
-                      onChange={(e) => handleNoteChange(article.id, e.target.value)}
-                      onBlur={() => setEditingNoteId(null)}
-                      className="w-full bg-bg-darkest border border-border rounded-md p-2 text-text-primary text-sm"
-                      rows={2}
+
+                  <div className="w-24 flex justify-center">
+                    <StatusDropdown
+                      current={article.isCompliant}
+                      onChange={(val) => onUpdateStatus(article.id, val)}
                     />
-                  ) : (
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingNoteId(article.id);
-                      }}
-                      className="text-left w-full text-text-secondary hover:text-text-primary"
-                    >
-                      {notes[article.id] || '点击添加'}
-                    </button>
-                  )}
-                </td>
-                <td className="px-4 py-3">
-                  <button className="text-text-secondary hover:text-accent-primary">
-                    + 上传
-                  </button>
-                </td>
-              </tr>
-              {expandedArticleId === article.id && (
-                <tr className="border-b border-border bg-bg-card">
-                  <td colSpan={5} className="px-4 py-3">
-                    <div className="bg-info/10 border-l-4 border-info p-4 rounded-r-md">
-                      <h4 className="font-medium text-text-primary mb-2">智能推理</h4>
-                      <div className="text-sm text-text-secondary space-y-2">
-                        <div>推理模式：本地语义模型（all-MiniLM-L6-v2）</div>
-                        <div>置信度：92% <div className="w-full bg-border rounded-full h-1.5 mt-1"><div className="bg-success h-1.5 rounded-full" style={{ width: '92%' }}></div></div></div>
-                        <div className="mt-2">
-                          <h5 className="font-medium text-text-primary mb-1">推理依据：</h5>
-                          <ul className="list-disc list-inside space-y-1">
-                            <li>Step 1: 语义检索 - 匹配到《数据安全法》第二十四条（相似度 89%）</li>
-                            <li>Step 2: 逻辑推理 - 历史条款要求更全面更严格，企业已满足更严格要求</li>
-                            <li>Step 3: 结论 - 推荐判定为合规（置信度 92%）</li>
-                          </ul>
-                        </div>
-                        <div className="mt-2 flex space-x-2">
-                          <button className="px-3 py-1 bg-success text-white rounded-md text-sm hover:bg-success/80">
-                            ✅ 采纳此判定
-                          </button>
-                          <button className="px-3 py-1 bg-border text-text-secondary rounded-md text-sm hover:bg-bg-hover">
-                            ✏️ 修改判定
-                          </button>
-                          <button className="px-3 py-1 bg-border text-text-secondary rounded-md text-sm hover:bg-bg-hover">
-                            ⏭️ 跳过
-                          </button>
-                        </div>
+                  </div>
+
+                  <div className="w-48 pl-2">
+                    {editingNoteId === article.id ? (
+                      <div className="flex items-center space-x-1">
+                        <input
+                          type="text"
+                          value={noteValue}
+                          onChange={e => setNoteValue(e.target.value)}
+                          onBlur={() => handleNoteSave(article.id)}
+                          onKeyDown={e => e.key === 'Enter' && handleNoteSave(article.id)}
+                          className="flex-1 px-2 py-1 bg-bg-darkest border border-border rounded text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-accent-primary"
+                          autoFocus
+                        />
                       </div>
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </React.Fragment>
+                    ) : (
+                      <button
+                        onClick={e => {
+                          e.stopPropagation();
+                          setEditingNoteId(article.id);
+                          setNoteValue(article.notes || '');
+                        }}
+                        className="text-left w-full text-xs text-text-muted hover:text-text-secondary truncate"
+                      >
+                        {article.notes || '+ 添加备注'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* 展开推理面板 */}
+                {isExpanded && (
+                  <div className="border-b border-border bg-bg-card" style={{ minHeight: 200 }}>
+                    <ReasoningPanel article={article} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const StatusDropdown: React.FC<{
+  current: boolean | null | 'not_applicable';
+  onChange: (val: boolean | null | 'not_applicable') => void;
+}> = ({ current, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const statusConfig: Record<string, { text: string; bg: string; textColor: string }> = {
+    true: { text: '合规', bg: 'bg-success', textColor: 'text-white' },
+    false: { text: '不合规', bg: 'bg-danger', textColor: 'text-white' },
+    not_applicable: { text: '不涉及', bg: 'bg-info', textColor: 'text-white' },
+    null: { text: '待确认', bg: 'bg-border', textColor: 'text-text-muted' },
+  };
+
+  const key = current === 'not_applicable' ? 'not_applicable' : String(current);
+  const cfg = statusConfig[key] || statusConfig['null'];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={e => { e.stopPropagation(); setOpen(!open); }}
+        className={`px-2.5 py-1 rounded-full text-xs font-medium ${cfg.bg} ${cfg.textColor} transition-colors`}
+      >
+        {cfg.text}
+      </button>
+
+      {open && (
+        <div className="absolute z-50 top-full left-1/2 -translate-x-1/2 mt-1 bg-bg-darkest border border-border rounded-md shadow-lg py-1 min-w-[80px]">
+          {[
+            { val: true, text: '合规', icon: '✅' },
+            { val: false, text: '不合规', icon: '❌' },
+            { val: 'not_applicable', text: '不涉及', icon: '🚫' },
+            { val: null, text: '待确认', icon: '⏳' },
+          ].map(item => (
+            <button
+              key={String(item.val)}
+              onClick={e => {
+                e.stopPropagation();
+                onChange(item.val as any);
+                setOpen(false);
+              }}
+              className="w-full text-left px-3 py-1.5 text-xs text-text-primary hover:bg-bg-hover flex items-center space-x-2"
+            >
+              <span>{item.icon}</span>
+              <span>{item.text}</span>
+            </button>
           ))}
-        </tbody>
-      </table>
+        </div>
+      )}
     </div>
   );
 };
