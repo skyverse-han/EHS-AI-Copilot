@@ -1,6 +1,8 @@
-import { getDB } from './database';
+import { getDB, setDBPath } from './database';
 
-export function initDatabase() {
+// [MODIFY] Accept dataPath to initialize DB in the company's data directory
+export function initDatabase(dataPath: string) {
+  setDBPath(dataPath);
   const db = getDB();
 
   db.exec(`

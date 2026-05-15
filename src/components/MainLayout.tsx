@@ -1,92 +1,107 @@
-import React, { useEffect } from 'react';
-import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
+import React, { useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import { Panel, PanelGroup, PanelResizeHandle, ImperativePanelHandle } from 'react-resizable-panels';
 import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
-import RightPanel from './RightPanel';
-import SettingsDialog from './SettingsDialog';
 import { useUIStore } from '../store/uiStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useGraphStore } from '../store/graphStore';
 
+// Lazy-load heavy components
+const RightPanel = lazy(() => import('./RightPanel'));
+const SettingsDialog = lazy(() => import('./SettingsDialog'));
+
+const PanelFallback = () => (
+  <div className="h-full bg-bg-dark flex items-center justify-center">
+    <div className="text-text-muted text-sm">加载中...</div>
+  </div>
+);
+
 const MainLayout: React.FC = () => {
-  const { leftPanelCollapsed, rightPanelCollapsed, toggleLeftPanel, toggleRightPanel, setShowSettings } = useUIStore();
+  const { leftPanelCollapsed, rightPanelCollapsed, toggleLeftPanel, toggleRightPanel, setShowSettings, showSettings } = useUIStore();
   const { regulationFiles, articlesMap } = useRegulationStore();
   const { buildGraphFromData } = useGraphStore();
 
-  // 构建图谱数据
+  const leftPanelRef = useRef<ImperativePanelHandle>(null);
+  const rightPanelRef = useRef<ImperativePanelHandle>(null);
+
   useEffect(() => {
-    if (regulationFiles.length > 0) {
-      buildGraphFromData(regulationFiles, articlesMap);
+    if (leftPanelRef.current) {
+      leftPanelCollapsed ? leftPanelRef.current.collapse() : leftPanelRef.current.expand();
     }
+  }, [leftPanelCollapsed]);
+
+  useEffect(() => {
+    if (rightPanelRef.current) {
+      rightPanelCollapsed ? rightPanelRef.current.collapse() : rightPanelRef.current.expand();
+    }
+  }, [rightPanelCollapsed]);
+
+  useEffect(() => {
+    if (regulationFiles.length > 0) buildGraphFromData(regulationFiles, articlesMap);
   }, [regulationFiles, articlesMap, buildGraphFromData]);
 
-  // 键盘快捷键
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 'b') {
-        e.preventDefault();
-        toggleLeftPanel();
-      }
-      if (e.ctrlKey && e.shiftKey && e.key === 'B') {
-        e.preventDefault();
-        toggleRightPanel();
-      }
-      if (e.ctrlKey && e.key === ',') {
-        e.preventDefault();
-        setShowSettings(true);
-      }
+      if (e.ctrlKey && e.key === 'b') { e.preventDefault(); toggleLeftPanel(); }
+      if (e.ctrlKey && e.shiftKey && e.key === 'B') { e.preventDefault(); toggleRightPanel(); }
+      if (e.ctrlKey && e.key === ',') { e.preventDefault(); setShowSettings(true); }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleLeftPanel, toggleRightPanel, setShowSettings]);
 
-  return (
-    <div className="h-screen w-screen overflow-hidden">
-      <PanelGroup direction="horizontal" autoSaveId="compliance-vault-layout">
-        {!leftPanelCollapsed && (
-          <>
-            <Panel defaultSize={18} minSize={12} collapsible>
-              <LeftPanel />
-            </Panel>
-            <PanelResizeHandle className="w-1 bg-divider hover:bg-accent-primary transition-colors cursor-col-resize" />
-          </>
-        )}
+  const handleLeftPanelCollapse = useCallback(() => { if (!leftPanelCollapsed) toggleLeftPanel(); }, [leftPanelCollapsed, toggleLeftPanel]);
+  const handleRightPanelCollapse = useCallback(() => { if (!rightPanelCollapsed) toggleRightPanel(); }, [rightPanelCollapsed, toggleRightPanel]);
 
-        <Panel defaultSize={leftPanelCollapsed && rightPanelCollapsed ? 100 : rightPanelCollapsed ? 82 : 50} minSize={30}>
+  return (
+    <div className="h-screen w-screen overflow-hidden bg-bg-dark">
+      <PanelGroup direction="horizontal" autoSaveId="compliance-vault-layout">
+        <Panel ref={leftPanelRef} defaultSize={20} minSize={14} collapsedSize={0} collapsible
+          onCollapse={handleLeftPanelCollapse} onExpand={() => { if (leftPanelCollapsed) toggleLeftPanel(); }}>
+          <LeftPanel />
+        </Panel>
+
+        <div className="relative flex-shrink-0">
+          <PanelResizeHandle className="w-[3px] bg-transparent hover:bg-accent-primary/40 transition-colors cursor-col-resize" />
+          <button onClick={toggleLeftPanel}
+            className="absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 backdrop-blur-sm border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 transition-all shadow-sm"
+            style={{ [leftPanelCollapsed ? 'left' : 'right']: -10 }}
+            title={leftPanelCollapsed ? '展开法规面板 (Ctrl+B)' : '隐藏法规面板 (Ctrl+B)'}>
+            <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
+              {leftPanelCollapsed ? <polyline points="1,1 7,6 1,11" /> : <polyline points="7,1 1,6 7,11" />}
+            </svg>
+          </button>
+        </div>
+
+        <Panel defaultSize={48} minSize={30}>
           <CenterPanel />
         </Panel>
 
-        {!rightPanelCollapsed && (
-          <>
-            <div className="relative">
-              <PanelResizeHandle className="w-1 bg-divider hover:bg-accent-primary transition-colors cursor-col-resize" />
-              <button
-                onClick={toggleRightPanel}
-                className="absolute top-1/2 -translate-y-1/2 -right-3 w-5 h-8 flex items-center justify-center bg-bg-dark rounded-r border border-l-0 border-border text-text-secondary hover:bg-bg-hover transition-colors z-10 text-xs"
-                title={rightPanelCollapsed ? '展开关系图谱' : '隐藏关系图谱'}
-              >
-                {rightPanelCollapsed ? '◀' : '▶'}
-              </button>
-            </div>
-            <Panel defaultSize={32} minSize={20} collapsible>
-              <RightPanel />
-            </Panel>
-          </>
-        )}
+        <div className="relative flex-shrink-0">
+          <PanelResizeHandle className="w-[3px] bg-transparent hover:bg-accent-primary/40 transition-colors cursor-col-resize" />
+          <button onClick={toggleRightPanel}
+            className="absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 backdrop-blur-sm border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 transition-all shadow-sm"
+            style={{ [rightPanelCollapsed ? 'right' : 'left']: -10 }}
+            title={rightPanelCollapsed ? '展开关系图谱 (Ctrl+Shift+B)' : '隐藏关系图谱 (Ctrl+Shift+B)'}>
+            <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
+              {rightPanelCollapsed ? <polyline points="7,1 1,6 7,11" /> : <polyline points="1,1 7,6 1,11" />}
+            </svg>
+          </button>
+        </div>
+
+        <Panel ref={rightPanelRef} defaultSize={32} minSize={20} collapsedSize={0} collapsible
+          onCollapse={handleRightPanelCollapse} onExpand={() => { if (rightPanelCollapsed) toggleRightPanel(); }}>
+          <Suspense fallback={<PanelFallback />}>
+            <RightPanel />
+          </Suspense>
+        </Panel>
       </PanelGroup>
 
-      {/* 左侧面板折叠按钮 */}
-      {leftPanelCollapsed && (
-        <button
-          onClick={toggleLeftPanel}
-          className="fixed left-0 top-1/2 -translate-y-1/2 w-5 h-8 flex items-center justify-center bg-bg-dark rounded-r border border-l-0 border-border text-text-secondary hover:bg-bg-hover transition-colors z-10 text-xs"
-          title="展开法规面板"
-        >
-          ▶
-        </button>
+      {showSettings && (
+        <Suspense fallback={null}>
+          <SettingsDialog />
+        </Suspense>
       )}
-
-      <SettingsDialog />
     </div>
   );
 };

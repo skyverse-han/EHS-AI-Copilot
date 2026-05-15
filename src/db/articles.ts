@@ -1,7 +1,96 @@
 import { getDB } from './database';
 import { RegulationArticle } from '../types';
+import { updateRegulationStats } from './regulationFiles';
 
-function rowToArticle(row: any): RegulationArticle {
+// 数据库行数据接口定义
+interface ArticleRow {
+  id: string;
+  regulation_file_id: string;
+  article_number: string;
+  title: string;
+  content: string;
+  content_hash: string;
+  is_compliant: number | null;  // 1=合规, 0=不合规, null=未判定
+  judgment_method: string | null;
+  judgment_time: number | null;
+  judgment_confidence: number | null;
+  notes: string | null;
+  non_compliance_description: string | null;
+  non_compliance_remediation_plan: string | null;
+  non_compliance_responsible_person: string | null;
+  non_compliance_deadline: string | null;
+  reasoning_source_article_id: string | null;
+  reasoning_source_regulation_name: string | null;
+  reasoning_source_article_number: string | null;
+  reasoning_similarity: number | null;
+  reasoning_logic_chain: string | null;
+  reasoning_confidence: number | null;
+  reasoning_model_used: string | null;
+  reasoning_timestamp: number | null;
+}
+
+/**
+ * 将数据库中的 is_compliant 值映射为业务层的 isCompliant 状态
+ *
+ * 映射规则：
+ * - null → null（未判定）
+ * - 1 → true（合规）
+ * - 0 → false（不合规），但需要特殊处理 'not_applicable' 情况
+ * - 当 judgment_method 为 'not_applicable' 时，返回 'not_applicable'（不涉及）
+ *
+ * @param dbValue 数据库中的 is_compliant 值（1、0 或 null）
+ * @param judgmentMethod 判定方式，用于识别 'not_applicable' 状态
+ * @returns 业务层的 isCompliant 状态
+ */
+export function mapIsCompliantFromDb(
+  dbValue: number | null,
+  judgmentMethod: string | null
+): boolean | null | 'not_applicable' {
+  // 未判定情况
+  if (dbValue === null) {
+    return null;
+  }
+
+  // 合规情况
+  if (dbValue === 1) {
+    return true;
+  }
+
+  // 不合规情况中，需要区分"不涉及"和普通"不合规"
+  if (judgmentMethod === 'not_applicable') {
+    return 'not_applicable';
+  }
+
+  // 普通不合规情况
+  return false;
+}
+
+/**
+ * 将业务层的 isCompliant 状态映射为数据库中的 is_compliant 值
+ *
+ * 映射规则：
+ * - true → 1（合规）
+ * - false → 0（不合规）
+ * - null → null（未判定）
+ * - 'not_applicable' → null（不涉及，数据库中通过 judgment_method 区分）
+ *
+ * @param businessValue 业务层的 isCompliant 状态
+ * @returns 数据库中的 is_compliant 值（1、0 或 null）
+ */
+export function mapIsCompliantToDb(
+  businessValue: boolean | null | 'not_applicable'
+): number | null {
+  if (businessValue === true) {
+    return 1;
+  }
+  if (businessValue === false) {
+    return 0;
+  }
+  // null 和 'not_applicable' 都映射为 null
+  return null;
+}
+
+function rowToArticle(row: ArticleRow): RegulationArticle {
   const article: RegulationArticle = {
     id: row.id,
     regulationFileId: row.regulation_file_id,
@@ -9,8 +98,8 @@ function rowToArticle(row: any): RegulationArticle {
     title: row.title,
     content: row.content,
     contentHash: row.content_hash,
-    isCompliant: row.is_compliant === null ? null : row.is_compliant === 1 ? true : row.judgment_method === 'not_applicable' ? 'not_applicable' : false,
-    judgmentMethod: row.judgment_method || 'pending_review',
+    isCompliant: mapIsCompliantFromDb(row.is_compliant, row.judgment_method),
+    judgmentMethod: (row.judgment_method as 'manual' | 'auto' | 'pending_review') || 'pending_review',
     judgmentTime: row.judgment_time,
     judgmentConfidence: row.judgment_confidence,
     notes: row.notes,
@@ -33,7 +122,7 @@ function rowToArticle(row: any): RegulationArticle {
       similarity: row.reasoning_similarity,
       logicChain: row.reasoning_logic_chain,
       confidence: row.reasoning_confidence,
-      modelUsed: row.reasoning_model_used,
+      modelUsed: row.reasoning_model_used as 'local' | 'api',
       timestamp: row.reasoning_timestamp,
     };
   }
@@ -69,7 +158,7 @@ export function insertArticle(article: RegulationArticle): void {
   `).run(
     article.id, article.regulationFileId, article.articleNumber, article.title,
     article.content, article.contentHash,
-    article.isCompliant === true ? 1 : article.isCompliant === false ? 0 : null,
+    mapIsCompliantToDb(article.isCompliant),
     article.judgmentMethod, article.judgmentTime, article.judgmentConfidence,
     article.notes || null,
     article.nonComplianceDetail?.description || null,
@@ -118,7 +207,6 @@ export function updateArticleStatus(
 
   const article: any = db.prepare('SELECT regulation_file_id FROM articles WHERE id = ?').get(articleId);
   if (article) {
-    const { updateRegulationStats } = require('./regulationFiles');
     updateRegulationStats(article.regulation_file_id);
   }
 }

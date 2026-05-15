@@ -1,23 +1,25 @@
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
 import { useGraphStore } from '../store/graphStore';
 import ArticleTable from './table/ArticleTable';
 import EmptyState from './EmptyState';
 import NonComplianceModal from './NonComplianceModal';
-import { RegulationArticle } from '../types';
 
 const CenterPanel: React.FC = () => {
   const { openTabs, activeTabId, closeTab, setActiveTab } = useUIStore();
-  const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, loadArticles } = useRegulationStore();
+  const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, updateArticleContent, deleteArticle, addArticle, batchUpdateStatus, loadArticles } = useRegulationStore();
   const { updateNodeStatus } = useGraphStore();
-  const [showNonComplianceModal, setShowNonComplianceModal] = React.useState(false);
-  const [selectedArticleId, setSelectedArticleId] = React.useState<string | null>(null);
+  const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
+  const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
+  const [reportContent, setReportContent] = useState<string>('');
+  const [reportTitle, setReportTitle] = useState<string>('');
 
   const activeTab = openTabs.find(t => t.id === activeTabId);
+  const isReportTab = activeTab?.type === 'report';
 
   useEffect(() => {
-    if (activeTab) {
+    if (activeTab && activeTab.type === 'regulation') {
       const files = useRegulationStore.getState().regulationFiles;
       const file = files.find(f => f.id === activeTab.regulationFileId);
       if (file && currentFile?.id !== file.id) {
@@ -27,20 +29,41 @@ const CenterPanel: React.FC = () => {
     }
   }, [activeTabId, activeTab]);
 
+  const loadReport = useCallback(async (reportId: string) => {
+    try {
+      const result = await window.electronAPI!.getReports();
+      if (result.success) {
+        const report = result.data.find((r: any) => r.id === reportId);
+        if (report) {
+          setReportContent(report.content);
+          setReportTitle(report.title);
+        }
+      }
+    } catch (e) {
+      console.error('加载报告失败:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isReportTab && activeTab) {
+      loadReport(activeTab.regulationFileId);
+    }
+  }, [activeTabId, isReportTab, activeTab, loadReport]);
+
   const handleUpdateStatus = useCallback(async (articleId: string, isCompliant: boolean | null | 'not_applicable') => {
     if (isCompliant === false) {
+      const article = articles.find(a => a.id === articleId);
       setSelectedArticleId(articleId);
       setShowNonComplianceModal(true);
     }
 
     await updateArticleStatus(articleId, isCompliant);
 
-    const status = isCompliant === true ? 'compliant'
+    const status: 'compliant' | 'non_compliant' | 'pending' = isCompliant === true ? 'compliant'
       : isCompliant === false ? 'non_compliant'
-      : isCompliant === 'not_applicable' ? 'pending'
       : 'pending';
-    updateNodeStatus(articleId, status as any);
-  }, [updateArticleStatus, updateNodeStatus]);
+    updateNodeStatus(articleId, status);
+  }, [updateArticleStatus, updateNodeStatus, articles]);
 
   const handleUpdateNote = useCallback(async (articleId: string, notes: string) => {
     await updateArticleNote(articleId, notes);
@@ -48,11 +71,73 @@ const CenterPanel: React.FC = () => {
 
   const handleNonComplianceSubmit = useCallback(async (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => {
     if (selectedArticleId) {
-      await window.electronAPI.updateArticleNonCompliance(selectedArticleId, detail);
+      await window.electronAPI!.updateArticleNonCompliance(selectedArticleId, detail);
+      const store = useRegulationStore.getState();
+      const updatedArticles = store.articles.map(a =>
+        a.id === selectedArticleId ? { ...a, nonComplianceDetail: detail } : a
+      );
+      useRegulationStore.setState({
+        articles: updatedArticles,
+        articlesMap: { ...store.articlesMap, [store.currentFile?.id || '']: updatedArticles }
+      });
     }
     setShowNonComplianceModal(false);
     setSelectedArticleId(null);
   }, [selectedArticleId]);
+
+  const renderMarkdown = (md: string) => {
+    const lines = md.split('\n');
+    const elements: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (line.startsWith('| ') && line.includes('|')) {
+        const tableRows: string[][] = [];
+        while (i < lines.length && lines[i].startsWith('|') && lines[i].includes('|')) {
+          const cells = lines[i].split('|').filter(c => c.trim()).map(c => c.trim());
+          if (!cells.every(c => /^[-]+$/.test(c))) {
+            tableRows.push(cells);
+          }
+          i++;
+        }
+        if (tableRows.length > 0) {
+          elements.push(
+            <table key={`table-${i}`} className="w-full border-collapse my-3">
+              <tbody>
+                {tableRows.map((row, ri) => (
+                  <tr key={ri} className="border-b border-border/30">
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="px-4 py-2.5 text-sm text-text-primary">{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
+        continue;
+      }
+
+      if (line.startsWith('# ')) { elements.push(<h1 key={i} className="text-xl font-semibold text-text-heading mb-3 mt-5">{line.slice(2)}</h1>); i++; continue; }
+      if (line.startsWith('## ')) { elements.push(<h2 key={i} className="text-base font-semibold text-text-heading mb-2 mt-4 pb-2 border-b border-border/50">{line.slice(3)}</h2>); i++; continue; }
+      if (line.startsWith('### ')) { elements.push(<h3 key={i} className="text-sm font-medium text-text-primary mb-1.5 mt-3">{line.slice(4)}</h3>); i++; continue; }
+      if (line.startsWith('---')) { elements.push(<hr key={i} className="border-border/50 my-4" />); i++; continue; }
+      if (line.startsWith('> ')) { elements.push(<blockquote key={i} className="pl-4 border-l-2 border-accent-primary/50 text-sm text-text-secondary my-2 italic">{line.slice(2)}</blockquote>); i++; continue; }
+      if (line.startsWith('- [ ] ') || line.startsWith('- [x] ')) {
+        const checked = line.startsWith('- [x] ');
+        elements.push(<div key={i} className="flex items-center gap-2 text-sm text-text-primary my-1"><span className="opacity-60">{checked ? '☑' : '☐'}</span><span>{line.slice(6)}</span></div>);
+        i++; continue;
+      }
+      if (line.startsWith('- ')) { elements.push(<div key={i} className="text-sm text-text-primary my-1 ml-4">· {line.slice(2)}</div>); i++; continue; }
+      if (line.trim() === '') { elements.push(<div key={i} className="h-3" />); i++; continue; }
+      elements.push(<p key={i} className="text-sm text-text-primary leading-relaxed my-1">{line}</p>);
+      i++;
+    }
+
+    return elements;
+  };
 
   if (!activeTab) {
     return (
@@ -64,80 +149,101 @@ const CenterPanel: React.FC = () => {
 
   return (
     <div className="h-full bg-bg-dark flex flex-col">
-      {/* 标签页栏 */}
-      <div className="flex items-center border-b border-border bg-bg-darkest h-9 flex-shrink-0">
+      {/* Tab bar */}
+      <div className="flex items-center border-b border-border bg-bg-darkest/50 backdrop-blur-sm h-10 flex-shrink-0">
         <div className="flex-1 flex items-center overflow-x-auto">
           {openTabs.map(tab => (
             <div
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center px-3 h-full cursor-pointer border-r border-border transition-colors group ${
+              className={`flex items-center px-4 h-full cursor-pointer transition-colors group relative ${
                 tab.id === activeTabId
                   ? 'bg-bg-dark text-text-primary'
-                  : 'text-text-muted hover:text-text-secondary hover:bg-bg-hover'
+                  : 'text-text-muted hover:text-text-secondary hover:bg-bg-hover/50'
               }`}
             >
-              <span className="text-xs truncate max-w-[120px]">{tab.title}</span>
+              {tab.type === 'report' && (
+                <svg className="w-3 h-3 mr-1.5 text-accent-purple" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
+                </svg>
+              )}
+              <span className="text-xs truncate max-w-[140px] font-medium">{tab.title}</span>
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(tab.id);
-                }}
-                className="ml-2 w-4 h-4 flex items-center justify-center rounded text-text-muted hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
+                className="ml-2 w-4 h-4 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-all"
               >
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
               {tab.id === activeTabId && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent-primary" />
+                <div className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full" style={{ background: 'var(--brand-gradient)' }} />
               )}
             </div>
           ))}
         </div>
       </div>
 
-      {/* 法规信息头部 */}
-      {currentFile && (
-        <div className="border-b border-border bg-bg-card p-4 flex-shrink-0">
-          <h2 className="text-lg font-bold text-text-heading">{currentFile.regulationName}</h2>
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-text-secondary">
-            <span>发布机构: {currentFile.publishOrg || '未知'}</span>
-            <span>发布日期: {currentFile.publishDate || '未知'}</span>
-            <span>生效日期: {currentFile.effectiveDate || '未知'}</span>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <StatusBadge label="合规" count={currentFile.compliantCount} color="success" />
-            <StatusBadge label="不合规" count={currentFile.nonCompliantCount} color="danger" />
-            <StatusBadge label="不涉及" count={currentFile.notApplicableCount || 0} color="info" />
-            <StatusBadge label="待确认" count={currentFile.unjudgedCount} color="warning" />
-            <div className="ml-auto flex items-center space-x-2">
-              <span className="text-xs text-text-muted">合规率</span>
-              <span className="text-sm font-medium text-text-primary">{currentFile.complianceRate.toFixed(1)}%</span>
-            </div>
-          </div>
-          <div className="mt-2 h-1.5 bg-border rounded-full overflow-hidden">
-            <div
-              className="h-full bg-success rounded-full transition-all"
-              style={{ width: `${currentFile.complianceRate}%` }}
-            />
+      {/* Report content view */}
+      {isReportTab ? (
+        <div className="flex-1 overflow-y-auto p-8">
+          <div className="max-w-[800px] mx-auto bg-bg-card rounded-2xl border border-border p-8">
+            {renderMarkdown(reportContent)}
           </div>
         </div>
+      ) : (
+        <>
+          {/* Regulation info header */}
+          {currentFile && (
+            <div className="border-b border-border bg-bg-card/50 backdrop-blur-sm p-5 flex-shrink-0">
+              <h2 className="text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
+              <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-text-secondary">
+                <span className="flex items-center gap-1">
+                  <svg className="w-3 h-3 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18M3 7l9-4 9 4M4 7v10M20 7v10"/></svg>
+                  {currentFile.publishOrg || '未知'}
+                </span>
+                <span>发布: {currentFile.publishDate || '未知'}</span>
+                <span>生效: {currentFile.effectiveDate || '未知'}</span>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <StatusBadge label="合规" count={currentFile.compliantCount} variant="success" />
+                <StatusBadge label="不合规" count={currentFile.nonCompliantCount} variant="danger" />
+                <StatusBadge label="不涉及" count={currentFile.notApplicableCount || 0} variant="info" />
+                <StatusBadge label="待确认" count={currentFile.unjudgedCount} variant="warning" />
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="text-xs text-text-muted">合规率</span>
+                  <span className="text-sm font-semibold text-text-heading">{currentFile.complianceRate.toFixed(1)}%</span>
+                </div>
+              </div>
+              <div className="mt-3 h-1.5 bg-bg-dark rounded-full overflow-hidden">
+                <div className="h-full rounded-full transition-all" style={{
+                  width: `${currentFile.complianceRate}%`,
+                  background: 'var(--brand-gradient)',
+                }} />
+              </div>
+            </div>
+          )}
+
+          {/* Article table */}
+          <div className="flex-1 overflow-hidden">
+            {currentFile && (
+              <ArticleTable
+                articles={articles}
+                onUpdateStatus={handleUpdateStatus}
+                onUpdateNote={handleUpdateNote}
+                onUpdateContent={updateArticleContent}
+                onDeleteArticle={deleteArticle}
+                onAddArticle={(num, content) => currentFile && addArticle(currentFile.id, num, content)}
+                onBatchUpdateStatus={batchUpdateStatus}
+              />
+            )}
+          </div>
+        </>
       )}
 
-      {/* 条款表格 */}
-      <div className="flex-1 overflow-hidden">
-        {currentFile && (
-          <ArticleTable
-            articles={articles}
-            onUpdateStatus={handleUpdateStatus}
-            onUpdateNote={handleUpdateNote}
-          />
-        )}
-      </div>
-
-      {/* 不合规详情弹窗 */}
+      {/* Non-compliance detail modal */}
       {showNonComplianceModal && selectedArticleId && (
         <NonComplianceModal
           articleId={selectedArticleId}
+          initialDetail={articles.find(a => a.id === selectedArticleId)?.nonComplianceDetail}
           onSubmit={handleNonComplianceSubmit}
           onClose={() => { setShowNonComplianceModal(false); setSelectedArticleId(null); }}
         />
@@ -146,15 +252,16 @@ const CenterPanel: React.FC = () => {
   );
 };
 
-const StatusBadge: React.FC<{ label: string; count: number; color: string }> = ({ label, count, color }) => {
-  const colorClasses: Record<string, string> = {
-    success: 'bg-success/20 text-success border-success/30',
-    danger: 'bg-danger/20 text-danger border-danger/30',
-    warning: 'bg-warning/20 text-warning border-warning/30',
-    info: 'bg-info/20 text-info border-info/30',
+const StatusBadge: React.FC<{ label: string; count: number; variant: string }> = ({ label, count, variant }) => {
+  const styles: Record<string, { bg: string; text: string; border: string }> = {
+    success: { bg: 'bg-success/10', text: 'text-success', border: 'border-success/20' },
+    danger: { bg: 'bg-danger/10', text: 'text-danger', border: 'border-danger/20' },
+    warning: { bg: 'bg-warning/10', text: 'text-warning', border: 'border-warning/20' },
+    info: { bg: 'bg-info/10', text: 'text-info', border: 'border-info/20' },
   };
+  const s = styles[variant] || styles.info;
   return (
-    <span className={`px-2 py-0.5 rounded text-xs font-medium border ${colorClasses[color]}`}>
+    <span className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${s.bg} ${s.text} ${s.border}`}>
       {count} {label}
     </span>
   );

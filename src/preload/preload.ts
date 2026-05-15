@@ -13,6 +13,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('update-article-status', articleId, isCompliant, method, confidence),
   updateArticleNote: (articleId: string, notes: string) => ipcRenderer.invoke('update-article-note', articleId, notes),
   updateArticleNonCompliance: (articleId: string, detail: any) => ipcRenderer.invoke('update-article-non-compliance', articleId, detail),
+  updateArticleReasoning: (articleId: string, reasoning: any) => ipcRenderer.invoke('update-article-reasoning', articleId, reasoning),
+  updateArticleContent: (articleId: string, content: string) => ipcRenderer.invoke('update-article-content', articleId, content),
+  deleteArticle: (articleId: string) => ipcRenderer.invoke('delete-article', articleId),
+  addArticle: (article: any) => ipcRenderer.invoke('add-article', article),
+  batchUpdateArticleStatus: (articleIds: string[], isCompliant: boolean | null, method: string) => ipcRenderer.invoke('batch-update-article-status', articleIds, isCompliant, method),
   batchUpdateArticles: (updates: any[]) => ipcRenderer.invoke('batch-update-articles', updates),
 
   // 推理日志
@@ -50,4 +55,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncToVault: (regulationFileId: string) => ipcRenderer.invoke('sync-to-vault', regulationFileId),
   setVaultPath: (path: string) => ipcRenderer.invoke('set-vault-path', path),
   getVaultPath: () => ipcRenderer.invoke('get-vault-path'),
+
+  // 对话框
+  showMessageBox: (options: any) => ipcRenderer.invoke('show-message-box', options),
+
+  // 公司管理
+  needsSetup: () => ipcRenderer.invoke('needs-setup'),
+  getCompanyConfig: () => ipcRenderer.invoke('get-company-config'),
+  getActiveCompany: () => ipcRenderer.invoke('get-active-company'),
+  createCompany: (info: any) => ipcRenderer.invoke('create-company', info),
+  switchCompany: (id: string) => ipcRenderer.invoke('switch-company', id),
+  deleteCompany: (id: string) => ipcRenderer.invoke('delete-company', id),
 });

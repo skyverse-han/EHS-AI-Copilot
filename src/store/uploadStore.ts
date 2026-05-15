@@ -10,7 +10,8 @@ interface UploadState {
   addUploadedFile: (file: RegulationFile) => void;
   setCurrentFile: (file: RegulationFile, articles?: RegulationArticle[]) => void;
   setArticles: (articles: RegulationArticle[]) => void;
-  updateArticleStatus: (articleId: string, isCompliant: boolean | null) => void;
+  updateArticleStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => void;
+  updateArticleNotes: (articleId: string, notes: string) => void;
   getFileArticles: (fileId: string) => RegulationArticle[];
 }
 
@@ -55,10 +56,13 @@ export const useUploadStore = create<UploadState>((set, get) => ({
     };
   }),
   updateArticleStatus: (articleId, isCompliant) => set((state) => {
-    // 更新articles数组
+    // 将 'not_applicable' 转换为实际存储值
+    const actualValue = isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant;
+    const method = isCompliant === 'not_applicable' ? 'pending_review' as const : 'manual' as const;
+
     const updatedArticles = state.articles.map(article =>
       article.id === articleId
-        ? { ...article, isCompliant, judgmentMethod: 'manual' as const, judgmentTime: Date.now() }
+        ? { ...article, isCompliant: actualValue, judgmentMethod: method, judgmentTime: Date.now() }
         : article
     );
 

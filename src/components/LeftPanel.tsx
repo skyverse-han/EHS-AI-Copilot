@@ -1,90 +1,58 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { RegulationFile } from '../types';
+import { CompanyInfo } from '../store/companyStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useCompanyStore } from '../store/companyStore';
+import { useDebounce } from '../hooks/useDebounce';
+import { useFileUpload } from '../hooks/useFileUpload';
+import { LoadingSpinner } from './ui';
+
+interface ReportItem {
+  id: string;
+  regulation_file_id: string | null;
+  generated_time: number;
+  type: 'single' | 'enterprise';
+  title: string;
+  content: string;
+}
 
 const LeftPanel: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const debouncedSearchTerm = useDebounce(searchTerm, 250);
   const [activeGroup, setActiveGroup] = useState<'regulations' | 'reports'>('regulations');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [reports, setReports] = useState<ReportItem[]>([]);
+  const [showCompanyMenu, setShowCompanyMenu] = useState(false);
 
   const {
-    regulationFiles, currentFile, isLoading,
-    loadRegulationFiles, setCurrentFile, addRegulationFile, deleteRegulationFile,
+    regulationFiles, currentFile, isLoading, modelStatus,
+    loadRegulationFiles, setCurrentFile, deleteRegulationFile,
     loadArticles,
   } = useRegulationStore();
-  const { openTab, setShowSettings, isTabOpen } = useUIStore();
+  const { openTab, openReportTab, setShowSettings, isTabOpen } = useUIStore();
   const { settings, loadSettings } = useSettingsStore();
+  const { activeCompany, companies, switchCompany, deleteCompany } = useCompanyStore();
+
+  const { isUploading, uploadProgress, handleFileSelect, handleDrop, fileInputRef } = useFileUpload();
+
+  const loadReports = useCallback(async () => {
+    try {
+      const result = await window.electronAPI!.getReports();
+      if (result.success) setReports(result.data || []);
+    } catch (e) { console.error('加载报告失败:', e); }
+  }, []);
 
   useEffect(() => {
     loadRegulationFiles();
     loadSettings();
-  }, []);
+  }, [loadRegulationFiles, loadSettings]);
 
-  const handleFileUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-
-    for (const file of Array.from(files)) {
-      try {
-        const { parsePDF, parseWord, identifyArticles } = await import('../renderer/utils/fileParser');
-
-        let parsedResult;
-        if (file.name.endsWith('.pdf')) {
-          parsedResult = await parsePDF(file);
-        } else if (file.name.endsWith('.docx')) {
-          parsedResult = await parseWord(file);
-        } else {
-          continue;
-        }
-
-        const identified = identifyArticles(parsedResult.text);
-        const fileId = `reg-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-
-        const newFile: RegulationFile = {
-          id: fileId,
-          fileName: file.name,
-          fileType: file.name.endsWith('.pdf') ? 'pdf' : 'docx',
-          uploadTime: Date.now(),
-          vaultFilePath: `regulations/${file.name.replace(/\.(pdf|docx)$/i, '.md')}`,
-          regulationName: parsedResult.metadata.regulationName,
-          publishOrg: parsedResult.metadata.publishOrg,
-          publishDate: parsedResult.metadata.publishDate,
-          effectiveDate: parsedResult.metadata.effectiveDate,
-          articleCount: identified.length,
-          complianceRate: 0,
-          compliantCount: 0,
-          nonCompliantCount: 0,
-          notApplicableCount: 0,
-          unjudgedCount: identified.length,
-          autoJudgedCount: 0,
-          manualJudgedCount: 0,
-        };
-
-        const newArticles = identified.map((art, idx) => ({
-          id: `${fileId}-art-${idx}`,
-          regulationFileId: fileId,
-          articleNumber: art.articleNumber,
-          title: art.articleNumber,
-          content: art.content,
-          contentHash: '',
-          isCompliant: null as boolean | null | 'not_applicable',
-          judgmentMethod: 'pending_review' as const,
-          judgmentTime: null,
-          judgmentConfidence: null,
-        }));
-
-        await addRegulationFile(newFile, newArticles);
-      } catch (error) {
-        console.error('文件上传失败:', error);
-      }
-    }
-
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  }, [addRegulationFile]);
+  useEffect(() => {
+    if (activeGroup === 'reports') loadReports();
+  }, [activeGroup, loadReports]);
 
   const handleFileClick = useCallback((file: RegulationFile) => {
     setCurrentFile(file);
@@ -106,28 +74,29 @@ const LeftPanel: React.FC = () => {
 
   const handleGenerateReport = useCallback(async (fileId: string) => {
     try {
-      const result = await window.electronAPI.generateReport('single', fileId);
+      const result = await window.electronAPI!.generateReport('single', fileId);
       if (result.success) {
-        alert('报告已生成');
+        alert('报告已生成，可在"合规报告"标签中查看');
+        loadReports();
       }
     } catch (error) {
       console.error('生成报告失败:', error);
     }
     setContextMenu(null);
-  }, []);
+  }, [loadReports]);
 
   const handleExportMarkdown = useCallback(async (fileId: string) => {
     try {
       const file = regulationFiles.find(f => f.id === fileId);
       if (!file) return;
-      const result = await window.electronAPI.showSaveDialog({
+      const result = await window.electronAPI!.showSaveDialog({
         title: '导出 Markdown',
         defaultPath: `${file.regulationName}.md`,
         filters: [{ name: 'Markdown', extensions: ['md'] }],
       });
       if (!result.canceled && result.filePath) {
-        await window.electronAPI.syncToVault(fileId);
-        alert('已导出到 Vault 目录');
+        await window.electronAPI!.syncToVault(fileId);
+        alert('已导出到数据目录');
       }
     } catch (error) {
       console.error('导出失败:', error);
@@ -136,8 +105,8 @@ const LeftPanel: React.FC = () => {
   }, [regulationFiles]);
 
   const filteredFiles = regulationFiles.filter(f =>
-    f.regulationName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    f.publishOrg?.toLowerCase().includes(searchTerm.toLowerCase())
+    (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+    (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase())
   );
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -147,150 +116,203 @@ const LeftPanel: React.FC = () => {
 
   const handleDragLeave = () => setIsDragging(false);
 
-  const handleDrop = useCallback(async (e: React.DragEvent) => {
+  const handleDropFiles = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
     const files = Array.from(e.dataTransfer.files).filter(
       f => f.name.endsWith('.pdf') || f.name.endsWith('.docx')
     );
     if (files.length === 0) return;
+    await handleDrop(files);
+  }, [handleDrop]);
 
-    for (const file of files) {
+  const handleDeleteCompany = useCallback(async (company: CompanyInfo) => {
+    const { response } = await window.electronAPI!.showMessageBox({
+      type: 'warning',
+      title: '确认删除公司',
+      message: `确认删除「${company.name}」吗？`,
+      detail: '删除后该公司的所有相关文件将被永久删除，建议在删除前进行数据备份。',
+      buttons: ['取消', '确认删除'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) {
       try {
-        const { parsePDF, parseWord, identifyArticles } = await import('../renderer/utils/fileParser');
-        let parsedResult;
-        if (file.name.endsWith('.pdf')) {
-          parsedResult = await parsePDF(file);
-        } else {
-          parsedResult = await parseWord(file);
-        }
-
-        const identified = identifyArticles(parsedResult.text);
-        const fileId = `reg-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-
-        const newFile: RegulationFile = {
-          id: fileId,
-          fileName: file.name,
-          fileType: file.name.endsWith('.pdf') ? 'pdf' : 'docx',
-          uploadTime: Date.now(),
-          vaultFilePath: `regulations/${file.name.replace(/\.(pdf|docx)$/i, '.md')}`,
-          regulationName: parsedResult.metadata.regulationName,
-          publishOrg: parsedResult.metadata.publishOrg,
-          publishDate: parsedResult.metadata.publishDate,
-          effectiveDate: parsedResult.metadata.effectiveDate,
-          articleCount: identified.length,
-          complianceRate: 0,
-          compliantCount: 0,
-          nonCompliantCount: 0,
-          notApplicableCount: 0,
-          unjudgedCount: identified.length,
-          autoJudgedCount: 0,
-          manualJudgedCount: 0,
-        };
-
-        const newArticles = identified.map((art, idx) => ({
-          id: `${fileId}-art-${idx}`,
-          regulationFileId: fileId,
-          articleNumber: art.articleNumber,
-          title: art.articleNumber,
-          content: art.content,
-          contentHash: '',
-          isCompliant: null as boolean | null | 'not_applicable',
-          judgmentMethod: 'pending_review' as const,
-          judgmentTime: null,
-          judgmentConfidence: null,
-        }));
-
-        await addRegulationFile(newFile, newArticles);
-      } catch (error) {
-        console.error('拖拽上传失败:', error);
+        await deleteCompany(company.id);
+        setShowCompanyMenu(false);
+      } catch (err: any) {
+        await window.electronAPI!.showMessageBox({
+          type: 'error',
+          title: '删除失败',
+          message: '删除公司时发生错误',
+          detail: err.message || '未知错误',
+          buttons: ['确定'],
+        });
       }
     }
-  }, [addRegulationFile]);
+  }, [deleteCompany]);
 
   return (
     <div
       className="h-full bg-bg-darkest flex flex-col select-none"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      onDrop={handleDropFiles}
     >
-      {/* 顶部品牌和工具栏 */}
-      <div className="p-3 border-b border-border">
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-sm font-bold text-text-heading tracking-wide">ComplianceVault</h2>
-          <div className="flex space-x-1">
-            <button
-              onClick={() => setShowSettings(true)}
-              className="w-6 h-6 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-              title="设置"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-            </button>
+      {/* Brand header */}
+      <div className="px-4 pt-4 pb-3">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--brand-gradient)' }}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
+                <path d="M9 12l2 2 4-4"/><rect x="3" y="3" width="18" height="18" rx="2"/>
+              </svg>
+            </div>
+            <h1 className="text-sm font-semibold text-text-heading tracking-tight">ComplianceVault</h1>
           </div>
+          <button
+            onClick={() => setShowSettings(true)}
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+            title="设置"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          </button>
         </div>
 
-        {/* 分组切换 */}
-        <div className="flex space-x-1 mb-2">
+        {/* Tab switcher */}
+        <div className="flex bg-bg-dark rounded-xl p-0.5 mb-3">
           <button
             onClick={() => setActiveGroup('regulations')}
-            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeGroup === 'regulations' ? 'bg-accent-primary text-white' : 'text-text-secondary hover:bg-bg-hover'
+            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              activeGroup === 'regulations'
+                ? 'bg-bg-card text-text-heading shadow-sm'
+                : 'text-text-muted hover:text-text-secondary'
             }`}
           >
             法规文件
           </button>
           <button
             onClick={() => setActiveGroup('reports')}
-            className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-              activeGroup === 'reports' ? 'bg-accent-primary text-white' : 'text-text-secondary hover:bg-bg-hover'
+            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              activeGroup === 'reports'
+                ? 'bg-bg-card text-text-heading shadow-sm'
+                : 'text-text-muted hover:text-text-secondary'
             }`}
           >
             合规报告
           </button>
         </div>
 
-        {/* 上传和搜索 */}
-        <div className="flex space-x-1">
-          <label className="flex-shrink-0 px-2 py-1 bg-accent-primary text-white rounded text-xs cursor-pointer hover:bg-accent-primary/80 transition-colors">
-            + 上传
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.docx"
-              multiple
-              onChange={handleFileUpload}
-              className="hidden"
-            />
-          </label>
-          <input
-            type="text"
-            placeholder="搜索..."
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-            className="flex-1 px-2 py-1 bg-bg-card border border-border rounded text-xs text-text-primary placeholder-text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary"
-          />
-        </div>
+        {/* Upload button + search / Report actions */}
+        {activeGroup === 'regulations' ? (
+          <div className="space-y-2">
+            <label className={`flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border text-sm font-medium cursor-pointer transition-all group ${
+              isUploading
+                ? 'border-accent-primary/40 bg-accent-primary/5 text-accent-primary'
+                : 'border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary hover:border-accent-primary/40'
+            }`}>
+              {isUploading ? (
+                <LoadingSpinner size="sm" />
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="transition-colors group-hover:text-accent-primary">
+                  <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+              )}
+              {isUploading ? '上传中...' : '上传法规文件'}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx"
+                multiple
+                onChange={(e) => handleFileSelect(e.target.files)}
+                disabled={isUploading}
+                className="hidden"
+              />
+            </label>
+
+            {/* 上传进度显示 */}
+            {uploadProgress.length > 0 && (
+              <div className="space-y-1.5">
+                {uploadProgress.map(p => (
+                  <div key={p.fileName} className="bg-bg-dark rounded-lg p-2 border border-border">
+                    <div className="flex items-center justify-between text-xs mb-1">
+                      <span className="text-text-primary truncate flex-1">{p.fileName}</span>
+                      <span className={`text-text-muted ml-2 ${p.status === 'error' ? 'text-danger' : ''}`}>
+                        {p.status === 'parsing' && '解析中'}
+                        {p.status === 'identifying' && '识别条款'}
+                        {p.status === 'saving' && '保存中'}
+                        {p.status === 'reasoning' && '推理中'}
+                        {p.status === 'done' && '完成'}
+                        {p.status === 'error' && '失败'}
+                      </span>
+                    </div>
+                    <div className="h-1 bg-bg-darkest rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          p.status === 'error' ? 'bg-danger' : 'bg-accent-primary'
+                        }`}
+                        style={{ width: `${p.progress}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="relative">
+              <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              </svg>
+              <input
+                type="text"
+                placeholder="搜索法规..."
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 bg-bg-dark border border-border rounded-xl text-xs text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary/50 transition-colors"
+              />
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={async () => {
+              try {
+                const result = await window.electronAPI!.generateReport('enterprise');
+                if (result.success) {
+                  alert('企业整体报告已生成');
+                  loadReports();
+                }
+              } catch (e) { console.error('生成报告失败:', e); }
+            }}
+            className="w-full px-3 py-2 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90 active:opacity-80"
+            style={{ background: 'var(--brand-gradient)' }}
+          >
+            生成企业整体报告
+          </button>
+        )}
       </div>
 
-      {/* 文件列表 */}
-      <div className="flex-1 overflow-y-auto p-2">
+      {/* File/Report list */}
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
         {isDragging && (
-          <div className="mb-2 p-4 border-2 border-dashed border-accent-primary rounded-lg text-center text-accent-primary text-sm">
+          <div className="mb-2 p-6 border-2 border-dashed border-accent-primary/60 rounded-2xl text-center text-accent-primary text-sm bg-accent-primary/5">
             拖拽 PDF/Word 文件到此处上传
           </div>
         )}
 
         {activeGroup === 'regulations' ? (
           isLoading ? (
-            <div className="text-center text-text-muted py-8 text-sm">加载中...</div>
+            <div className="flex items-center justify-center py-12">
+              <LoadingSpinner size="md" text="加载法规文件..." />
+            </div>
           ) : filteredFiles.length === 0 ? (
-            <div className="text-center text-text-muted py-8">
-              <div className="text-3xl mb-2 opacity-50">
-                <svg className="w-10 h-10 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+            <div className="text-center text-text-muted py-12">
+              <div className="mb-3 opacity-40">
+                <svg className="w-12 h-12 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
+                  <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
+                </svg>
               </div>
-              <p className="text-sm">暂无法规文件</p>
-              <p className="text-xs mt-1 text-text-muted">上传 PDF/Word 开始合规体检</p>
+              <p className="text-sm font-medium">暂无法规文件</p>
+              <p className="text-xs mt-1.5 text-text-muted">上传 PDF/Word 开始合规体检</p>
             </div>
           ) : (
             filteredFiles.map(file => (
@@ -298,57 +320,182 @@ const LeftPanel: React.FC = () => {
                 key={file.id}
                 onClick={() => handleFileClick(file)}
                 onContextMenu={e => handleContextMenu(e, file.id)}
-                className={`mb-1.5 p-2.5 rounded-md cursor-pointer transition-all group ${
+                className={`mb-1 p-3 rounded-xl cursor-pointer transition-all group ${
                   currentFile?.id === file.id
-                    ? 'bg-bg-active border-l-2 border-accent-primary'
-                    : 'bg-bg-card hover:bg-bg-hover'
+                    ? 'bg-bg-active shadow-sm'
+                    : 'hover:bg-bg-hover'
                 }`}
+                style={currentFile?.id === file.id ? {
+                  borderLeft: '2px solid',
+                  borderImage: 'var(--brand-gradient) 1',
+                } : undefined}
               >
                 <div className="flex items-center justify-between">
-                  <div className="font-medium text-text-primary text-sm truncate flex-1">
+                  <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">
                     {file.regulationName}
                   </div>
                   {isTabOpen(file.id) && (
-                    <div className="w-1.5 h-1.5 rounded-full bg-accent-primary flex-shrink-0 ml-1" />
+                    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
                   )}
                 </div>
-                <div className="text-xs text-text-secondary mt-0.5">
-                  {file.articleCount} 条 | {file.complianceRate.toFixed(1)}%
+                <div className="text-[11px] text-text-muted mt-1">
+                  {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
                 </div>
-                <div className="mt-1.5 h-1 bg-border rounded-full overflow-hidden">
+                <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all ${
-                      file.complianceRate >= 80 ? 'bg-success' : file.complianceRate >= 50 ? 'bg-warning' : 'bg-danger'
-                    }`}
-                    style={{ width: `${Math.max(file.complianceRate, 2)}%` }}
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.max(file.complianceRate, 2)}%`,
+                      background: file.complianceRate >= 80
+                        ? 'linear-gradient(90deg, #34d399, #22d3ee)'
+                        : file.complianceRate >= 50
+                          ? 'linear-gradient(90deg, #fbbf24, #d97706)'
+                          : 'linear-gradient(90deg, #f87171, #db2777)',
+                    }}
                   />
                 </div>
               </div>
             ))
           )
         ) : (
-          <div className="text-center text-text-muted py-8 text-sm">
-            <p>报告将在生成后显示在此</p>
-            <p className="text-xs mt-1">右键法规文件 → 生成合规报告</p>
-          </div>
+          reports.length === 0 ? (
+            <div className="text-center text-text-muted py-12 text-sm">
+              <p>暂无合规报告</p>
+              <p className="text-xs mt-1.5">右键法规文件 → 生成合规报告</p>
+            </div>
+          ) : (
+            reports.map(report => (
+              <div
+                key={report.id}
+                onClick={() => openReportTab(report.id, report.title)}
+                className="mb-1 p-3 rounded-xl cursor-pointer transition-all hover:bg-bg-hover"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">{report.title}</div>
+                  <div className="flex space-x-1 flex-shrink-0 ml-2">
+                    <button
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const r = await window.electronAPI!.showSaveDialog({
+                          title: '导出报告',
+                          defaultPath: `${report.title}.md`,
+                          filters: [{ name: 'Markdown', extensions: ['md'] }],
+                        });
+                        if (!r.canceled && r.filePath) {
+                          await window.electronAPI!.exportReport(report.id, r.filePath);
+                          alert('报告已导出');
+                        }
+                      }}
+                      className="px-1.5 py-0.5 rounded-md text-text-muted hover:text-accent-primary hover:bg-accent-primary/10 transition-colors"
+                      title="导出"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </button>
+                    <button
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (confirm('确定删除此报告？')) {
+                          await window.electronAPI!.deleteReport(report.id);
+                          loadReports();
+                        }
+                      }}
+                      className="px-1.5 py-0.5 rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                      title="删除"
+                    >
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-text-muted mt-1">
+                  {report.type === 'single' ? '单法规报告' : '企业整体报告'} · {new Date(report.generated_time).toLocaleDateString()}
+                </div>
+              </div>
+            ))
+          )
         )}
       </div>
 
-      {/* 底部状态栏 */}
-      <div className="p-2 border-t border-border text-xs text-text-muted space-y-0.5">
-        <div className="flex items-center space-x-1">
-          <div className={`w-1.5 h-1.5 rounded-full ${settings.modelPath ? 'bg-success' : 'bg-text-muted'}`} />
-          <span>本地模型: {settings.modelPath ? '就绪' : '未配置'}</span>
+      {/* Bottom status bar */}
+      <div className="px-4 py-3 border-t border-border">
+        {/* Company switcher */}
+        <div className="relative mb-2">
+          <button onClick={() => setShowCompanyMenu(!showCompanyMenu)}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-bg-dark border border-border hover:bg-bg-hover transition-colors">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0" style={{ background: 'var(--brand-gradient)' }}>
+                {(activeCompany?.name || 'C')[0]}
+              </div>
+              <span className="text-xs font-medium text-text-primary truncate">{activeCompany?.name || '未选择公司'}</span>
+            </div>
+            <svg className={`w-3 h-3 text-text-muted transition-transform ${showCompanyMenu ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <polyline points="6,9 12,15 18,9" />
+            </svg>
+          </button>
+
+          {showCompanyMenu && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => { setShowCompanyMenu(false); }} />
+              <div className="absolute bottom-full left-0 right-0 mb-1 z-50 bg-bg-darkest border border-border rounded-xl shadow-lg py-1.5 max-h-48 overflow-y-auto">
+                {companies.map(c => {
+                  const isActive = c.id === activeCompany?.id;
+                  return (
+                    <div key={c.id} className="flex items-center">
+                      <button
+                        onClick={() => { if (!isActive) { switchCompany(c.id); } setShowCompanyMenu(false); }}
+                        className={`flex-1 flex items-center gap-2 px-3 py-2 text-xs transition-colors ${
+                          isActive ? 'bg-bg-active text-text-primary' : 'text-text-secondary hover:bg-bg-hover'
+                        }`}>
+                        <div className="w-5 h-5 rounded flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0" style={{ background: 'var(--brand-gradient)' }}>
+                          {c.name[0]}
+                        </div>
+                        <span className="truncate">{c.name}</span>
+                        {isActive && <span className="ml-auto text-accent-primary">✓</span>}
+                      </button>
+                      {!isActive && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleDeleteCompany(c); }}
+                          className="px-2 py-2 text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                          title="删除公司"
+                        >
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <div className="border-t border-border my-1" />
+                <button onClick={() => {
+                  setShowCompanyMenu(false);
+                  useCompanyStore.setState({ needsSetup: true });
+                }}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                  新增公司
+                </button>
+              </div>
+            </>
+          )}
         </div>
-        <div className="truncate">Vault: {settings.vaultPath || '未设置'}</div>
+
+        <div className="flex items-center gap-2 mb-1">
+          <div className={`w-2 h-2 rounded-full ${modelStatus.ready ? 'bg-success' : modelStatus.error ? 'bg-danger' : 'bg-text-muted'}`} />
+          <span className="text-[11px] text-text-muted">
+            本地模型: {modelStatus.ready ? '就绪' : modelStatus.error ? '加载失败' : '未配置'}
+          </span>
+        </div>
+        <div className="text-[11px] text-text-muted truncate">数据存储: {settings.vaultPath || '未设置'}</div>
       </div>
 
-      {/* 右键菜单 */}
+      {/* Context menu */}
       {contextMenu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setContextMenu(null)} />
           <div
-            className="fixed z-50 bg-bg-darkest border border-border rounded-md shadow-lg py-1 min-w-[160px]"
+            className="fixed z-50 bg-bg-darkest border border-border rounded-xl shadow-claude-lg py-1.5 min-w-[170px]"
             style={{ left: contextMenu.x, top: contextMenu.y }}
           >
             <button
@@ -357,26 +504,26 @@ const LeftPanel: React.FC = () => {
                 if (file) handleFileClick(file);
                 setContextMenu(null);
               }}
-              className="w-full text-left px-3 py-1.5 text-sm text-text-primary hover:bg-bg-hover"
+              className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
             >
               打开
             </button>
             <button
               onClick={() => handleGenerateReport(contextMenu.fileId)}
-              className="w-full text-left px-3 py-1.5 text-sm text-text-primary hover:bg-bg-hover"
+              className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
             >
               生成合规报告
             </button>
             <button
               onClick={() => handleExportMarkdown(contextMenu.fileId)}
-              className="w-full text-left px-3 py-1.5 text-sm text-text-primary hover:bg-bg-hover"
+              className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
             >
               导出 Markdown
             </button>
             <div className="border-t border-border my-1" />
             <button
               onClick={() => handleDeleteFile(contextMenu.fileId)}
-              className="w-full text-left px-3 py-1.5 text-sm text-danger hover:bg-danger/10"
+              className="w-full text-left px-3 py-2 text-[13px] text-danger hover:bg-danger/10 transition-colors"
             >
               删除
             </button>
@@ -388,3 +535,4 @@ const LeftPanel: React.FC = () => {
 };
 
 export default LeftPanel;
+

@@ -126,6 +126,7 @@ interface GraphNode {
   size: number;       // 节点大小（根据重要性动态计算）
   color: string;      // 节点颜色（根据类型和状态）
   val?: number;       // 重要性权重（影响力导向布局的引力）
+  createdAt?: number;  // 节点创建时间戳（用于生长动画排序）
 }
 
 // 图谱边
@@ -154,8 +155,30 @@ interface GraphFilter {
 // 标签信息
 interface TabInfo {
   id: string;               // 标签唯一 ID
-  regulationFileId: string; // 关联的法规文件 ID
-  title: string;            // 显示标题（法规名称）
+  regulationFileId: string; // 关联的法规文件 ID（法规tab为文件ID，报告tab为报告ID）
+  title: string;            // 显示标题
+  type?: 'regulation' | 'report'; // 标签类型
+}
+
+// 推理结果
+interface ReasoningResult {
+  conclusion: boolean | null;
+  confidence: number;
+  logicChain: string[];
+  requiresManualReview: boolean;
+  sourceReference: {
+    regulationName: string;
+    articleNumber: string;
+    similarity: number;
+  } | null;
+}
+
+// 推理服务依赖
+interface ReasoningServiceDependencies {
+  getHistoricalArticles: () => RegulationArticle[];
+  updateArticleStatus: (id: string, status: boolean | null | 'not_applicable') => Promise<void>;
+  updateArticleReasoning: (id: string, data: any) => Promise<void>;
+  saveReasoningLog?: (log: any) => Promise<void>;
 }
 
 // 导出类型
@@ -167,5 +190,7 @@ export type {
   GraphNode, 
   GraphEdge, 
   GraphFilter, 
-  TabInfo 
+  TabInfo,
+  ReasoningResult,
+  ReasoningServiceDependencies
 };

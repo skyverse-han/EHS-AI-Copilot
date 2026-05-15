@@ -4,7 +4,7 @@ import fs from 'fs-extra';
 import log from 'electron-log';
 
 import { initDatabase } from '../db/init';
-import { closeDB } from '../db/database';
+import { closeDB, getDB, isDBReady } from '../db/database';
 import * as regFiles from '../db/regulationFiles';
 import * as articles from '../db/articles';
 import * as reasoningLogs from '../db/reasoningLogs';
@@ -13,12 +13,23 @@ import * as settings from '../db/settings';
 import { initModel, getModelStatus, computeSimilarity, computeBatchSimilarity } from './modelService';
 import { syncRegulationToVault, scheduleVaultSync } from './vaultSync';
 import { RegulationFile, RegulationArticle, ReasoningLog } from '../types';
+import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, getActiveCompany, getActiveCompanyDataPath } from './configManager';
+
+// Guard: check if DB is ready before handling DB-dependent IPC
+function guardDB(): boolean {
+  try {
+    return isDBReady();
+  } catch {
+    return false;
+  }
+}
 
 log.transports.file.level = 'info';
-log.transports.file.file = path.join(app.getPath('userData'), 'logs', 'main.log');
+log.transports.file.resolvePathFn = () => path.join(app.getPath('userData'), 'logs', 'main.log');
 fs.ensureDirSync(path.join(app.getPath('userData'), 'logs'));
 
-initDatabase();
+// [MODIFY] Company-aware DB initialization (deferred to app.whenReady)
+let needsSetup = false;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -28,14 +39,14 @@ function createWindow() {
     height: 800,
     minWidth: 1024,
     webPreferences: {
-      preload: path.join(__dirname, '../preload/preload.js'),
+      preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
     },
   });
 
   if (app.isPackaged) {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+    mainWindow.loadFile(path.join(__dirname, 'index.html'));
   } else {
     mainWindow.loadURL('http://localhost:3000');
   }
@@ -46,6 +57,26 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  // [MODIFY] Company-aware DB initialization (safe after app is ready)
+  try {
+    const companyConfig = readConfig();
+    if (companyConfig.companies.length > 0 && companyConfig.activeCompanyId) {
+      const activePath = getActiveCompanyDataPath();
+      if (activePath && fs.existsSync(activePath)) {
+        initDatabase(activePath);
+        log.info(`数据库已初始化: ${activePath}`);
+      } else {
+        needsSetup = true;
+      }
+    } else {
+      needsSetup = true;
+      log.info('未找到公司配置，等待首次设置');
+    }
+  } catch (err) {
+    log.error('公司配置读取失败，进入设置向导:', err);
+    needsSetup = true;
+  }
+
   createWindow();
   await initModel();
 
@@ -62,7 +93,61 @@ app.on('window-all-closed', () => {
 // ===== 法规文件 IPC =====
 ipcMain.handle('get-regulation-files', () => {
   try {
-    return { success: true, data: regFiles.getAllRegulationFiles() };
+    if (!guardDB()) return { success: true, data: [] };
+    const db = getDB();
+    // 单条 SQL 直接计算统计，避免 N+1 查询
+    const rows: any[] = db.prepare(`
+      SELECT rf.id, rf.file_name, rf.file_type, rf.upload_time, rf.vault_file_path,
+        rf.regulation_name, rf.publish_org, rf.publish_date, rf.effective_date,
+        COALESCE(stats.total, 0) as article_count,
+        COALESCE(stats.compliant, 0) as compliant_count,
+        COALESCE(stats.non_compliant, 0) as non_compliant_count,
+        COALESCE(stats.unjudged, 0) as unjudged_count,
+        COALESCE(stats.not_applicable, 0) as not_applicable_count,
+        COALESCE(stats.auto_judged, 0) as auto_judged_count,
+        COALESCE(stats.manual_judged, 0) as manual_judged_count,
+        CASE WHEN COALESCE(stats.applicable, 0) > 0
+          THEN CAST(stats.compliant AS REAL) / stats.applicable * 100
+          ELSE 0
+        END as compliance_rate
+      FROM regulation_files rf
+      LEFT JOIN (
+        SELECT regulation_file_id,
+          COUNT(*) as total,
+          SUM(CASE WHEN is_compliant = 1 THEN 1 ELSE 0 END) as compliant,
+          SUM(CASE WHEN is_compliant = 0 THEN 1 ELSE 0 END) as non_compliant,
+          SUM(CASE WHEN is_compliant IS NULL AND judgment_method != 'not_applicable' THEN 1 ELSE 0 END) as unjudged,
+          SUM(CASE WHEN judgment_method = 'not_applicable' THEN 1 ELSE 0 END) as not_applicable,
+          SUM(CASE WHEN judgment_method = 'auto' THEN 1 ELSE 0 END) as auto_judged,
+          SUM(CASE WHEN judgment_method = 'manual' THEN 1 ELSE 0 END) as manual_judged,
+          SUM(CASE WHEN judgment_method != 'not_applicable' THEN 1 ELSE 0 END) as applicable
+        FROM articles GROUP BY regulation_file_id
+      ) stats ON rf.id = stats.regulation_file_id
+      ORDER BY rf.upload_time DESC
+    `).all();
+
+    // 将 snake_case 映射为 camelCase（前端期望的格式）
+    const files = rows.map(r => ({
+      id: r.id,
+      fileName: r.file_name,
+      fileType: r.file_type,
+      uploadTime: r.upload_time,
+      vaultFilePath: r.vault_file_path,
+      regulationName: r.regulation_name,
+      publishOrg: r.publish_org,
+      publishDate: r.publish_date,
+      effectiveDate: r.effective_date,
+      articleCount: r.article_count,
+      complianceRate: r.compliance_rate,
+      compliantCount: r.compliant_count,
+      nonCompliantCount: r.non_compliant_count,
+      notApplicableCount: r.not_applicable_count,
+      unjudgedCount: r.unjudged_count,
+      autoJudgedCount: r.auto_judged_count,
+      manualJudgedCount: r.manual_judged_count,
+    }));
+
+    return { success: true, data: files };
   } catch (error: any) {
     log.error('获取法规文件失败:', error);
     return { success: false, error: error.message };
@@ -104,6 +189,7 @@ ipcMain.handle('update-regulation-file', (_, file: RegulationFile) => {
 // ===== 条款 IPC =====
 ipcMain.handle('get-articles', (_, regulationFileId: string) => {
   try {
+    if (!guardDB()) return { success: true, data: [] };
     return { success: true, data: articles.getArticlesByRegulationId(regulationFileId) };
   } catch (error: any) {
     log.error('获取条款失败:', error);
@@ -143,6 +229,158 @@ ipcMain.handle('update-article-non-compliance', (_, articleId: string, detail: a
     return { success: true };
   } catch (error: any) {
     log.error('更新不合规详情失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('update-article-reasoning', (_, articleId: string, reasoning: any) => {
+  try {
+    articles.updateArticleReasoning(articleId, reasoning);
+    const article = articles.getArticleById(articleId);
+    if (article) scheduleVaultSync(article.regulationFileId);
+    return { success: true };
+  } catch (error: any) {
+    log.error('更新推理结果失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('update-article-content', (_, articleId: string, content: string) => {
+  try {
+    const db = getDB();
+    db.prepare('UPDATE articles SET content = ? WHERE id = ?').run(content, articleId);
+    const article = articles.getArticleById(articleId);
+    if (article) scheduleVaultSync(article.regulationFileId);
+    return { success: true };
+  } catch (error: any) {
+    log.error('更新条款内容失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('delete-article', (_, articleId: string) => {
+  try {
+    const db = getDB();
+    const article = articles.getArticleById(articleId);
+    db.prepare('DELETE FROM articles WHERE id = ?').run(articleId);
+    if (article) {
+      regFiles.updateRegulationStats(article.regulationFileId);
+      scheduleVaultSync(article.regulationFileId);
+    }
+    return { success: true };
+  } catch (error: any) {
+    log.error('删除条款失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('add-article', (_, article: RegulationArticle) => {
+  try {
+    articles.insertArticle(article);
+    regFiles.updateRegulationStats(article.regulationFileId);
+    scheduleVaultSync(article.regulationFileId);
+    return { success: true };
+  } catch (error: any) {
+    log.error('添加条款失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('batch-update-article-status', (_, articleIds: string[], isCompliant: boolean | null, method: string) => {
+  try {
+    const db = getDB();
+    const now = Date.now();
+    let regulationFileId: string | null = null;
+
+    const update = db.prepare(`
+      UPDATE articles SET is_compliant = ?, judgment_method = ?, judgment_time = ? WHERE id = ?
+    `);
+
+    const transaction = db.transaction(() => {
+      for (const id of articleIds) {
+        let isCompliantValue: number | null;
+        let judgmentMethod: string;
+        if (isCompliant === null) {
+          isCompliantValue = null;
+          judgmentMethod = 'pending_review';
+        } else {
+          isCompliantValue = isCompliant ? 1 : 0;
+          judgmentMethod = method;
+        }
+        update.run(isCompliantValue, judgmentMethod, now, id);
+
+        if (!regulationFileId) {
+          const art: any = db.prepare('SELECT regulation_file_id FROM articles WHERE id = ?').get(id);
+          if (art) regulationFileId = art.regulation_file_id;
+        }
+      }
+    });
+
+    transaction();
+
+    if (regulationFileId) {
+      regFiles.updateRegulationStats(regulationFileId);
+      scheduleVaultSync(regulationFileId);
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    log.error('批量更新条款状态失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('batch-update-articles', (_, updates: any[]) => {
+  try {
+    const db = getDB();
+    const now = Date.now();
+    let regulationFileId: string | null = null;
+
+    const update = db.prepare(`
+      UPDATE articles SET
+        is_compliant = ?,
+        judgment_method = ?,
+        judgment_time = ?,
+        notes = ?,
+        non_compliance_description = ?,
+        non_compliance_remediation_plan = ?,
+        non_compliance_responsible_person = ?,
+        non_compliance_deadline = ?
+      WHERE id = ?
+    `);
+
+    const transaction = db.transaction(() => {
+      for (const u of updates) {
+        const isCompliantValue = u.isCompliant === null ? null : (u.isCompliant === true ? 1 : 0);
+        update.run(
+          isCompliantValue,
+          u.judgmentMethod || 'manual',
+          now,
+          u.notes || null,
+          u.nonComplianceDetail?.description || null,
+          u.nonComplianceDetail?.remediationPlan || null,
+          u.nonComplianceDetail?.responsiblePerson || null,
+          u.nonComplianceDetail?.deadline || null,
+          u.id
+        );
+
+        if (!regulationFileId) {
+          const art: any = db.prepare('SELECT regulation_file_id FROM articles WHERE id = ?').get(u.id);
+          if (art) regulationFileId = art.regulation_file_id;
+        }
+      }
+    });
+
+    transaction();
+
+    if (regulationFileId) {
+      regFiles.updateRegulationStats(regulationFileId);
+      scheduleVaultSync(regulationFileId);
+    }
+
+    return { success: true };
+  } catch (error: any) {
+    log.error('批量更新条款失败:', error);
     return { success: false, error: error.message };
   }
 });
@@ -271,6 +509,7 @@ ipcMain.handle('export-report', async (_, reportId: string, filePath: string) =>
 // ===== 设置 IPC =====
 ipcMain.handle('get-settings', () => {
   try {
+    if (!guardDB()) return { success: true, data: {} };
     return { success: true, data: settings.getSettings() };
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -430,4 +669,80 @@ ipcMain.handle('import-data', async (_, filePath: string) => {
     log.error('导入数据失败:', error);
     return { success: false, error: `导入失败，请安装 extract-zip 包: ${error.message}` };
   }
+});
+
+// ===== 公司管理 IPC =====
+ipcMain.handle('needs-setup', () => {
+  return { success: true, data: needsSetup };
+});
+
+ipcMain.handle('get-company-config', () => {
+  try {
+    const config = readConfig();
+    return { success: true, data: config };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('get-active-company', () => {
+  try {
+    const company = getActiveCompany();
+    return { success: true, data: company };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('create-company', (_, info: { name: string; industry?: string; contactPerson?: string; contactEmail?: string; basePath?: string }) => {
+  try {
+    const company = createCompany(info);
+    // If this is the first company, initialize DB
+    if (needsSetup) {
+      initDatabase(company.dataPath);
+      needsSetup = false;
+    }
+    return { success: true, data: company };
+  } catch (error: any) {
+    log.error('创建公司失败:', error);
+    return { success: false, error: error.message || '创建公司时发生未知错误' };
+  }
+});
+
+ipcMain.handle('switch-company', (_, id: string) => {
+  try {
+    const company = configSwitchCompany(id);
+    // Close current DB and open new company's DB
+    closeDB();
+    initDatabase(company.dataPath);
+    return { success: true, data: company };
+  } catch (error: any) {
+    log.error('切换公司失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('delete-company', (_, id: string) => {
+  try {
+    deleteCompany(id);
+    const active = getActiveCompany();
+    if (active) {
+      closeDB();
+      initDatabase(active.dataPath);
+      return { success: true, data: active };
+    } else {
+      needsSetup = true;
+      closeDB();
+      return { success: true, data: null };
+    }
+  } catch (error: any) {
+    log.error('删除公司失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// ===== 对话框 IPC =====
+ipcMain.handle('show-message-box', (_, options: any) => {
+  if (!mainWindow) return { response: 0 };
+  return dialog.showMessageBox(mainWindow, options);
 });

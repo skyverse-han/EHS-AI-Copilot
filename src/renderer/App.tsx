@@ -1,16 +1,18 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import MainLayout from '../components/MainLayout';
-import VaultSetup from '../components/VaultSetup';
+import CompanySetupWizard from '../components/CompanySetupWizard';
+import { ErrorBoundary, LoadingSpinner } from '../components/ui';
 import { useThemeStore } from '../store/themeStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useCompanyStore } from '../store/companyStore';
 import './index.css';
 
 function App() {
   const { isDarkMode } = useThemeStore();
   const { loadRegulationFiles, refreshModelStatus } = useRegulationStore();
-  const { loadSettings, settings } = useSettingsStore();
+  const { loadSettings } = useSettingsStore();
+  const { needsSetup, loadCompanyConfig, isLoading: companyLoading } = useCompanyStore();
 
   useEffect(() => {
     if (isDarkMode) {
@@ -23,20 +25,37 @@ function App() {
   }, [isDarkMode]);
 
   useEffect(() => {
-    loadSettings();
-    loadRegulationFiles();
-    refreshModelStatus();
-  }, []);
+    loadCompanyConfig();
+  }, [loadCompanyConfig]);
 
-  const showSetup = !settings.vaultPath && false; // 暂时跳过 setup 页面
+  useEffect(() => {
+    if (!needsSetup && !companyLoading) {
+      loadSettings();
+      loadRegulationFiles();
+      refreshModelStatus();
+    }
+  }, [needsSetup, companyLoading, loadSettings, loadRegulationFiles, refreshModelStatus]);
+
+  if (companyLoading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-bg-dark">
+        <LoadingSpinner size="lg" text="正在加载企业配置..." />
+      </div>
+    );
+  }
+
+  if (needsSetup) {
+    return (
+      <ErrorBoundary>
+        <CompanySetupWizard />
+      </ErrorBoundary>
+    );
+  }
 
   return (
-    <Router>
-      <Routes>
-        <Route path="/setup" element={<VaultSetup />} />
-        <Route path="/" element={showSetup ? <VaultSetup /> : <MainLayout />} />
-      </Routes>
-    </Router>
+    <ErrorBoundary>
+      <MainLayout />
+    </ErrorBoundary>
   );
 }
 

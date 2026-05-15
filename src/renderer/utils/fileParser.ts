@@ -1,8 +1,21 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import mammoth from 'mammoth';
+// 懒加载重型依赖（pdfjs-dist ~400KB, mammoth ~200KB）
+let pdfjsLib: any = null;
+let mammoth: any = null;
 
-// 配置PDF.js
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.js';
+async function loadPdfJs() {
+  if (!pdfjsLib) {
+    pdfjsLib = await import('pdfjs-dist');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.js';
+  }
+  return pdfjsLib;
+}
+
+async function loadMammoth() {
+  if (!mammoth) {
+    mammoth = await import('mammoth');
+  }
+  return mammoth;
+}
 
 // 提取元数据
 interface ExtractedMetadata {
@@ -13,11 +26,9 @@ interface ExtractedMetadata {
 }
 
 export function extractMetadata(fullText: string, fileName: string): ExtractedMetadata {
-  // 法规名称：取第一行非空文本，或文件名
   const firstLine = fullText.split('\n').find(l => l.trim().length > 0)?.trim() || '';
   const regulationName = firstLine.replace(/^#+\s*/, '') || fileName.replace(/\.(pdf|docx)$/i, '');
 
-  // 发布机构
   const orgPatterns = [
     /（([^）]*人民代表大会常务委员会[^）]*)）/,
     /（([^）]*国务院[^）]*)）/,
@@ -30,7 +41,6 @@ export function extractMetadata(fullText: string, fileName: string): ExtractedMe
     if (m) { publishOrg = m[1]; break; }
   }
 
-  // 发布日期
   const datePatterns = [
     /(\d{4})年(\d{1,2})月(\d{1,2})日/,
     /通过日期[：:]\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/,
@@ -38,17 +48,12 @@ export function extractMetadata(fullText: string, fileName: string): ExtractedMe
   let publishDate = '';
   for (const p of datePatterns) {
     const m = fullText.match(p);
-    if (m) { 
-      if (m.length === 4) {
-        publishDate = `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
-      } else {
-        publishDate = m[1];
-      }
+    if (m) {
+      publishDate = m.length === 4 ? `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}` : m[1];
       break;
     }
   }
 
-  // 生效日期
   const effectivePatterns = [
     /(?:施行|生效)[日期：]*[自从]*\s*(\d{4})年(\d{1,2})月(\d{1,2})日/,
     /(?:施行|生效)[日期：]*\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/,
@@ -56,12 +61,8 @@ export function extractMetadata(fullText: string, fileName: string): ExtractedMe
   let effectiveDate = '';
   for (const p of effectivePatterns) {
     const m = fullText.match(p);
-    if (m) { 
-      if (m.length === 4) {
-        effectiveDate = `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
-      } else {
-        effectiveDate = m[1];
-      }
+    if (m) {
+      effectiveDate = m.length === 4 ? `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}` : m[1];
       break;
     }
   }
@@ -69,66 +70,70 @@ export function extractMetadata(fullText: string, fileName: string): ExtractedMe
   return { regulationName, publishOrg, publishDate, effectiveDate };
 }
 
-// 解析PDF文件
+// 解析PDF文件（懒加载 pdfjs-dist）
 export async function parsePDF(file: File): Promise<{ text: string; metadata: ExtractedMetadata }> {
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    let text = '';
+  const lib = await loadPdfJs();
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await lib.getDocument({ data: arrayBuffer }).promise;
+  let text = '';
 
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-      const pageText = content.items.map((item: any) => item.str).join('\n');
-      text += pageText + '\n';
-    }
-
-    const metadata = extractMetadata(text, file.name);
-    return { text, metadata };
-  } catch (error) {
-    console.error('PDF解析失败:', error);
-    throw error;
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    text += content.items.map((item: any) => item.str).join('\n') + '\n';
   }
+
+  // 释放 ArrayBuffer
+  const metadata = extractMetadata(text, file.name);
+  return { text, metadata };
 }
 
-// 解析Word文件
+// 解析Word文件（懒加载 mammoth）
 export async function parseWord(file: File): Promise<{ text: string; metadata: ExtractedMetadata }> {
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    const result = await mammoth.extractRawText({ arrayBuffer });
-    const text = result.value;
-    const metadata = extractMetadata(text, file.name);
-    return { text, metadata };
-  } catch (error) {
-    console.error('Word解析失败:', error);
-    throw error;
-  }
+  const lib = await loadMammoth();
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await lib.extractRawText({ arrayBuffer });
+  const text = result.value;
+  const metadata = extractMetadata(text, file.name);
+  return { text, metadata };
 }
 
 // 识别条款
 export function identifyArticles(text: string): Array<{ articleNumber: string; content: string }> {
   const articles: Array<{ articleNumber: string; content: string }> = [];
-  
-  // 正则匹配条款，支持多种格式
-  const articlePatterns = [
-    /第[一二三四五六七八九十百千]+条[\s\S]*?(?=第[一二三四五六七八九十百千]+条|$)/g,
-    /第\d+条[\s\S]*?(?=第\d+条|$)/g,
-  ];
 
-  for (const pattern of articlePatterns) {
-    const matches = text.match(pattern);
-    if (matches) {
-      matches.forEach(match => {
-        // 提取条款编号
-        const numberMatch = match.match(/第[一二三四五六七八九十百千\d]+条/);
-        if (numberMatch) {
-          const articleNumber = numberMatch[0];
-          const content = match.replace(articleNumber, '').trim();
-          articles.push({ articleNumber, content });
-        }
-      });
-      break;
+  let cleaned = text
+    .replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+    .replace(/(?<!\n)\n(?!\n)/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n');
+
+  const articleHeaderPattern = /第([一二三四五六七八九十百千零\d]+)条(?!\s*[：:])/g;
+  const matches: Array<{ index: number; header: string; length: number }> = [];
+  let m: RegExpExecArray | null;
+
+  while ((m = articleHeaderPattern.exec(cleaned)) !== null) {
+    matches.push({ index: m.index, header: m[0], length: m[0].length });
+  }
+
+  if (matches.length === 0) {
+    const fallbackPattern = /第([一二三四五六七八九十百千零\d]+)条/g;
+    while ((m = fallbackPattern.exec(cleaned)) !== null) {
+      matches.push({ index: m.index, header: m[0], length: m[0].length });
     }
+  }
+
+  if (matches.length < 2) return [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const start = matches[i].index + matches[i].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : cleaned.length;
+    let content = cleaned.substring(start, end).trim().replace(/^[\s：:。、，,]+/, '').trim();
+
+    if (content.length < 5) continue;
+    if (/^[^一-龥]*$/.test(content.replace(/[\s\d.,;:、，。；：\-\(\)（）]/g, ''))) continue;
+
+    articles.push({ articleNumber: matches[i].header, content });
   }
 
   return articles;

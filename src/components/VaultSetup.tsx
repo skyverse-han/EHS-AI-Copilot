@@ -9,8 +9,8 @@ const VaultSetup: React.FC = () => {
 
   const handleSelectVault = async () => {
     try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择 Vault 存储路径',
+      const result = await window.electronAPI!.showOpenDialog({
+        title: '选择数据存储路径',
         properties: ['openDirectory'],
       });
       if (!result.canceled && result.filePaths.length > 0) {
@@ -29,54 +29,55 @@ const VaultSetup: React.FC = () => {
 
   return (
     <div className="h-screen w-screen bg-bg-dark flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-bg-card rounded-lg p-6 border border-border">
+      <div className="max-w-md w-full bg-bg-card rounded-2xl p-8 border border-border shadow-claude-lg">
         <div className="text-center mb-8">
-          <div className="w-16 h-16 mx-auto mb-4 bg-accent-primary/20 rounded-full flex items-center justify-center">
-            <svg className="w-8 h-8 text-accent-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <div className="w-16 h-16 mx-auto mb-5 rounded-2xl flex items-center justify-center" style={{ background: 'var(--brand-gradient)' }}>
+            <svg className="w-8 h-8 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>
             </svg>
           </div>
-          <h1 className="text-2xl font-bold text-text-heading">Welcome to ComplianceVault</h1>
-          <p className="text-text-secondary mt-2">AI 法规合规智能体检系统</p>
+          <h1 className="text-xl font-bold text-text-heading tracking-tight">Welcome to ComplianceVault</h1>
+          <p className="text-text-secondary mt-2 text-sm">AI 法规合规智能体检系统</p>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-5">
           <div>
-            <label className="block text-text-primary mb-2 text-sm font-medium">Vault 存储路径</label>
-            <div className="flex space-x-2">
+            <label className="block text-text-primary mb-2 text-sm font-medium">数据存储路径</label>
+            <div className="flex gap-2">
               <input
                 type="text"
                 value={vaultPath}
                 onChange={(e) => setVaultPath(e.target.value)}
-                className="flex-1 bg-bg-darkest border border-border rounded-md px-3 py-2 text-text-primary text-sm"
-                placeholder="选择存储合规数据的文件夹"
+                className="flex-1 bg-bg-dark border border-border rounded-xl px-4 py-2.5 text-text-primary text-sm focus:outline-none focus:border-accent-primary/50 transition-colors"
+                placeholder="选择数据存储文件夹"
               />
               <button
                 onClick={handleSelectVault}
-                className="px-4 py-2 bg-accent-primary text-white rounded-md text-sm hover:bg-accent-primary/80 transition-colors"
+                className="px-4 py-2.5 bg-bg-hover border border-border text-text-secondary rounded-xl text-sm hover:text-text-primary hover:bg-bg-active transition-colors"
               >
                 浏览
               </button>
             </div>
           </div>
 
-          <div className="pt-4">
+          <div className="pt-2">
             <button
               onClick={handleContinue}
               disabled={!vaultPath}
-              className={`w-full py-3 rounded-md transition-colors font-medium ${
+              className={`w-full py-3 rounded-xl transition-all font-medium text-sm ${
                 vaultPath
-                  ? 'bg-accent-primary text-white hover:bg-accent-primary/80'
-                  : 'bg-border text-text-muted cursor-not-allowed'
+                  ? 'text-white hover:opacity-90 active:opacity-80 shadow-sm'
+                  : 'bg-bg-hover text-text-muted cursor-not-allowed'
               }`}
+              style={vaultPath ? { background: 'var(--brand-gradient)' } : undefined}
             >
               开始使用
             </button>
           </div>
         </div>
 
-        <div className="mt-6 text-center text-xs text-text-muted">
-          <p>ComplianceVault 将在本地存储所有数据，确保隐私安全</p>
+        <div className="mt-8 text-center text-xs text-text-muted">
+          <p>所有数据将存储在本地，确保隐私安全</p>
         </div>
       </div>
     </div>

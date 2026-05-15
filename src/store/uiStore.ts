@@ -23,6 +23,7 @@ interface UIState {
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   openTab: (regulationFileId: string, title: string) => void;
+  openReportTab: (reportId: string, title: string) => void;
   closeTab: (tabId: string) => void;
   setActiveTab: (tabId: string | null) => void;
   setGraphFilter: (filter: Partial<GraphFilter>) => void;
@@ -56,7 +57,7 @@ export const useUIStore = create<UIState>()(
 
       openTab: (regulationFileId, title) => {
         const state = get();
-        const existing = state.openTabs.find(t => t.regulationFileId === regulationFileId);
+        const existing = state.openTabs.find(t => t.regulationFileId === regulationFileId && t.type !== 'report');
         if (existing) {
           set({ activeTabId: existing.id });
           return;
@@ -65,6 +66,26 @@ export const useUIStore = create<UIState>()(
           id: `tab-${Date.now()}`,
           regulationFileId,
           title,
+          type: 'regulation',
+        };
+        set(s => ({
+          openTabs: [...s.openTabs, newTab],
+          activeTabId: newTab.id,
+        }));
+      },
+
+      openReportTab: (reportId: string, title: string) => {
+        const state = get();
+        const existing = state.openTabs.find(t => t.regulationFileId === reportId && t.type === 'report');
+        if (existing) {
+          set({ activeTabId: existing.id });
+          return;
+        }
+        const newTab: TabInfo = {
+          id: `report-tab-${Date.now()}`,
+          regulationFileId: reportId,
+          title,
+          type: 'report',
         };
         set(s => ({
           openTabs: [...s.openTabs, newTab],

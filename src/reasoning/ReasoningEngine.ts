@@ -35,13 +35,26 @@ class RuleBasedStrictnessScorer implements StrictnessScorer {
   }
 
   private extractQuantitativeThreshold(text: string): number | null {
-    const patterns = [
-      /(?:至少|不少于|不低于|保留|不少于)\s*(\d+)/,
-      /(\d+)\s*(?:个月|天|次|年|项|条)/,
+    const result = this.extractThresholdWithDirection(text);
+    return result ? result.value : null;
+  }
+
+  // Extract threshold with comparison direction
+  extractThresholdWithDirection(text: string): { value: number; direction: 'min' | 'max' } | null {
+    // Minimum thresholds (must be ≥ value)
+    const minPatterns = [
+      { re: /(?:大于|不低于|不少于|至少|≥|>=)\s*(\d+(?:\.\d+)?)\s*(cm|mm|m|米|厘米|毫米|度|℃|%)?/i, dir: 'min' as const },
+      { re: /(\d+(?:\.\d+)?)\s*(cm|mm|m|米|厘米|毫米|度|℃|%)\s*(?:以上|及以上|之上)/i, dir: 'min' as const },
     ];
-    for (const p of patterns) {
-      const m = text.match(p);
-      if (m) return parseInt(m[1]);
+    // Maximum thresholds (must be ≤ value)
+    const maxPatterns = [
+      { re: /(?:小于|不超过|不大于|至多|≤|<=)\s*(\d+(?:\.\d+)?)\s*(cm|mm|m|米|厘米|毫米|度|℃|%)?/i, dir: 'max' as const },
+      { re: /(\d+(?:\.\d+)?)\s*(cm|mm|m|米|厘米|毫米|度|℃|%)\s*(?:以下|及以下|以内)/i, dir: 'max' as const },
+    ];
+
+    for (const { re, dir } of [...minPatterns, ...maxPatterns]) {
+      const m = text.match(re);
+      if (m) return { value: parseFloat(m[1]), direction: dir };
     }
     return null;
   }
@@ -138,6 +151,20 @@ class ReasoningEngine {
     targetArticle: RegulationArticle,
     historicalArticles: RegulationArticle[]
   ): Promise<ReasoningResult> {
+    // 无历史条款时直接返回
+    if (historicalArticles.length === 0) {
+      return {
+        conclusion: null,
+        confidence: 0,
+        logicChain: [
+          '当前没有已判定的历史条款可供比对',
+          '请先对其他条款进行合规/不合规判定后再执行推理',
+        ],
+        requiresManualReview: true,
+        sourceReference: null,
+      };
+    }
+
     const similar = await this.findSimilarArticles(targetArticle.content, historicalArticles);
 
     if (similar.length === 0 || similar[0].similarity < 0.3) {
@@ -194,8 +221,88 @@ class ReasoningEngine {
       };
     }
 
-    // 使用严格度评分
-    const strictnessScore = this.scorer.score(targetArticle, { ...bestMatch, regulationFileId: '' } as RegulationArticle);
+    // === 定量阈值对比推理 ===
+    const targetThreshold = (this.scorer as RuleBasedStrictnessScorer).extractThresholdWithDirection(targetArticle.content);
+    const sourceThreshold = (this.scorer as RuleBasedStrictnessScorer).extractThresholdWithDirection(bestMatch.content);
+
+    if (targetThreshold && sourceThreshold && targetThreshold.direction === sourceThreshold.direction) {
+      const logicChain: string[] = [];
+      const dirLabel = targetThreshold.direction === 'min' ? '最低' : '最高';
+
+      logicChain.push(`定量提取：目标条款要求 ${dirLabel} ${targetThreshold.value}，来源条款要求 ${dirLabel} ${sourceThreshold.value}`);
+      logicChain.push(`来源条款已判定为 ${bestMatch.isCompliant === true ? '合规' : '不合规'}`);
+
+      let conclusion: boolean | null = null;
+      let confidence = 85;
+      let requiresManualReview = false;
+
+      if (targetThreshold.direction === 'min') {
+        // 最低要求：source ≥ target → source 更严格，已通过则 target 也通过
+        if (bestMatch.isCompliant === true && sourceThreshold.value >= targetThreshold.value) {
+          conclusion = true;
+          confidence = 90;
+          logicChain.push(`数据逻辑：来源要求 ≥${sourceThreshold.value} 已合规，目标仅要求 ≥${targetThreshold.value}，必然满足`);
+          logicChain.push('结论：直接判定为 ✅ 合规');
+        } else if (bestMatch.isCompliant === true && sourceThreshold.value < targetThreshold.value) {
+          conclusion = null;
+          confidence = 60;
+          requiresManualReview = true;
+          logicChain.push(`数据逻辑：来源要求 ≥${sourceThreshold.value} 已合规，但目标要求更高 ≥${targetThreshold.value}，无法直接推导`);
+          logicChain.push('结论：⚠️ 需人工复核（目标要求更严格）');
+        } else {
+          conclusion = false;
+          confidence = 75;
+          logicChain.push(`数据逻辑：来源要求 ≥${sourceThreshold.value} 已不合规，目标要求 ≥${targetThreshold.value}`);
+          logicChain.push('结论：❌ 推荐判定为不合规');
+        }
+      } else {
+        // 最高要求：source ≤ target → source 更宽松，已通过则 target 也通过
+        if (bestMatch.isCompliant === true && sourceThreshold.value <= targetThreshold.value) {
+          conclusion = true;
+          confidence = 90;
+          logicChain.push(`数据逻辑：来源要求 ≤${sourceThreshold.value} 已合规，目标允许 ≤${targetThreshold.value}（更宽松），必然满足`);
+          logicChain.push('结论：直接判定为 ✅ 合规');
+        } else if (bestMatch.isCompliant === true && sourceThreshold.value > targetThreshold.value) {
+          conclusion = null;
+          confidence = 60;
+          requiresManualReview = true;
+          logicChain.push(`数据逻辑：来源要求 ≤${sourceThreshold.value} 已合规，但目标更严格 ≤${targetThreshold.value}，无法直接推导`);
+          logicChain.push('结论：⚠️ 需人工复核（目标要求更严格）');
+        } else {
+          conclusion = false;
+          confidence = 75;
+          logicChain.push(`数据逻辑：来源要求 ≤${sourceThreshold.value} 已不合规，目标要求 ≤${targetThreshold.value}`);
+          logicChain.push('结论：❌ 推荐判定为不合规');
+        }
+      }
+
+      return {
+        conclusion,
+        confidence,
+        logicChain,
+        requiresManualReview,
+        sourceReference: {
+          regulationName: bestMatch.regulationName,
+          articleNumber: bestMatch.articleNumber,
+          similarity: Math.round(bestMatch.similarity * 100),
+        },
+      };
+    }
+
+    // === 严格度评分推理 ===
+    // SimilarArticle 与 RegulationArticle 字段结构差异较大，需通过 unknown 中转断言
+    const strictnessScore = this.scorer.score(targetArticle, {
+      id: bestMatch.articleId,
+      regulationFileId: '',
+      articleNumber: bestMatch.articleNumber,
+      title: '',
+      content: bestMatch.content,
+      contentHash: '',
+      isCompliant: bestMatch.isCompliant,
+      judgmentMethod: 'manual' as const,
+      judgmentTime: null,
+      judgmentConfidence: null,
+    } as unknown as RegulationArticle);
     const logicChain: string[] = [];
 
     logicChain.push(`语义检索：匹配到《${bestMatch.regulationName}》${bestMatch.articleNumber}（相似度 ${Math.round(bestMatch.similarity * 100)}%）`);

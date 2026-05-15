@@ -35,5 +35,5 @@ Thumbs.db
 *.db
 *.sqlite
 
-# 模型文件（可选，根据需要）
-# models/
+# 模型文件
+models/

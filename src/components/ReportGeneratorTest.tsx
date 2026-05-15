@@ -24,6 +24,7 @@ const ReportGeneratorTest: React.FC = () => {
     unjudgedCount: 4,
     autoJudgedCount: 50,
     manualJudgedCount: 25,
+    notApplicableCount: 0,
   };
 
   const mockArticles: RegulationArticle[] = [

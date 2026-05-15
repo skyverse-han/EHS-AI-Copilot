@@ -1,6 +1,22 @@
 import { create } from 'zustand';
 import { RegulationFile, RegulationArticle, ReasoningLog } from '../types';
 
+// 安全获取 electronAPI，如果 preload 未加载则返回 null
+function getAPI() {
+  return typeof window !== 'undefined' && window.electronAPI ? window.electronAPI : null;
+}
+
+// articlesMap LRU 缓存（最多保留 3 个文件的条款数据）
+const ARTICLES_CACHE_MAX = 3;
+function evictArticlesMap(map: Record<string, RegulationArticle[]>): Record<string, RegulationArticle[]> {
+  const keys = Object.keys(map);
+  if (keys.length <= ARTICLES_CACHE_MAX) return map;
+  const toRemove = keys.slice(0, keys.length - ARTICLES_CACHE_MAX);
+  const next = { ...map };
+  toRemove.forEach(k => delete next[k]);
+  return next;
+}
+
 declare global {
   interface Window {
     electronAPI: {
@@ -11,6 +27,10 @@ declare global {
       updateArticleStatus: (articleId: string, isCompliant: boolean | null, method: 'manual' | 'auto', confidence?: number) => Promise<any>;
       updateArticleNote: (articleId: string, notes: string) => Promise<any>;
       updateArticleNonCompliance: (articleId: string, detail: any) => Promise<any>;
+      updateArticleContent: (articleId: string, content: string) => Promise<any>;
+      deleteArticle: (articleId: string) => Promise<any>;
+      addArticle: (article: any) => Promise<any>;
+      batchUpdateArticleStatus: (articleIds: string[], isCompliant: boolean | null, method: string) => Promise<any>;
       saveReasoningLog: (log: ReasoningLog) => Promise<any>;
       getReasoningLogs: (articleId?: string) => Promise<any>;
       updateReasoningLogAction: (logId: string, action: string, overrideValue?: boolean, overrideReason?: string) => Promise<any>;
@@ -22,6 +42,7 @@ declare global {
       deleteReport: (id: string) => Promise<any>;
       exportReport: (reportId: string, filePath: string) => Promise<any>;
       getSettings: () => Promise<any>;
+      showMessageBox: (options: any) => Promise<any>;
       saveSettings: (settings: any) => Promise<any>;
       showOpenDialog: (options: any) => Promise<any>;
       showSaveDialog: (options: any) => Promise<any>;
@@ -30,6 +51,13 @@ declare global {
       syncToVault: (regulationFileId: string) => Promise<any>;
       setVaultPath: (path: string) => Promise<any>;
       getVaultPath: () => Promise<any>;
+      updateArticleReasoning: (articleId: string, reasoning: any) => Promise<any>;
+      needsSetup: () => Promise<any>;
+      getCompanyConfig: () => Promise<any>;
+      getActiveCompany: () => Promise<any>;
+      createCompany: (info: any) => Promise<any>;
+      switchCompany: (id: string) => Promise<any>;
+      deleteCompany: (id: string) => Promise<any>;
     };
   }
 }
@@ -50,6 +78,11 @@ interface RegulationState {
   updateArticleStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => Promise<void>;
   updateArticleNote: (articleId: string, notes: string) => Promise<void>;
   updateArticleNonCompliance: (articleId: string, detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => Promise<void>;
+  updateArticleContent: (articleId: string, content: string) => Promise<void>;
+  deleteArticle: (articleId: string) => Promise<void>;
+  addArticle: (regulationFileId: string, articleNumber: string, content: string) => Promise<void>;
+  batchUpdateStatus: (articleIds: string[], isCompliant: boolean | null | 'not_applicable') => Promise<void>;
+  updateArticleReasoning: (articleId: string, reasoning: any) => Promise<void>;
   refreshModelStatus: () => Promise<void>;
   refreshCurrentFile: () => Promise<void>;
 }
@@ -64,8 +97,8 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
   loadRegulationFiles: async () => {
     try {
-      const result = await window.electronAPI.getRegulationFiles();
-      if (result.success) {
+      const result = await getAPI()?.getRegulationFiles();
+      if (result?.success) {
         set({ regulationFiles: result.data });
       }
     } catch (error) {
@@ -82,12 +115,12 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
     set({ isLoading: true });
     try {
-      const result = await window.electronAPI.getArticles(regulationFileId);
-      if (result.success) {
+      const result = await getAPI()?.getArticles(regulationFileId);
+      if (result?.success) {
         const articles = result.data as RegulationArticle[];
         set(s => ({
           articles,
-          articlesMap: { ...s.articlesMap, [regulationFileId]: articles },
+          articlesMap: evictArticlesMap({ ...s.articlesMap, [regulationFileId]: articles }),
           isLoading: false,
         }));
       }
@@ -99,7 +132,7 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
   addRegulationFile: async (file, articles) => {
     try {
-      await window.electronAPI.addRegulationFile(file, articles);
+      await getAPI()?.addRegulationFile(file, articles);
       set(s => ({
         regulationFiles: [file, ...s.regulationFiles],
         currentFile: file,
@@ -113,7 +146,7 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
   deleteRegulationFile: async (id) => {
     try {
-      await window.electronAPI.deleteRegulationFile(id);
+      await getAPI()?.deleteRegulationFile(id);
       set(s => {
         const newMap = { ...s.articlesMap };
         delete newMap[id];
@@ -145,25 +178,37 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
   updateArticleStatus: async (articleId, isCompliant) => {
     const method: 'manual' | 'auto' = 'manual';
     try {
-      await window.electronAPI.updateArticleStatus(articleId, isCompliant === 'not_applicable' ? null : isCompliant as boolean | null, method);
+      await getAPI()?.updateArticleStatus(articleId, isCompliant === 'not_applicable' ? null : isCompliant as boolean | null, method);
 
       set(s => {
-        const updatedArticles = s.articles.map(a => {
-          if (a.id !== articleId) return a;
-          return {
-            ...a,
-            isCompliant: isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant,
-            judgmentMethod: isCompliant === 'not_applicable' ? 'pending_review' as const : 'manual' as const,
-            judgmentTime: Date.now(),
-          };
-        });
+        // 增量统计：找到旧值，对比新值，+1/-1
+        const oldArticle = s.articles.find(a => a.id === articleId);
+        const oldStatus = oldArticle?.isCompliant;
+        const newStatus = isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant;
 
-        const applicable = updatedArticles.filter(a => a.isCompliant !== 'not_applicable');
-        const compliantCount = applicable.filter(a => a.isCompliant === true).length;
-        const nonCompliantCount = applicable.filter(a => a.isCompliant === false).length;
-        const notApplicableCount = updatedArticles.filter(a => a.isCompliant === 'not_applicable').length;
-        const unjudgedCount = applicable.filter(a => a.isCompliant === null).length;
-        const complianceRate = applicable.length > 0 ? (compliantCount / applicable.length) * 100 : 0;
+        const updatedArticles = s.articles.map(a =>
+          a.id === articleId ? { ...a, isCompliant: newStatus, judgmentMethod: (isCompliant === 'not_applicable' ? 'pending_review' : 'manual') as any, judgmentTime: Date.now() } : a
+        );
+
+        // 增量计算统计
+        const file = s.currentFile;
+        if (!file) return { articles: updatedArticles };
+        let { compliantCount, nonCompliantCount, notApplicableCount, unjudgedCount } = file;
+
+        // 减少旧状态计数
+        if (oldStatus === true) compliantCount--;
+        else if (oldStatus === false) nonCompliantCount--;
+        else if (oldStatus === 'not_applicable') notApplicableCount--;
+        else unjudgedCount--;
+
+        // 增加新状态计数
+        if (newStatus === true) compliantCount++;
+        else if (newStatus === false) nonCompliantCount++;
+        else if (newStatus === 'not_applicable') notApplicableCount++;
+        else unjudgedCount++;
+
+        const applicableCount = updatedArticles.length - notApplicableCount;
+        const complianceRate = applicableCount > 0 ? (compliantCount / applicableCount) * 100 : 0;
 
         const updatedFile = s.currentFile ? {
           ...s.currentFile,
@@ -192,7 +237,7 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
   updateArticleNote: async (articleId, notes) => {
     try {
-      await window.electronAPI.updateArticleNote(articleId, notes);
+      await getAPI()?.updateArticleNote(articleId, notes);
       set(s => {
         const updated = s.articles.map(a => a.id === articleId ? { ...a, notes } : a);
         const articlesMap = { ...s.articlesMap };
@@ -206,7 +251,7 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
 
   updateArticleNonCompliance: async (articleId, detail) => {
     try {
-      await window.electronAPI.updateArticleNonCompliance(articleId, detail);
+      await getAPI()?.updateArticleNonCompliance(articleId, detail);
       set(s => {
         const updated = s.articles.map(a =>
           a.id === articleId ? { ...a, nonComplianceDetail: detail } : a
@@ -220,10 +265,130 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
     }
   },
 
+  updateArticleContent: async (articleId, content) => {
+    try {
+      await getAPI()?.updateArticleContent(articleId, content);
+      set(s => {
+        const updated = s.articles.map(a => a.id === articleId ? { ...a, content } : a);
+        const articlesMap = { ...s.articlesMap };
+        if (s.currentFile) articlesMap[s.currentFile.id] = updated;
+        return { articles: updated, articlesMap };
+      });
+    } catch (error) {
+      console.error('更新条款内容失败:', error);
+    }
+  },
+
+  updateArticleReasoning: async (articleId, reasoning) => {
+    try {
+      await getAPI()?.updateArticleReasoning(articleId, reasoning);
+      set(s => {
+        const updated = s.articles.map(a => a.id === articleId ? { ...a, reasoningResult: reasoning } : a);
+        const articlesMap = { ...s.articlesMap };
+        if (s.currentFile) articlesMap[s.currentFile.id] = updated;
+        return { articles: updated, articlesMap };
+      });
+    } catch (error) {
+      console.error('更新推理结果失败:', error);
+    }
+  },
+
+  deleteArticle: async (articleId) => {
+    try {
+      await getAPI()?.deleteArticle(articleId);
+      set(s => {
+        const updated = s.articles.filter(a => a.id !== articleId);
+        const articlesMap = { ...s.articlesMap };
+        if (s.currentFile) {
+          articlesMap[s.currentFile.id] = updated;
+          // 更新统计
+          const file = s.currentFile;
+          const applicable = updated.filter(a => a.isCompliant !== 'not_applicable');
+          const compliantCount = applicable.filter(a => a.isCompliant === true).length;
+          const nonCompliantCount = applicable.filter(a => a.isCompliant === false).length;
+          const unjudgedCount = applicable.filter(a => a.isCompliant === null).length;
+          const notApplicableCount = updated.filter(a => a.isCompliant === 'not_applicable').length;
+          const complianceRate = applicable.length > 0 ? (compliantCount / applicable.length) * 100 : 0;
+          const updatedFile = { ...file, articleCount: updated.length, compliantCount, nonCompliantCount, unjudgedCount, notApplicableCount, complianceRate };
+          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
+        }
+        return { articles: updated, articlesMap };
+      });
+    } catch (error) {
+      console.error('删除条款失败:', error);
+    }
+  },
+
+  addArticle: async (regulationFileId, articleNumber, content) => {
+    try {
+      const id = `${regulationFileId}-art-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+      const article: RegulationArticle = {
+        id,
+        regulationFileId,
+        articleNumber,
+        title: articleNumber,
+        content,
+        contentHash: '',
+        isCompliant: null,
+        judgmentMethod: 'pending_review',
+        judgmentTime: null,
+        judgmentConfidence: null,
+      };
+      await getAPI()?.addArticle(article);
+      set(s => {
+        const updated = [...s.articles, article];
+        const articlesMap = { ...s.articlesMap };
+        if (s.currentFile) {
+          articlesMap[s.currentFile.id] = updated;
+          const file = s.currentFile;
+          const updatedFile = { ...file, articleCount: updated.length, unjudgedCount: updated.filter(a => a.isCompliant === null).length };
+          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
+        }
+        return { articles: updated, articlesMap };
+      });
+    } catch (error) {
+      console.error('添加条款失败:', error);
+    }
+  },
+
+  batchUpdateStatus: async (articleIds, isCompliant) => {
+    try {
+      const method = 'manual';
+      await getAPI()?.batchUpdateArticleStatus(articleIds, isCompliant === 'not_applicable' ? null : isCompliant as boolean | null, method);
+      set(s => {
+        const updated = s.articles.map(a => {
+          if (!articleIds.includes(a.id)) return a;
+          return {
+            ...a,
+            isCompliant: isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant,
+            judgmentMethod: isCompliant === 'not_applicable' ? 'pending_review' as const : 'manual' as const,
+            judgmentTime: Date.now(),
+          };
+        });
+        const articlesMap = { ...s.articlesMap };
+        if (s.currentFile) {
+          articlesMap[s.currentFile.id] = updated;
+          const applicable = updated.filter(a => a.isCompliant !== 'not_applicable');
+          const compliantCount = applicable.filter(a => a.isCompliant === true).length;
+          const nonCompliantCount = applicable.filter(a => a.isCompliant === false).length;
+          const unjudgedCount = applicable.filter(a => a.isCompliant === null).length;
+          const notApplicableCount = updated.filter(a => a.isCompliant === 'not_applicable').length;
+          const complianceRate = applicable.length > 0 ? (compliantCount / applicable.length) * 100 : 0;
+          const file = s.currentFile;
+          const updatedFile = { ...file, compliantCount, nonCompliantCount, unjudgedCount, notApplicableCount, complianceRate };
+          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
+        }
+        return { articles: updated, articlesMap };
+      });
+    } catch (error) {
+      console.error('批量更新状态失败:', error);
+    }
+  },
+
   refreshModelStatus: async () => {
     try {
-      const result = await window.electronAPI.getModelStatus();
-      if (result.success) {
+      const result = await getAPI()?.getModelStatus();
+      if (result?.success) {
         set({ modelStatus: result.data });
       }
     } catch (error) {
