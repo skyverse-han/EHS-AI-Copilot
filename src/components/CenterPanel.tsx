@@ -69,6 +69,22 @@ const CenterPanel: React.FC = () => {
     await updateArticleNote(articleId, notes);
   }, [updateArticleNote]);
 
+  const handleExportExcel = useCallback(async () => {
+    if (!currentFile) return;
+    try {
+      const result = await window.electronAPI!.exportArticlesExcel(currentFile.id);
+      if (result && !result.success && !result.canceled) {
+        await window.electronAPI!.showMessageBox({
+          type: 'error',
+          title: '导出失败',
+          message: result.error || '导出 Excel 失败',
+        });
+      }
+    } catch (e: any) {
+      console.error('导出Excel失败:', e);
+    }
+  }, [currentFile]);
+
   const handleNonComplianceSubmit = useCallback(async (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => {
     if (selectedArticleId) {
       await window.electronAPI!.updateArticleNonCompliance(selectedArticleId, detail);
@@ -233,6 +249,7 @@ const CenterPanel: React.FC = () => {
                 onDeleteArticle={deleteArticle}
                 onAddArticle={(num, content) => currentFile && addArticle(currentFile.id, num, content)}
                 onBatchUpdateStatus={batchUpdateStatus}
+                onExportExcel={handleExportExcel}
               />
             )}
           </div>

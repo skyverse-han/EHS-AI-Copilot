@@ -37,6 +37,7 @@ export const IPC_CHANNELS = {
   // 数据导入导出
   EXPORT_DATA: 'export-data',
   IMPORT_DATA: 'import-data',
+  EXPORT_ARTICLES_EXCEL: 'export-articles-excel',
 
   // 语义模型
   COMPUTE_SIMILARITY: 'compute-similarity',

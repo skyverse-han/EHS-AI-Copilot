@@ -48,6 +48,7 @@ declare global {
       showSaveDialog: (options: any) => Promise<any>;
       exportData: () => Promise<any>;
       importData: (filePath: string) => Promise<any>;
+      exportArticlesExcel: (regulationFileId: string) => Promise<any>;
       syncToVault: (regulationFileId: string) => Promise<any>;
       setVaultPath: (path: string) => Promise<any>;
       getVaultPath: () => Promise<any>;

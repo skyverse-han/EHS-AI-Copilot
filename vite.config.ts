@@ -21,6 +21,7 @@ export default defineConfig({
                 'fs-extra',
                 'archiver',
                 'extract-zip',
+                'exceljs',
               ],
             },
           },

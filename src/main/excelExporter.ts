@@ -1,0 +1,173 @@
+import ExcelJS from 'exceljs';
+import { RegulationFile, RegulationArticle } from '../types';
+
+const BRAND_COLOR = 'FF4F46E5';
+const HEADER_BG = 'FF334155';
+const ALT_ROW_BG = 'FFF8FAFC';
+
+const STATUS_MAP: Record<string, { text: string; fill: string }> = {
+  true: { text: '合规', fill: 'FFDCFCE7' },
+  false: { text: '不合规', fill: 'FFFEE2E2' },
+  not_applicable: { text: '不涉及', fill: 'FFDBEAFE' },
+  null: { text: '待确认', fill: 'FFFEF9C3' },
+};
+
+const METHOD_MAP: Record<string, string> = {
+  manual: '人工判定',
+  auto: '自动判定',
+  pending_review: '待审核',
+};
+
+const thinBorder: ExcelJS.Borders = {
+  top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  diagonal: { style: undefined },
+};
+
+export async function generateExcelBuffer(
+  regulationFile: RegulationFile,
+  articles: RegulationArticle[]
+): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'ComplianceVault';
+  workbook.created = new Date();
+
+  const sheetName = (regulationFile.regulationName || '条款导出').slice(0, 31);
+  const ws = workbook.addWorksheet(sheetName);
+
+  // Column definitions
+  ws.columns = [
+    { header: '条款编号', key: 'articleNumber', width: 15 },
+    { header: '条款内容', key: 'content', width: 60 },
+    { header: '合规状态', key: 'status', width: 12 },
+    { header: '判定方式', key: 'method', width: 12 },
+    { header: '判定时间', key: 'judgmentTime', width: 22 },
+    { header: '置信度', key: 'confidence', width: 10 },
+    { header: '备注', key: 'notes', width: 30 },
+    { header: '不合规描述', key: 'ncDescription', width: 40 },
+    { header: '整改方案', key: 'ncRemediation', width: 40 },
+    { header: '责任人', key: 'ncPerson', width: 15 },
+    { header: '整改期限', key: 'ncDeadline', width: 15 },
+  ];
+
+  // -- Metadata header rows (insert before data) --
+  ws.spliceRows(1, 0, ['法规合规条款导出']);
+  ws.spliceRows(2, 0, [`法规名称: ${regulationFile.regulationName || '未知'}`]);
+  ws.spliceRows(3, 0, [`发布机构: ${regulationFile.publishOrg || '未知'}    发布日期: ${regulationFile.publishDate || '未知'}    生效日期: ${regulationFile.effectiveDate || '未知'}`]);
+  ws.spliceRows(4, 0, [`导出时间: ${new Date().toLocaleString('zh-CN')}`]);
+  ws.spliceRows(5, 0, []);
+  ws.spliceRows(6, 0, []);
+  // Row 7 is now the column headers (auto-inserted by ExcelJS at row 7 after splice)
+
+  // Merge metadata rows
+  ws.mergeCells('A1:K1');
+  ws.mergeCells('A2:K2');
+  ws.mergeCells('A3:K3');
+  ws.mergeCells('A4:K4');
+
+  // Style row 1 - title
+  const titleCell = ws.getCell('A1');
+  titleCell.font = { bold: true, size: 16, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BRAND_COLOR } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 36;
+
+  // Style row 2 - regulation name
+  const nameCell = ws.getCell('A2');
+  nameCell.font = { bold: true, size: 12 };
+  nameCell.alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(2).height = 24;
+
+  // Style row 3 - metadata
+  const metaCell = ws.getCell('A3');
+  metaCell.font = { size: 11, color: { argb: 'FF64748B' } };
+  metaCell.alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(3).height = 22;
+
+  // Style row 4 - export time
+  const timeCell = ws.getCell('A4');
+  timeCell.font = { size: 10, color: { argb: 'FF64748B' } };
+  timeCell.alignment = { horizontal: 'right', vertical: 'middle' };
+  ws.getRow(4).height = 22;
+
+  // Separator rows
+  ws.getRow(5).height = 8;
+  ws.getRow(6).height = 8;
+
+  // -- Column header row (row 7) --
+  const headerRow = ws.getRow(7);
+  headerRow.height = 28;
+  headerRow.eachCell({ includeEmpty: true }, (cell) => {
+    cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_BG } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = thinBorder;
+  });
+
+  // -- Data rows --
+  articles.forEach((article, idx) => {
+    const statusKey = article.isCompliant === 'not_applicable'
+      ? 'not_applicable'
+      : String(article.isCompliant);
+    const statusInfo = STATUS_MAP[statusKey] || STATUS_MAP['null'];
+
+    const rowData = {
+      articleNumber: article.articleNumber,
+      content: article.content,
+      status: statusInfo.text,
+      method: METHOD_MAP[article.judgmentMethod] || article.judgmentMethod,
+      judgmentTime: article.judgmentTime
+        ? new Date(article.judgmentTime).toLocaleString('zh-CN')
+        : '',
+      confidence: article.judgmentConfidence != null
+        ? `${article.judgmentConfidence}%`
+        : '',
+      notes: article.notes || '',
+      ncDescription: article.nonComplianceDetail?.description || '',
+      ncRemediation: article.nonComplianceDetail?.remediationPlan || '',
+      ncPerson: article.nonComplianceDetail?.responsiblePerson || '',
+      ncDeadline: article.nonComplianceDetail?.deadline || '',
+    };
+
+    const row = ws.addRow(rowData);
+    row.height = 20;
+
+    const isAlt = idx % 2 === 1;
+
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.font = { size: 10 };
+      cell.border = thinBorder;
+      cell.alignment = { vertical: 'top' };
+
+      // Wrap text for content, notes, description, remediation columns
+      if (colNumber === 2 || colNumber === 7 || colNumber === 8 || colNumber === 9) {
+        cell.alignment = { ...cell.alignment, wrapText: true, horizontal: 'left' };
+      } else {
+        cell.alignment = { ...cell.alignment, horizontal: 'center' };
+      }
+
+      // Alternating row background
+      if (isAlt) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ALT_ROW_BG } };
+      }
+    });
+
+    // Status column conditional fill (col C = 3)
+    const statusCell = row.getCell(3);
+    statusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusInfo.fill } };
+  });
+
+  // Freeze panes below row 7
+  ws.views = [{ state: 'frozen', ySplit: 7 }];
+
+  // Auto filter on header row
+  ws.autoFilter = { from: 'A7', to: 'K7' };
+
+  // Default row height
+  ws.properties.defaultRowHeight = 20;
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buffer);
+}

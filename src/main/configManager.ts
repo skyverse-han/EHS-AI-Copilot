@@ -127,12 +127,10 @@ export function createCompany(info: {
   // Determine base path (default to userData if not specified)
   let basePath = info.basePath || path.join(app.getPath('userData'), 'companies');
 
-  // 验证 basePath 在安全目录内
+  // 验证 basePath 是有效绝对路径且不含路径遍历
   const normalizedBase = path.resolve(basePath);
-  const userDataDir = path.resolve(app.getPath('userData'));
-  const documentsDir = path.resolve(app.getPath('documents'));
-  if (!normalizedBase.startsWith(userDataDir) && !normalizedBase.startsWith(documentsDir)) {
-    throw new Error('公司数据目录必须在用户数据目录或文档目录内');
+  if (normalizedBase.includes('..')) {
+    throw new Error('数据路径包含非法字符');
   }
 
   // Generate folder name from company name

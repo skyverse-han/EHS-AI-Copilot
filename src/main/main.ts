@@ -15,6 +15,7 @@ import { initModel, getModelStatus, computeSimilarity, computeBatchSimilarity } 
 import { syncRegulationToVault, scheduleVaultSync } from './vaultSync';
 import { RegulationFile, RegulationArticle, ReasoningLog } from '../types';
 import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, getActiveCompany, getActiveCompanyDataPath } from './configManager';
+import { generateExcelBuffer } from './excelExporter';
 
 // Guard: check if DB is ready before handling DB-dependent IPC
 function guardDB(): boolean {
@@ -697,6 +698,40 @@ ipcMain.handle('export-data', async () => {
   } catch (error: any) {
     log.error('导出数据失败:', error);
     return { success: false, error: `导出失败，请安装 archiver 包: ${error.message}` };
+  }
+});
+
+ipcMain.handle('export-articles-excel', async (_, regulationFileId: string) => {
+  if (!mainWindow) return { canceled: true };
+
+  try {
+    if (!guardDB()) return { success: false, error: '数据库未就绪' };
+
+    const regulationFile = regFiles.getRegulationFileById(regulationFileId);
+    if (!regulationFile) return { success: false, error: '法规文件不存在' };
+
+    const articleList = articles.getArticlesByRegulationId(regulationFileId);
+
+    // Sanitize filename
+    const safeName = (regulationFile.regulationName || '条款').replace(/[<>:"/\\|?*]/g, '_');
+    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const defaultName = `${safeName}_条款导出_${dateStr}.xlsx`;
+
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: '导出条款 Excel',
+      defaultPath: defaultName,
+      filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }],
+    });
+
+    if (result.canceled || !result.filePath) return { canceled: true };
+
+    const buffer = await generateExcelBuffer(regulationFile, articleList);
+    await fs.writeFile(result.filePath, buffer);
+
+    return { success: true, data: result.filePath };
+  } catch (error: any) {
+    log.error('导出条款Excel失败:', error);
+    return { success: false, error: error.message };
   }
 });
 
