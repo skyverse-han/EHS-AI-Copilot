@@ -44,9 +44,15 @@ export default defineConfig({
   ],
   build: {
     outDir: 'dist',
+    sourcemap: false,
   },
   server: {
     port: 3000,
+    headers: {
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+    },
   },
   resolve: {
     alias: {

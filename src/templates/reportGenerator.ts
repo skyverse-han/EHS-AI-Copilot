@@ -1,5 +1,17 @@
 import { RegulationFile, RegulationArticle, EnterpriseInfo } from '../types';
 
+// 转义 Markdown 特殊字符，防止注入
+function escapeMarkdown(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\\/g, '\\\\')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]')
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 // 生成单法规合规报告
 export function generateSingleRegulationReport(
   regulation: RegulationFile,
@@ -26,10 +38,10 @@ generatedTime: ${Date.now()}
 
 | 项目 | 内容 |
 |------|------|
-| 法规名称 | ${regulation.regulationName} |
-| 发布机构 | ${regulation.publishOrg} |
-| 生效日期 | ${regulation.effectiveDate} |
-| 评价企业 | ${enterpriseInfo.name} |
+| 法规名称 | ${escapeMarkdown(regulation.regulationName)} |
+| 发布机构 | ${escapeMarkdown(regulation.publishOrg)} |
+| 生效日期 | ${escapeMarkdown(regulation.effectiveDate)} |
+| 评价企业 | ${escapeMarkdown(enterpriseInfo.name)} |
 | 报告生成时间 | ${new Date().toISOString()} |
 
 ## 合规总览
@@ -50,15 +62,15 @@ generatedTime: ${Date.now()}
 
 `;
     nonCompliantArticles.forEach((article, index) => {
-      markdown += `### ${index + 1}. ${article.articleNumber} — ${article.title || ''}
+      markdown += `### ${index + 1}. ${escapeMarkdown(article.articleNumber)} - ${escapeMarkdown(article.title || '')}
 
 `;
       markdown += `| 项目 | 内容 |
 |------|------|
-| 不合规情况 | ${article.nonComplianceDetail?.description || '未填写'} |
-| 整改措施 | ${article.nonComplianceDetail?.remediationPlan || '未填写'} |
-| 负责人 | ${article.nonComplianceDetail?.responsiblePerson || '未填写'} |
-| 完成时间 | ${article.nonComplianceDetail?.deadline || '未填写'} |
+| 不合规情况 | ${escapeMarkdown(article.nonComplianceDetail?.description || '未填写')} |
+| 整改措施 | ${escapeMarkdown(article.nonComplianceDetail?.remediationPlan || '未填写')} |
+| 负责人 | ${escapeMarkdown(article.nonComplianceDetail?.responsiblePerson || '未填写')} |
+| 完成时间 | ${escapeMarkdown(article.nonComplianceDetail?.deadline || '未填写')} |
 
 `;
     });
@@ -68,7 +80,7 @@ generatedTime: ${Date.now()}
 
 `;
   nonCompliantArticles.forEach((article, index) => {
-    markdown += `- [ ] ${article.nonComplianceDetail?.deadline || '未设置'}：${article.articleNumber}整改（${article.nonComplianceDetail?.responsiblePerson || '未指定'}）
+    markdown += `- [ ] ${escapeMarkdown(article.nonComplianceDetail?.deadline || '未设置')}：${escapeMarkdown(article.articleNumber)}整改（${escapeMarkdown(article.nonComplianceDetail?.responsiblePerson || '未指定')}）
 `;
   });
 
@@ -100,8 +112,8 @@ generatedTime: ${Date.now()}
 ## 企业信息
 | 项目 | 内容 |
 |------|------|
-| 企业名称 | ${enterpriseInfo.name} |
-| 所属行业 | ${enterpriseInfo.industry} |
+| 企业名称 | ${escapeMarkdown(enterpriseInfo.name)} |
+| 所属行业 | ${escapeMarkdown(enterpriseInfo.industry)} |
 | 评价法规数 | ${regulations.length} |
 | 报告生成时间 | ${new Date().toISOString()} |
 
@@ -122,7 +134,7 @@ generatedTime: ${Date.now()}
 `;
 
   regulations.forEach(reg => {
-    markdown += `| ${reg.regulationName} | ${reg.complianceRate.toFixed(1)}% | ${reg.compliantCount}/${reg.articleCount} | ⬆️ |
+    markdown += `| ${escapeMarkdown(reg.regulationName)} | ${reg.complianceRate.toFixed(1)}% | ${reg.compliantCount}/${reg.articleCount} | - |
 `;
   });
 

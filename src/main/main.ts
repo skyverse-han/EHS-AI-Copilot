@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs-extra';
 import log from 'electron-log';
+import crypto from 'crypto';
 
 import { initDatabase } from '../db/init';
 import { closeDB, getDB, isDBReady } from '../db/database';
@@ -24,6 +25,43 @@ function guardDB(): boolean {
   }
 }
 
+// ===== 路径安全验证 =====
+const ALLOWED_DIRS: string[] = [];
+
+function getAllowedDirs(): string[] {
+  if (ALLOWED_DIRS.length === 0) {
+    ALLOWED_DIRS.push(
+      app.getPath('userData'),
+      app.getPath('documents'),
+      app.getPath('temp'),
+    );
+  }
+  return ALLOWED_DIRS;
+}
+
+function isPathAllowed(filePath: string): boolean {
+  const resolved = path.resolve(filePath);
+  return getAllowedDirs().some(dir => resolved.startsWith(path.resolve(dir)));
+}
+
+function isPathInVault(filePath: string): boolean {
+  const vaultPath = settings.getSetting('vaultPath');
+  if (!vaultPath) return false;
+  const resolved = path.resolve(filePath);
+  return resolved.startsWith(path.resolve(vaultPath));
+}
+
+function validateFilePath(filePath: string): void {
+  if (!isPathAllowed(filePath) && !isPathInVault(filePath)) {
+    throw new Error(`路径不允许访问: ${filePath}`);
+  }
+  // 防止路径遍历
+  const normalized = path.normalize(filePath);
+  if (normalized.includes('..')) {
+    throw new Error(`路径包含非法字符: ${filePath}`);
+  }
+}
+
 log.transports.file.level = 'info';
 log.transports.file.resolvePathFn = () => path.join(app.getPath('userData'), 'logs', 'main.log');
 fs.ensureDirSync(path.join(app.getPath('userData'), 'logs'));
@@ -42,8 +80,17 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
     },
   });
+
+  // 阻止渲染进程导航到外部 URL
+  mainWindow.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
+  });
+
+  // 阻止打开新窗口
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   if (app.isPackaged) {
     mainWindow.loadFile(path.join(__dirname, 'index.html'));
@@ -465,7 +512,8 @@ ipcMain.handle('generate-report', async (_, type: string, regulationFileId?: str
     if (vaultPath) {
       const reportsDir = path.join(vaultPath, 'reports');
       await fs.ensureDir(reportsDir);
-      await fs.writeFile(path.join(reportsDir, `${report.title.replace(/[<>:"/\\|?*]/g, '_')}.md`), content, 'utf-8');
+      const safeFileName = report.title.replace(/[<>:"/\\|?*. -]/g, '_').replace(/\.\./g, '_');
+      await fs.writeFile(path.join(reportsDir, `${safeFileName}.md`), content, 'utf-8');
     }
 
     return { success: true, data: report };
@@ -496,6 +544,7 @@ ipcMain.handle('delete-report', (_, id: string) => {
 
 ipcMain.handle('export-report', async (_, reportId: string, filePath: string) => {
   try {
+    validateFilePath(filePath);
     const report = reports.getReportById(reportId);
     if (!report) return { success: false, error: '报告不存在' };
     await fs.writeFile(filePath, report.content, 'utf-8');
@@ -538,6 +587,7 @@ ipcMain.handle('show-save-dialog', async (_, options: any) => {
 
 ipcMain.handle('read-file', async (_, filePath: string) => {
   try {
+    validateFilePath(filePath);
     const content = await fs.readFile(filePath, 'utf-8');
     return { success: true, data: content };
   } catch (error: any) {
@@ -547,6 +597,7 @@ ipcMain.handle('read-file', async (_, filePath: string) => {
 
 ipcMain.handle('write-file', async (_, filePath: string, content: string) => {
   try {
+    validateFilePath(filePath);
     await fs.ensureDir(path.dirname(filePath));
     await fs.writeFile(filePath, content, 'utf-8');
     return { success: true };
@@ -590,6 +641,13 @@ ipcMain.handle('sync-to-vault', async (_, regulationFileId: string) => {
 
 ipcMain.handle('set-vault-path', (_, vaultPath: string) => {
   try {
+    if (!isPathAllowed(vaultPath)) {
+      return { success: false, error: 'Vault 路径必须在允许的目录内（用户数据目录或文档目录）' };
+    }
+    const normalized = path.normalize(vaultPath);
+    if (normalized.includes('..')) {
+      return { success: false, error: 'Vault 路径包含非法字符' };
+    }
     settings.saveSettings({ vaultPath });
     fs.ensureDirSync(vaultPath);
     return { success: true };
@@ -644,13 +702,34 @@ ipcMain.handle('export-data', async () => {
 
 ipcMain.handle('import-data', async (_, filePath: string) => {
   try {
+    validateFilePath(filePath);
     let extract: any;
     try { extract = require('extract-zip'); } catch { extract = require('extract-zip'); }
-    const tempDir = path.join(app.getPath('temp'), 'cv-import-' + Date.now());
+    const tempDir = path.join(app.getPath('temp'), 'cv-import-' + crypto.randomUUID());
     await extract(filePath, { dir: tempDir });
 
     const importedDb = path.join(tempDir, 'compliance-vault.db');
     if (fs.existsSync(importedDb)) {
+      // 验证导入数据库的结构
+      const Database = require('better-sqlite3');
+      const tempDb = new Database(importedDb, { readonly: true });
+      try {
+        const tables = tempDb.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r: any) => r.name);
+        const requiredTables = ['regulation_files', 'articles', 'settings'];
+        for (const table of requiredTables) {
+          if (!tables.includes(table)) {
+            throw new Error(`导入数据库缺少必需表: ${table}`);
+          }
+        }
+        // 检查无触发器
+        const triggers = tempDb.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all();
+        if (triggers.length > 0) {
+          throw new Error('导入数据库包含触发器，可能存在安全风险');
+        }
+      } finally {
+        tempDb.close();
+      }
+
       const currentDb = path.join(app.getPath('userData'), 'compliance-vault.db');
       await fs.copy(importedDb, currentDb);
     }
@@ -667,7 +746,7 @@ ipcMain.handle('import-data', async (_, filePath: string) => {
     return { success: true };
   } catch (error: any) {
     log.error('导入数据失败:', error);
-    return { success: false, error: `导入失败，请安装 extract-zip 包: ${error.message}` };
+    return { success: false, error: `导入失败: ${error.message}` };
   }
 });
 

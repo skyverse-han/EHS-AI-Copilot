@@ -6,6 +6,9 @@ function createWindow() {
     height: 600,
     webPreferences: {
       preload: './src/preload/preload.js',
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
     },
   });
 

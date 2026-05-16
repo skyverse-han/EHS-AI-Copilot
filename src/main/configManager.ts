@@ -2,6 +2,7 @@ import { app } from 'electron';
 import path from 'path';
 import fs from 'fs-extra';
 import log from 'electron-log';
+import crypto from 'crypto';
 
 // ===== Data types =====
 export interface CompanyInfo {
@@ -85,7 +86,7 @@ export function readConfig(): CompaniesConfig {
 
 export function writeConfig(config: CompaniesConfig): void {
   const configPath = getConfigPath();
-  const tmpPath = configPath + '.tmp';
+  const tmpPath = configPath + '.' + crypto.randomUUID() + '.tmp';
   try {
     fs.ensureDirSync(path.dirname(configPath));
     fs.writeJsonSync(tmpPath, config, { spaces: 2 });
@@ -124,7 +125,15 @@ export function createCompany(info: {
   }
 
   // Determine base path (default to userData if not specified)
-  const basePath = info.basePath || path.join(app.getPath('userData'), 'companies');
+  let basePath = info.basePath || path.join(app.getPath('userData'), 'companies');
+
+  // 验证 basePath 在安全目录内
+  const normalizedBase = path.resolve(basePath);
+  const userDataDir = path.resolve(app.getPath('userData'));
+  const documentsDir = path.resolve(app.getPath('documents'));
+  if (!normalizedBase.startsWith(userDataDir) && !normalizedBase.startsWith(documentsDir)) {
+    throw new Error('公司数据目录必须在用户数据目录或文档目录内');
+  }
 
   // Generate folder name from company name
   let folderName = toEnglishFolderName(info.name);
@@ -136,7 +145,7 @@ export function createCompany(info: {
   }
 
   const dataPath = path.join(basePath, folderName);
-  const id = `company-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+  const id = `company-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 
   const company: CompanyInfo = {
     id,

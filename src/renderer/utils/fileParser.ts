@@ -2,10 +2,27 @@
 let pdfjsLib: any = null;
 let mammoth: any = null;
 
+// 文件大小限制：100MB
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
+
+// Worker URL - 通过 Vite 的 ?url 导入获取本地 worker 路径
+// 避免从 CDN 加载（供应链攻击风险）
+let pdfWorkerUrl: string | null = null;
+
 async function loadPdfJs() {
   if (!pdfjsLib) {
     pdfjsLib = await import('pdfjs-dist');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.js';
+    if (!pdfWorkerUrl) {
+      try {
+        // Vite 会将此作为资源处理并返回正确的本地 URL
+        // @ts-ignore - Vite asset import
+        pdfWorkerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      } catch {
+        // 降级：直接引用 node_modules 中的 worker 文件
+        pdfWorkerUrl = new URL('../../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href;
+      }
+    }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   }
   return pdfjsLib;
 }
@@ -70,10 +87,25 @@ export function extractMetadata(fullText: string, fileName: string): ExtractedMe
   return { regulationName, publishOrg, publishDate, effectiveDate };
 }
 
+// 验证文件大小和类型
+function validateFile(file: File): void {
+  if (file.size > MAX_FILE_SIZE) {
+    throw new Error(`文件大小超过限制（最大 ${MAX_FILE_SIZE / 1024 / 1024}MB）`);
+  }
+}
+
 // 解析PDF文件（懒加载 pdfjs-dist）
 export async function parsePDF(file: File): Promise<{ text: string; metadata: ExtractedMetadata }> {
+  validateFile(file);
   const lib = await loadPdfJs();
   const arrayBuffer = await file.arrayBuffer();
+
+  // 验证 PDF magic bytes
+  const header = new Uint8Array(arrayBuffer.slice(0, 5));
+  const pdfMagic = String.fromCharCode(...header);
+  if (!pdfMagic.startsWith('%PDF-')) {
+    throw new Error('文件不是有效的 PDF 格式');
+  }
   const pdf = await lib.getDocument({ data: arrayBuffer }).promise;
   let text = '';
 
@@ -90,8 +122,15 @@ export async function parsePDF(file: File): Promise<{ text: string; metadata: Ex
 
 // 解析Word文件（懒加载 mammoth）
 export async function parseWord(file: File): Promise<{ text: string; metadata: ExtractedMetadata }> {
+  validateFile(file);
   const lib = await loadMammoth();
   const arrayBuffer = await file.arrayBuffer();
+
+  // 验证 DOCX/ZIP magic bytes (PK)
+  const header = new Uint8Array(arrayBuffer.slice(0, 2));
+  if (header[0] !== 0x50 || header[1] !== 0x4B) {
+    throw new Error('文件不是有效的 DOCX 格式');
+  }
   const result = await lib.extractRawText({ arrayBuffer });
   const text = result.value;
   const metadata = extractMetadata(text, file.name);

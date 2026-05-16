@@ -8,6 +8,11 @@ let currentDataPath: string = '';
 
 // [MODIFY] Set the data directory for the active company's DB
 export function setDBPath(dataPath: string) {
+  // 验证路径不包含遍历序列
+  const normalized = path.normalize(dataPath);
+  if (normalized.includes('..') || path.isAbsolute(dataPath) === false) {
+    throw new Error(`无效的数据库路径: ${dataPath}`);
+  }
   closeDB();
   currentDataPath = dataPath;
   fs.ensureDirSync(dataPath);
