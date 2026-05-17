@@ -48,6 +48,16 @@ export const IPC_CHANNELS = {
   SYNC_TO_VAULT: 'sync-to-vault',
   SET_VAULT_PATH: 'set-vault-path',
   GET_VAULT_PATH: 'get-vault-path',
+
+  // 分类管理
+  GET_CATEGORIES: 'get-categories',
+  UPDATE_FILE_CATEGORY: 'update-file-category',
+
+  // 公司管理（启动恢复）
+  GET_STARTUP_STATE: 'get-startup-state',
+  SCAN_COMPANY_DATA: 'scan-company-data',
+  RECOVER_COMPANY: 'recover-company',
+  VALIDATE_COMPANY_DATA: 'validate-company-data',
 } as const;
 
 // IPC 结果包装类型

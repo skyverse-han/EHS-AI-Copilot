@@ -67,4 +67,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   createCompany: (info: any) => ipcRenderer.invoke('create-company', info),
   switchCompany: (id: string) => ipcRenderer.invoke('switch-company', id),
   deleteCompany: (id: string) => ipcRenderer.invoke('delete-company', id),
+  updateCompanyDataPath: (id: string, newBasePath: string) => ipcRenderer.invoke('update-company-data-path', id, newBasePath),
+  getStartupState: () => ipcRenderer.invoke('get-startup-state'),
+  scanCompanyData: (scanPath?: string) => ipcRenderer.invoke('scan-company-data', scanPath),
+  recoverCompany: (dataPath: string) => ipcRenderer.invoke('recover-company', dataPath),
+  validateCompanyData: (dirPath: string) => ipcRenderer.invoke('validate-company-data', dirPath),
+
+  // 分类管理
+  getCategories: () => ipcRenderer.invoke('get-categories'),
+  updateFileCategory: (fileId: string, categoryId: string) => ipcRenderer.invoke('update-file-category', fileId, categoryId),
 });

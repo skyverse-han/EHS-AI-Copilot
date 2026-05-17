@@ -47,3 +47,31 @@ export function closeDB() {
 export function isDBReady(): boolean {
   return !!currentDataPath && (!!db || fs.existsSync(path.join(currentDataPath, 'compliance-vault.db')));
 }
+
+export function validateDatabaseIntegrity(dataPath: string): { valid: boolean; error?: string } {
+  const dbPath = path.join(dataPath, 'compliance-vault.db');
+  if (!fs.existsSync(dbPath)) {
+    return { valid: false, error: '数据库文件不存在' };
+  }
+  try {
+    const tempDB = new Database(dbPath, { readonly: true });
+    try {
+      const result = tempDB.pragma('integrity_check') as any[];
+      if (result[0]?.integrity_check !== 'ok') {
+        return { valid: false, error: '数据库文件已损坏' };
+      }
+      const tables = (tempDB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as any[]).map(r => r.name);
+      const required = ['regulation_files', 'articles', 'settings'];
+      for (const t of required) {
+        if (!tables.includes(t)) {
+          return { valid: false, error: `缺少必需表: ${t}` };
+        }
+      }
+      return { valid: true };
+    } finally {
+      tempDB.close();
+    }
+  } catch (err: any) {
+    return { valid: false, error: `数据库读取失败: ${err.message}` };
+  }
+}

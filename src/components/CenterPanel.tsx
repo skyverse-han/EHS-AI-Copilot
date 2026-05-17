@@ -5,15 +5,18 @@ import { useGraphStore } from '../store/graphStore';
 import ArticleTable from './table/ArticleTable';
 import EmptyState from './EmptyState';
 import NonComplianceModal from './NonComplianceModal';
+import CategoryBadge from './CategoryBadge';
+import FileInfoEditDialog from './FileInfoEditDialog';
 
 const CenterPanel: React.FC = () => {
   const { openTabs, activeTabId, closeTab, setActiveTab } = useUIStore();
-  const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, updateArticleContent, deleteArticle, addArticle, batchUpdateStatus, loadArticles } = useRegulationStore();
+  const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, updateArticleContent, deleteArticle, addArticle, batchUpdateStatus, loadArticles, loadRegulationFiles, categories } = useRegulationStore();
   const { updateNodeStatus } = useGraphStore();
   const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [reportContent, setReportContent] = useState<string>('');
   const [reportTitle, setReportTitle] = useState<string>('');
+  const [showEditDialog, setShowEditDialog] = useState(false);
 
   const activeTab = openTabs.find(t => t.id === activeTabId);
   const isReportTab = activeTab?.type === 'report';
@@ -210,14 +213,36 @@ const CenterPanel: React.FC = () => {
           {/* Regulation info header */}
           {currentFile && (
             <div className="border-b border-border bg-bg-card/50 backdrop-blur-sm p-5 flex-shrink-0">
-              <h2 className="text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
-              <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-text-secondary">
-                <span className="flex items-center gap-1">
-                  <svg className="w-3 h-3 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18M3 7l9-4 9 4M4 7v10M20 7v10"/></svg>
-                  {currentFile.publishOrg || '未知'}
-                </span>
-                <span>发布: {currentFile.publishDate || '未知'}</span>
-                <span>生效: {currentFile.effectiveDate || '未知'}</span>
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <h2 className="text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-text-secondary">
+                    {currentFile.categoryName && (
+                      <CategoryBadge
+                        categoryName={currentFile.categoryName}
+                        parentCategoryName={(() => {
+                          const cat = categories.find(c => c.id === currentFile.categoryId);
+                          if (cat?.parentId) return categories.find(c => c.id === cat.parentId)?.name;
+                          return undefined;
+                        })()}
+                        size="md"
+                      />
+                    )}
+                    <span className="flex items-center gap-1">
+                      <svg className="w-3 h-3 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18M3 7l9-4 9 4M4 7v10M20 7v10"/></svg>
+                      {currentFile.publishOrg || '未知'}
+                    </span>
+                    <span>发布: {currentFile.publishDate || '未知'}</span>
+                    <span>生效: {currentFile.effectiveDate || '未知'}</span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowEditDialog(true)}
+                  className="px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover hover:text-text-primary transition-colors flex items-center gap-1"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  编辑
+                </button>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <StatusBadge label="合规" count={currentFile.compliantCount} variant="success" />
@@ -263,6 +288,19 @@ const CenterPanel: React.FC = () => {
           initialDetail={articles.find(a => a.id === selectedArticleId)?.nonComplianceDetail}
           onSubmit={handleNonComplianceSubmit}
           onClose={() => { setShowNonComplianceModal(false); setSelectedArticleId(null); }}
+        />
+      )}
+
+      {/* File info edit dialog */}
+      {showEditDialog && currentFile && (
+        <FileInfoEditDialog
+          file={currentFile}
+          isOpen={showEditDialog}
+          onClose={() => setShowEditDialog(false)}
+          onSave={() => {
+            loadRegulationFiles();
+            setShowEditDialog(false);
+          }}
         />
       )}
     </div>

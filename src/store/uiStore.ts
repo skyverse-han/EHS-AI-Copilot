@@ -25,6 +25,7 @@ interface UIState {
   openTab: (regulationFileId: string, title: string) => void;
   openReportTab: (reportId: string, title: string) => void;
   closeTab: (tabId: string) => void;
+  closeTabsByRegulationFileId: (regulationFileId: string) => void;
   setActiveTab: (tabId: string | null) => void;
   setGraphFilter: (filter: Partial<GraphFilter>) => void;
   setGraphFocusNode: (nodeId: string | null) => void;
@@ -113,6 +114,19 @@ export const useUIStore = create<UIState>()(
       setGraphFocusNode: (nodeId) => set({ graphFocusNodeId: nodeId }),
       setHoveredNode: (nodeId) => set({ hoveredNodeId: nodeId }),
       setShowSettings: (show) => set({ showSettings: show }),
+
+      closeTabsByRegulationFileId: (regulationFileId: string) => {
+        set(s => {
+          const newTabs = s.openTabs.filter(t => t.regulationFileId !== regulationFileId);
+          let newActive = s.activeTabId;
+          if (newTabs.length === 0) {
+            newActive = null;
+          } else if (s.activeTabId && !newTabs.find(t => t.id === s.activeTabId)) {
+            newActive = newTabs[newTabs.length - 1].id;
+          }
+          return { openTabs: newTabs, activeTabId: newActive };
+        });
+      },
 
       isTabOpen: (regulationFileId) => {
         const tab = get().openTabs.find(t => t.regulationFileId === regulationFileId);

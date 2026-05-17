@@ -5,7 +5,7 @@ import { useSettingsStore } from '../store/settingsStore';
 
 interface UploadProgress {
   fileName: string;
-  status: 'parsing' | 'identifying' | 'saving' | 'reasoning' | 'done' | 'error';
+  status: 'parsing' | 'identifying' | 'classifying' | 'saving' | 'reasoning' | 'done' | 'error';
   progress: number;
 }
 
@@ -50,6 +50,31 @@ export function useFileUpload(): UseFileUploadReturn {
 
     updateProgress(file.name, 'identifying', 40);
     const identified = identifyArticles(parsedResult.text);
+
+    // 自动分类
+    updateProgress(file.name, 'classifying', 55);
+    let classification = {
+      categoryId: null as string | null,
+      categoryName: null as string | null,
+      categoryConfidence: null as number | null,
+      categoryManuallySet: false,
+    };
+    try {
+      const { classifyRegulation } = await import('../services/classifier');
+      const categories = useRegulationStore.getState().categories;
+      if (categories.length > 0) {
+        const result = classifyRegulation(parsedResult.text, file.name, parsedResult.metadata.regulationName, categories);
+        classification = {
+          categoryId: result.categoryId,
+          categoryName: result.categoryName,
+          categoryConfidence: result.confidence,
+          categoryManuallySet: false,
+        };
+      }
+    } catch (e) {
+      console.warn('自动分类失败，跳过:', e);
+    }
+
     const fileId = `reg-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
     const newFile: RegulationFile = {
@@ -63,6 +88,10 @@ export function useFileUpload(): UseFileUploadReturn {
       publishDate: parsedResult.metadata.publishDate,
       effectiveDate: parsedResult.metadata.effectiveDate,
       articleCount: identified.length,
+      categoryId: classification.categoryId,
+      categoryName: classification.categoryName,
+      categoryConfidence: classification.categoryConfidence,
+      categoryManuallySet: classification.categoryManuallySet,
       complianceRate: 0,
       compliantCount: 0,
       nonCompliantCount: 0,

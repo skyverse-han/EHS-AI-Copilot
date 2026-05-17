@@ -192,6 +192,42 @@ const CompanySetupWizard: React.FC = () => {
           </button>
         </form>
 
+        <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+          <p className="text-center text-xs mb-2" style={{ color: 'var(--text-muted)' }}>已有数据？</p>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const result = await window.electronAPI!.showOpenDialog({
+                  title: '选择公司数据目录',
+                  properties: ['openDirectory'],
+                });
+                if (result.canceled || result.filePaths.length === 0) return;
+                const validation = await window.electronAPI!.validateCompanyData(result.filePaths[0]);
+                if (validation?.data?.valid) {
+                  await useCompanyStore.getState().recoverCompany(result.filePaths[0]);
+                } else {
+                  setError(validation?.data?.error || '未在此目录中找到有效的 ComplianceVault 数据');
+                }
+              } catch (err: any) {
+                setError(err.message || '浏览导入失败');
+              }
+            }}
+            className="w-full py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2"
+            style={{
+              backgroundColor: 'transparent',
+              border: '1px dashed var(--border)',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+            }}
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+            </svg>
+            浏览并导入已有企业数据
+          </button>
+        </div>
+
         <div className="mt-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           所有数据将存储在本地，确保隐私安全
         </div>

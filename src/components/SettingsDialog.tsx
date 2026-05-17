@@ -2,13 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { useSettingsStore } from '../store/settingsStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
+import { useCompanyStore } from '../store/companyStore';
 
 const SettingsDialog: React.FC = () => {
   const { settings, saveSettings, loadSettings } = useSettingsStore();
   const { modelStatus, refreshModelStatus } = useRegulationStore();
   const { showSettings, setShowSettings } = useUIStore();
+  const { activeCompany, updateCompanyDataPath } = useCompanyStore();
   const [localSettings, setLocalSettings] = useState(settings);
   const [activeTab, setActiveTab] = useState<'general' | 'api' | 'model' | 'data'>('general');
+  const [dataPathSuccess, setDataPathSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     loadSettings();
@@ -26,13 +29,43 @@ const SettingsDialog: React.FC = () => {
     setShowSettings(false);
   };
 
-  const handleSelectVaultPath = async () => {
+  const handleSelectDataPath = async () => {
+    if (!activeCompany) return;
+
     const result = await window.electronAPI!.showOpenDialog({
-      title: '选择数据存储路径',
-      properties: ['openDirectory'],
+      title: '选择新的数据存储路径',
+      properties: ['openDirectory', 'createDirectory'],
     });
-    if (!result.canceled && result.filePaths.length > 0) {
-      setLocalSettings(prev => ({ ...prev, vaultPath: result.filePaths[0] }));
+
+    if (result.canceled || result.filePaths.length === 0) return;
+
+    const newPath = result.filePaths[0];
+
+    // 确认对话框
+    const confirmResult = await window.electronAPI!.showMessageBox({
+      type: 'warning',
+      title: '确认修改数据路径',
+      message: '确定要更改数据存储路径吗？',
+      detail: `新路径: ${newPath}\n\n此操作将移动所有公司数据到新位置，包括数据库和文件。操作完成后可能需要重启应用。`,
+      buttons: ['取消', '确认修改'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+
+    if (confirmResult.response !== 1) return;
+
+    try {
+      await updateCompanyDataPath(activeCompany.id, newPath);
+      setDataPathSuccess('数据路径修改成功！数据已自动迁移到新位置。');
+      setTimeout(() => setDataPathSuccess(null), 5000);
+    } catch (error: any) {
+      await window.electronAPI!.showMessageBox({
+        type: 'error',
+        title: '修改失败',
+        message: '数据路径修改失败',
+        detail: error.message || '请检查路径权限或文件是否被占用。',
+        buttons: ['确定'],
+      });
     }
   };
 
@@ -145,15 +178,19 @@ const SettingsDialog: React.FC = () => {
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    value={localSettings.vaultPath}
-                    onChange={e => setLocalSettings(prev => ({ ...prev, vaultPath: e.target.value }))}
-                    className="flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
-                    placeholder="选择数据存储文件夹"
+                    value={activeCompany?.dataPath || ''}
+                    readOnly
+                    className="flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary cursor-not-allowed opacity-75"
+                    placeholder="未设置数据路径"
                   />
-                  <button onClick={handleSelectVaultPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                  <button onClick={handleSelectDataPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
                     浏览
                   </button>
                 </div>
+                <p className="text-xs text-text-muted mt-2">此路径在创建公司时设定，可通过"浏览"按钮修改</p>
+                {dataPathSuccess && (
+                  <p className="text-xs text-success mt-2">{dataPathSuccess}</p>
+                )}
               </div>
 
               <Toggle

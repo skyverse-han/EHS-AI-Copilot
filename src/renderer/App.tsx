@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import MainLayout from '../components/MainLayout';
 import CompanySetupWizard from '../components/CompanySetupWizard';
+import CompanySelectionScreen from '../components/CompanySelectionScreen';
 import { ErrorBoundary, LoadingSpinner } from '../components/ui';
 import { useThemeStore } from '../store/themeStore';
 import { useRegulationStore } from '../store/regulationStore';
@@ -12,7 +13,7 @@ function App() {
   const { isDarkMode } = useThemeStore();
   const { loadRegulationFiles, refreshModelStatus } = useRegulationStore();
   const { loadSettings } = useSettingsStore();
-  const { needsSetup, loadCompanyConfig, isLoading: companyLoading } = useCompanyStore();
+  const { needsSetup, startupState, loadCompanyConfig, isLoading: companyLoading } = useCompanyStore();
 
   useEffect(() => {
     if (isDarkMode) {
@@ -44,7 +45,9 @@ function App() {
     );
   }
 
-  if (needsSetup) {
+  const stateType = startupState?.type;
+
+  if (stateType === 'first_time') {
     return (
       <ErrorBoundary>
         <CompanySetupWizard />
@@ -52,9 +55,33 @@ function App() {
     );
   }
 
+  if (stateType === 'company_selection') {
+    return (
+      <ErrorBoundary>
+        <CompanySelectionScreen mode="selection" />
+      </ErrorBoundary>
+    );
+  }
+
+  if (stateType === 'config_recovery') {
+    return (
+      <ErrorBoundary>
+        <CompanySelectionScreen mode="recovery" />
+      </ErrorBoundary>
+    );
+  }
+
+  if (!needsSetup) {
+    return (
+      <ErrorBoundary>
+        <MainLayout />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
-      <MainLayout />
+      <CompanySetupWizard />
     </ErrorBoundary>
   );
 }

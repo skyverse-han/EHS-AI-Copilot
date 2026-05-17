@@ -1,3 +1,14 @@
+// 分类信息
+interface Category {
+  id: string;                    // UUID
+  name: string;                  // 分类名称（如"安全类"、"消防类"）
+  parentId: string | null;       // 父分类 ID（顶级分类为 null）
+  level: number;                 // 层级（1=一级分类，2=二级分类）
+  keywords: string[];            // 分类关键字（用于自动分类匹配）
+  description: string;           // 分类描述
+  sortOrder: number;             // 排序顺序
+}
+
 // 法规文件
 interface RegulationFile {
   id: string;                    // UUID
@@ -12,6 +23,12 @@ interface RegulationFile {
   publishDate: string;           // 发布日期
   effectiveDate: string;         // 生效日期
   articleCount: number;          // 条款总数
+
+  // 分类信息
+  categoryId: string | null;     // 分类 ID
+  categoryName: string | null;   // 分类名称（冗余字段，便于显示）
+  categoryConfidence: number | null; // 自动分类置信度（0-100）
+  categoryManuallySet: boolean;  // 是否手动设置分类
 
   // 统计信息
   complianceRate: number;        // 合规率（0-100）
@@ -181,16 +198,36 @@ interface ReasoningServiceDependencies {
   saveReasoningLog?: (log: any) => Promise<void>;
 }
 
+interface DiscoveredCompany {
+  dataPath: string;
+  companyName: string;
+  companyId: string;
+  industry: string;
+  createdAt: number;
+  schemaVersion: number;
+  source: 'config' | 'scan';
+}
+
+type StartupState =
+  | { type: 'loading' }
+  | { type: 'ready' }
+  | { type: 'first_time' }
+  | { type: 'company_selection'; companies: DiscoveredCompany[] }
+  | { type: 'config_recovery'; companies: DiscoveredCompany[] };
+
 // 导出类型
-export type { 
-  RegulationFile, 
-  RegulationArticle, 
-  ReasoningLog, 
-  EnterpriseInfo, 
-  GraphNode, 
-  GraphEdge, 
-  GraphFilter, 
+export type {
+  Category,
+  RegulationFile,
+  RegulationArticle,
+  ReasoningLog,
+  EnterpriseInfo,
+  GraphNode,
+  GraphEdge,
+  GraphFilter,
   TabInfo,
   ReasoningResult,
-  ReasoningServiceDependencies
+  ReasoningServiceDependencies,
+  DiscoveredCompany,
+  StartupState
 };

@@ -13,8 +13,9 @@ import * as reports from '../db/reports';
 import * as settings from '../db/settings';
 import { initModel, getModelStatus, computeSimilarity, computeBatchSimilarity } from './modelService';
 import { syncRegulationToVault, scheduleVaultSync } from './vaultSync';
-import { RegulationFile, RegulationArticle, ReasoningLog } from '../types';
-import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, getActiveCompany, getActiveCompanyDataPath } from './configManager';
+import { RegulationFile, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
+import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, updateCompanyDataPath, getActiveCompany, getActiveCompanyDataPath, scanForCompanyData, recoverCompany, validateCompanyData, ensureMetadataFile } from './configManager';
+import { validateDatabaseIntegrity } from '../db/database';
 import { generateExcelBuffer } from './excelExporter';
 
 // Guard: check if DB is ready before handling DB-dependent IPC
@@ -68,7 +69,30 @@ log.transports.file.resolvePathFn = () => path.join(app.getPath('userData'), 'lo
 fs.ensureDirSync(path.join(app.getPath('userData'), 'logs'));
 
 // [MODIFY] Company-aware DB initialization (deferred to app.whenReady)
-let needsSetup = false;
+let startupState: StartupState = { type: 'loading' };
+
+function findValidCompaniesOrFallback(companies: { dataPath: string; name: string; id: string; industry: string; createdAt: number }[]): StartupState {
+  const validCompanies = companies.filter(c => {
+    if (!fs.existsSync(c.dataPath)) return false;
+    return validateDatabaseIntegrity(c.dataPath).valid;
+  });
+  if (validCompanies.length > 0) {
+    const discovered: DiscoveredCompany[] = validCompanies.map(c => ({
+      dataPath: c.dataPath,
+      companyName: c.name,
+      companyId: c.id,
+      industry: c.industry,
+      createdAt: c.createdAt,
+      schemaVersion: 0,
+      source: 'config' as const,
+    }));
+    return { type: 'company_selection', companies: discovered };
+  }
+  const scanned = scanForCompanyData();
+  return scanned.length > 0
+    ? { type: 'config_recovery', companies: scanned }
+    : { type: 'first_time' };
+}
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -105,24 +129,43 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  // [MODIFY] Company-aware DB initialization (safe after app is ready)
   try {
     const companyConfig = readConfig();
     if (companyConfig.companies.length > 0 && companyConfig.activeCompanyId) {
       const activePath = getActiveCompanyDataPath();
       if (activePath && fs.existsSync(activePath)) {
-        initDatabase(activePath);
-        log.info(`数据库已初始化: ${activePath}`);
+        const integrity = validateDatabaseIntegrity(activePath);
+        if (integrity.valid) {
+          initDatabase(activePath);
+          const activeCompany = companyConfig.companies.find(c => c.id === companyConfig.activeCompanyId);
+          if (activeCompany) ensureMetadataFile(activePath, activeCompany);
+          startupState = { type: 'ready' };
+          log.info(`数据库已初始化: ${activePath}`);
+        } else {
+          log.warn(`活跃公司数据库损坏: ${activePath} - ${integrity.error}`);
+          startupState = findValidCompaniesOrFallback(companyConfig.companies);
+        }
       } else {
-        needsSetup = true;
+        startupState = findValidCompaniesOrFallback(companyConfig.companies);
       }
+    } else if (companyConfig.companies.length > 0) {
+      startupState = findValidCompaniesOrFallback(companyConfig.companies);
     } else {
-      needsSetup = true;
-      log.info('未找到公司配置，等待首次设置');
+      const scanned = scanForCompanyData();
+      startupState = scanned.length > 0
+        ? { type: 'config_recovery', companies: scanned }
+        : { type: 'first_time' };
     }
   } catch (err) {
-    log.error('公司配置读取失败，进入设置向导:', err);
-    needsSetup = true;
+    log.error('公司配置读取失败，尝试扫描:', err);
+    try {
+      const scanned = scanForCompanyData();
+      startupState = scanned.length > 0
+        ? { type: 'config_recovery', companies: scanned }
+        : { type: 'first_time' };
+    } catch {
+      startupState = { type: 'first_time' };
+    }
   }
 
   createWindow();
@@ -147,6 +190,8 @@ ipcMain.handle('get-regulation-files', () => {
     const rows: any[] = db.prepare(`
       SELECT rf.id, rf.file_name, rf.file_type, rf.upload_time, rf.vault_file_path,
         rf.regulation_name, rf.publish_org, rf.publish_date, rf.effective_date,
+        rf.category_id, rf.category_confidence, rf.category_manually_set,
+        c.name as category_name,
         COALESCE(stats.total, 0) as article_count,
         COALESCE(stats.compliant, 0) as compliant_count,
         COALESCE(stats.non_compliant, 0) as non_compliant_count,
@@ -159,6 +204,7 @@ ipcMain.handle('get-regulation-files', () => {
           ELSE 0
         END as compliance_rate
       FROM regulation_files rf
+      LEFT JOIN categories c ON rf.category_id = c.id
       LEFT JOIN (
         SELECT regulation_file_id,
           COUNT(*) as total,
@@ -186,6 +232,10 @@ ipcMain.handle('get-regulation-files', () => {
       publishDate: r.publish_date,
       effectiveDate: r.effective_date,
       articleCount: r.article_count,
+      categoryId: r.category_id || null,
+      categoryName: r.category_name || null,
+      categoryConfidence: r.category_confidence || null,
+      categoryManuallySet: r.category_manually_set === 1,
       complianceRate: r.compliance_rate,
       compliantCount: r.compliant_count,
       nonCompliantCount: r.non_compliant_count,
@@ -787,7 +837,44 @@ ipcMain.handle('import-data', async (_, filePath: string) => {
 
 // ===== 公司管理 IPC =====
 ipcMain.handle('needs-setup', () => {
-  return { success: true, data: needsSetup };
+  return { success: true, data: startupState.type !== 'ready' };
+});
+
+ipcMain.handle('get-startup-state', () => {
+  return { success: true, data: startupState };
+});
+
+ipcMain.handle('scan-company-data', (_, scanPath?: string) => {
+  try {
+    const results = scanForCompanyData(scanPath);
+    return { success: true, data: results };
+  } catch (error: any) {
+    log.error('扫描公司数据失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('recover-company', (_, dataPath: string) => {
+  try {
+    const company = recoverCompany(dataPath);
+    closeDB();
+    initDatabase(company.dataPath);
+    startupState = { type: 'ready' };
+    return { success: true, data: company };
+  } catch (error: any) {
+    log.error('恢复公司数据失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('validate-company-data', (_, dirPath: string) => {
+  try {
+    const result = validateCompanyData(dirPath);
+    return { success: true, data: result };
+  } catch (error: any) {
+    log.error('验证公司数据失败:', error);
+    return { success: false, error: error.message };
+  }
 });
 
 ipcMain.handle('get-company-config', () => {
@@ -812,9 +899,9 @@ ipcMain.handle('create-company', (_, info: { name: string; industry?: string; co
   try {
     const company = createCompany(info);
     // If this is the first company, initialize DB
-    if (needsSetup) {
+    if (startupState.type !== 'ready') {
       initDatabase(company.dataPath);
-      needsSetup = false;
+      startupState = { type: 'ready' };
     }
     return { success: true, data: company };
   } catch (error: any) {
@@ -845,7 +932,7 @@ ipcMain.handle('delete-company', (_, id: string) => {
       initDatabase(active.dataPath);
       return { success: true, data: active };
     } else {
-      needsSetup = true;
+      startupState = { type: 'first_time' };
       closeDB();
       return { success: true, data: null };
     }
@@ -855,8 +942,49 @@ ipcMain.handle('delete-company', (_, id: string) => {
   }
 });
 
+ipcMain.handle('update-company-data-path', (_, id: string, newBasePath: string) => {
+  try {
+    const company = updateCompanyDataPath(id, newBasePath);
+    // 重新初始化数据库到新路径
+    closeDB();
+    initDatabase(company.dataPath);
+    return { success: true, data: company };
+  } catch (error: any) {
+    log.error('更新公司数据路径失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
 // ===== 对话框 IPC =====
 ipcMain.handle('show-message-box', (_, options: any) => {
   if (!mainWindow) return { response: 0 };
   return dialog.showMessageBox(mainWindow, options);
+});
+
+// ===== 分类管理 IPC =====
+ipcMain.handle('get-categories', () => {
+  try {
+    if (!guardDB()) return { success: true, data: [] };
+    const categories = regFiles.getCategories();
+    // 解析 keywords JSON 字符串
+    const parsed = categories.map((c: any) => ({
+      ...c,
+      keywords: typeof c.keywords === 'string' ? JSON.parse(c.keywords) : c.keywords,
+    }));
+    return { success: true, data: parsed };
+  } catch (error: any) {
+    log.error('获取分类列表失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('update-file-category', (_, fileId: string, categoryId: string) => {
+  try {
+    if (!guardDB()) return { success: false, error: '数据库未就绪' };
+    regFiles.updateFileCategory(fileId, categoryId);
+    return { success: true };
+  } catch (error: any) {
+    log.error('更新文件分类失败:', error);
+    return { success: false, error: error.message };
+  }
 });

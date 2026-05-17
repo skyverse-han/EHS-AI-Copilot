@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { RegulationFile } from '../types';
 import { CompanyInfo } from '../store/companyStore';
 import { useRegulationStore } from '../store/regulationStore';
@@ -8,6 +8,8 @@ import { useCompanyStore } from '../store/companyStore';
 import { useDebounce } from '../hooks/useDebounce';
 import { useFileUpload } from '../hooks/useFileUpload';
 import { LoadingSpinner } from './ui';
+import CategoryBadge from './CategoryBadge';
+import FileInfoEditDialog from './FileInfoEditDialog';
 
 interface ReportItem {
   id: string;
@@ -26,11 +28,13 @@ const LeftPanel: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [showCompanyMenu, setShowCompanyMenu] = useState(false);
+  const [editingFile, setEditingFile] = useState<RegulationFile | null>(null);
 
   const {
     regulationFiles, currentFile, isLoading, modelStatus,
     loadRegulationFiles, setCurrentFile, deleteRegulationFile,
-    loadArticles,
+    loadArticles, categories, selectedCategoryId, setSelectedCategory,
+    loadCategories,
   } = useRegulationStore();
   const { openTab, openReportTab, setShowSettings, isTabOpen } = useUIStore();
   const { settings, loadSettings } = useSettingsStore();
@@ -48,7 +52,8 @@ const LeftPanel: React.FC = () => {
   useEffect(() => {
     loadRegulationFiles();
     loadSettings();
-  }, [loadRegulationFiles, loadSettings]);
+    loadCategories();
+  }, [loadRegulationFiles, loadSettings, loadCategories]);
 
   useEffect(() => {
     if (activeGroup === 'reports') loadReports();
@@ -104,10 +109,27 @@ const LeftPanel: React.FC = () => {
     setContextMenu(null);
   }, [regulationFiles]);
 
-  const filteredFiles = regulationFiles.filter(f =>
-    (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
-    (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase())
-  );
+  const filteredFiles = regulationFiles.filter(f => {
+    const matchesSearch = (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+      (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase());
+    const matchesCategory = !selectedCategoryId || f.categoryId === selectedCategoryId;
+    return matchesSearch && matchesCategory;
+  });
+
+  const parentCategories = categories.filter(c => c.level === 1);
+  const childCategories = selectedCategoryId
+    ? categories.filter(c => c.level === 2 && c.parentId === selectedCategoryId)
+    : [];
+
+  const categoryCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of regulationFiles) {
+      if (f.categoryId) {
+        map.set(f.categoryId, (map.get(f.categoryId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [regulationFiles]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -271,6 +293,64 @@ const LeftPanel: React.FC = () => {
                 className="w-full pl-9 pr-3 py-2 bg-bg-dark border border-border rounded-xl text-xs text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary/50 transition-colors"
               />
             </div>
+
+            {/* 分类筛选 */}
+            {parentCategories.length > 0 && (
+              <div className="mt-2">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => setSelectedCategory(null)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                      !selectedCategoryId
+                        ? 'bg-accent-primary text-white'
+                        : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
+                    }`}
+                  >
+                    全部
+                  </button>
+                  {parentCategories.map(cat => {
+                    const count = categoryCountMap.get(cat.id) || 0;
+                    return (
+                      <button
+                        key={cat.id}
+                        onClick={() => setSelectedCategory(selectedCategoryId === cat.id ? null : cat.id)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                          selectedCategoryId === cat.id
+                            ? 'bg-accent-primary text-white'
+                            : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
+                        }`}
+                      >
+                        {cat.name}
+                        {count > 0 && <span className="ml-1 opacity-60">({count})</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 二级分类 */}
+                {childCategories.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {childCategories.map(cat => {
+                      const count = categoryCountMap.get(cat.id) || 0;
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => setSelectedCategory(selectedCategoryId === cat.id ? selectedCategoryId : cat.id)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
+                            selectedCategoryId === cat.id
+                              ? 'bg-accent-primary/80 text-white'
+                              : 'bg-bg-dark/50 text-text-muted hover:text-text-secondary hover:bg-bg-hover'
+                          }`}
+                        >
+                          {cat.name}
+                          {count > 0 && <span className="ml-1 opacity-60">({count})</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <button
@@ -338,8 +418,13 @@ const LeftPanel: React.FC = () => {
                     <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
                   )}
                 </div>
-                <div className="text-[11px] text-text-muted mt-1">
-                  {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
+                <div className="flex items-center gap-1.5 mt-1">
+                  {file.categoryName && (
+                    <CategoryBadge categoryName={file.categoryName} size="sm" />
+                  )}
+                  <span className="text-[11px] text-text-muted">
+                    {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
+                  </span>
                 </div>
                 <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">
                   <div
@@ -487,7 +572,7 @@ const LeftPanel: React.FC = () => {
             本地模型: {modelStatus.ready ? '就绪' : modelStatus.error ? '加载失败' : '未配置'}
           </span>
         </div>
-        <div className="text-[11px] text-text-muted truncate">数据存储: {settings.vaultPath || '未设置'}</div>
+        <div className="text-[11px] text-text-muted truncate">数据存储: {activeCompany?.dataPath || '未设置'}</div>
       </div>
 
       {/* Context menu */}
@@ -507,6 +592,16 @@ const LeftPanel: React.FC = () => {
               className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
             >
               打开
+            </button>
+            <button
+              onClick={() => {
+                const file = regulationFiles.find(f => f.id === contextMenu.fileId);
+                if (file) setEditingFile(file);
+                setContextMenu(null);
+              }}
+              className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
+            >
+              编辑信息
             </button>
             <button
               onClick={() => handleGenerateReport(contextMenu.fileId)}
@@ -529,6 +624,19 @@ const LeftPanel: React.FC = () => {
             </button>
           </div>
         </>
+      )}
+
+      {/* 文件信息编辑对话框 */}
+      {editingFile && (
+        <FileInfoEditDialog
+          file={editingFile}
+          isOpen={!!editingFile}
+          onClose={() => setEditingFile(null)}
+          onSave={() => {
+            loadRegulationFiles();
+            setEditingFile(null);
+          }}
+        />
       )}
     </div>
   );

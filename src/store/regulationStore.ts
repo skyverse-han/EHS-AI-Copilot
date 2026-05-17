@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { RegulationFile, RegulationArticle, ReasoningLog } from '../types';
+import { RegulationFile, RegulationArticle, ReasoningLog, Category } from '../types';
 
 // 安全获取 electronAPI，如果 preload 未加载则返回 null
 function getAPI() {
@@ -24,6 +24,7 @@ declare global {
       getArticles: (regulationFileId: string) => Promise<any>;
       addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<any>;
       deleteRegulationFile: (id: string) => Promise<any>;
+      updateRegulationFile: (file: RegulationFile) => Promise<any>;
       updateArticleStatus: (articleId: string, isCompliant: boolean | null, method: 'manual' | 'auto', confidence?: number) => Promise<any>;
       updateArticleNote: (articleId: string, notes: string) => Promise<any>;
       updateArticleNonCompliance: (articleId: string, detail: any) => Promise<any>;
@@ -59,6 +60,12 @@ declare global {
       createCompany: (info: any) => Promise<any>;
       switchCompany: (id: string) => Promise<any>;
       deleteCompany: (id: string) => Promise<any>;
+      getStartupState: () => Promise<any>;
+      scanCompanyData: (scanPath?: string) => Promise<any>;
+      recoverCompany: (dataPath: string) => Promise<any>;
+      validateCompanyData: (dirPath: string) => Promise<any>;
+      getCategories: () => Promise<any>;
+      updateFileCategory: (fileId: string, categoryId: string) => Promise<any>;
     };
   }
 }
@@ -70,11 +77,14 @@ interface RegulationState {
   articlesMap: Record<string, RegulationArticle[]>;
   isLoading: boolean;
   modelStatus: { ready: boolean; error: string | null; path: string };
+  categories: Category[];
+  selectedCategoryId: string | null;
 
   loadRegulationFiles: () => Promise<void>;
   loadArticles: (regulationFileId: string) => Promise<void>;
   addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<void>;
   deleteRegulationFile: (id: string) => Promise<void>;
+  updateRegulationFile: (file: RegulationFile) => Promise<void>;
   setCurrentFile: (file: RegulationFile | null) => void;
   updateArticleStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => Promise<void>;
   updateArticleNote: (articleId: string, notes: string) => Promise<void>;
@@ -86,6 +96,9 @@ interface RegulationState {
   updateArticleReasoning: (articleId: string, reasoning: any) => Promise<void>;
   refreshModelStatus: () => Promise<void>;
   refreshCurrentFile: () => Promise<void>;
+  loadCategories: () => Promise<void>;
+  updateFileCategory: (fileId: string, categoryId: string) => Promise<void>;
+  setSelectedCategory: (categoryId: string | null) => void;
 }
 
 export const useRegulationStore = create<RegulationState>((set, get) => ({
@@ -95,6 +108,8 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
   articlesMap: {},
   isLoading: false,
   modelStatus: { ready: false, error: null, path: '' },
+  categories: [],
+  selectedCategoryId: null,
 
   loadRegulationFiles: async () => {
     try {
@@ -148,6 +163,8 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
   deleteRegulationFile: async (id) => {
     try {
       await getAPI()?.deleteRegulationFile(id);
+      const { useUIStore } = await import('./uiStore');
+      useUIStore.getState().closeTabsByRegulationFileId(id);
       set(s => {
         const newMap = { ...s.articlesMap };
         delete newMap[id];
@@ -160,6 +177,19 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
       });
     } catch (error) {
       console.error('删除法规文件失败:', error);
+    }
+  },
+
+  updateRegulationFile: async (file) => {
+    try {
+      await getAPI()?.updateRegulationFile(file);
+      set(s => ({
+        regulationFiles: s.regulationFiles.map(f => f.id === file.id ? file : f),
+        currentFile: s.currentFile?.id === file.id ? file : s.currentFile,
+      }));
+    } catch (error) {
+      console.error('更新法规文件失败:', error);
+      throw error;
     }
   },
 
@@ -405,5 +435,44 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
     if (freshFile) {
       set({ currentFile: freshFile });
     }
+  },
+
+  loadCategories: async () => {
+    if (get().categories.length > 0) return;
+    try {
+      const result = await getAPI()?.getCategories();
+      if (result?.success) {
+        set({ categories: result.data });
+      }
+    } catch (error) {
+      console.error('加载分类列表失败:', error);
+    }
+  },
+
+  updateFileCategory: async (fileId, categoryId) => {
+    try {
+      await getAPI()?.updateFileCategory(fileId, categoryId);
+      const state = get();
+      const category = state.categories.find(c => c.id === categoryId);
+      const categoryName = category?.name || null;
+
+      set(s => ({
+        regulationFiles: s.regulationFiles.map(f =>
+          f.id === fileId
+            ? { ...f, categoryId, categoryName, categoryManuallySet: true }
+            : f
+        ),
+        currentFile: s.currentFile?.id === fileId
+          ? { ...s.currentFile, categoryId, categoryName, categoryManuallySet: true }
+          : s.currentFile,
+      }));
+    } catch (error) {
+      console.error('更新文件分类失败:', error);
+      throw error;
+    }
+  },
+
+  setSelectedCategory: (categoryId) => {
+    set({ selectedCategoryId: categoryId });
   },
 }));
