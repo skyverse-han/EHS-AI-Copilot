@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getRegulationFiles: () => ipcRenderer.invoke('get-regulation-files'),
   addRegulationFile: (file: any, articles: any[]) => ipcRenderer.invoke('add-regulation-file', file, articles),
   deleteRegulationFile: (id: string) => ipcRenderer.invoke('delete-regulation-file', id),
+  batchDeleteFiles: (ids: string[]) => ipcRenderer.invoke('batch-delete-files', ids),
   updateRegulationFile: (file: any) => ipcRenderer.invoke('update-regulation-file', file),
 
   // 条款
@@ -27,7 +28,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('update-reasoning-log-action', logId, action, overrideValue, overrideReason),
 
   // 报告
-  generateReport: (type: string, regulationFileId?: string) => ipcRenderer.invoke('generate-report', type, regulationFileId),
+  generateReport: (type: string, regulationFileId?: string, fileIds?: string[]) => ipcRenderer.invoke('generate-report', type, regulationFileId, fileIds),
   getReports: (type?: string) => ipcRenderer.invoke('get-reports', type),
   deleteReport: (id: string) => ipcRenderer.invoke('delete-report', id),
   exportReport: (reportId: string, filePath: string) => ipcRenderer.invoke('export-report', reportId, filePath),
@@ -46,6 +47,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   exportData: () => ipcRenderer.invoke('export-data'),
   importData: (filePath: string) => ipcRenderer.invoke('import-data', filePath),
   exportArticlesExcel: (regulationFileId: string) => ipcRenderer.invoke('export-articles-excel', regulationFileId),
+  exportInventoryExcel: () => ipcRenderer.invoke('export-inventory-excel'),
+  exportFileClausesExcel: (regulationFileId: string) => ipcRenderer.invoke('export-file-clauses-excel', regulationFileId),
 
   // 语义模型
   computeSimilarity: (text1: string, text2: string) => ipcRenderer.invoke('compute-similarity', text1, text2),

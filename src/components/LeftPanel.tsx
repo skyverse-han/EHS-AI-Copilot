@@ -29,10 +29,11 @@ const LeftPanel: React.FC = () => {
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [showCompanyMenu, setShowCompanyMenu] = useState(false);
   const [editingFile, setEditingFile] = useState<RegulationFile | null>(null);
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
 
   const {
     regulationFiles, currentFile, isLoading, modelStatus,
-    loadRegulationFiles, setCurrentFile, deleteRegulationFile,
+    loadRegulationFiles, setCurrentFile, deleteRegulationFile, batchDeleteFiles,
     loadArticles, categories, selectedCategoryId, setSelectedCategory,
     loadCategories,
   } = useRegulationStore();
@@ -41,6 +42,95 @@ const LeftPanel: React.FC = () => {
   const { activeCompany, companies, switchCompany, deleteCompany } = useCompanyStore();
 
   const { isUploading, uploadProgress, handleFileSelect, handleDrop, fileInputRef } = useFileUpload();
+
+  const filteredFiles = regulationFiles.filter(f => {
+    const matchesSearch = (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
+      (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase());
+    const matchesCategory = !selectedCategoryId || f.categoryId === selectedCategoryId;
+    return matchesSearch && matchesCategory;
+  });
+
+  const [exporting, setExporting] = useState<string | null>(null);
+
+  const handleExportInventory = useCallback(async () => {
+    if (regulationFiles.length === 0) return;
+    setExporting('inventory');
+    try {
+      const result = await window.electronAPI!.exportInventoryExcel();
+      if (result?.success) {
+        alert(`导出成功: ${result.data}`);
+      } else if (result?.error && result.error !== '用户取消') {
+        alert(`导出失败: ${result.error}`);
+      }
+    } catch (e: any) {
+      alert(`导出失败: ${e.message}`);
+    } finally {
+      setExporting(null);
+    }
+  }, [regulationFiles.length]);
+
+  const handleExportFileClauses = useCallback(async () => {
+    if (!currentFile) return;
+    setExporting('clauses');
+    try {
+      const result = await window.electronAPI!.exportFileClausesExcel(currentFile.id);
+      if (result?.success) {
+        alert(`导出成功: ${result.data}`);
+      } else if (result?.error && result.error !== '用户取消') {
+        alert(`导出失败: ${result.error}`);
+      }
+    } catch (e: any) {
+      alert(`导出失败: ${e.message}`);
+    } finally {
+      setExporting(null);
+    }
+  }, [currentFile]);
+
+  const toggleSelect = useCallback((id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSelectedFileIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    setSelectedFileIds(prev => {
+      if (prev.size === filteredFiles.length) return new Set();
+      return new Set(filteredFiles.map(f => f.id));
+    });
+  }, [filteredFiles]);
+
+  const handleBatchDelete = useCallback(async () => {
+    if (selectedFileIds.size === 0) return;
+    const count = selectedFileIds.size;
+    if (!confirm(`确定删除选中的 ${count} 个法规文件？相关条款和评价记录将一并删除。`)) return;
+    try {
+      await batchDeleteFiles(Array.from(selectedFileIds));
+      setSelectedFileIds(new Set());
+    } catch (e: any) {
+      const msg = e?.message?.includes('not a function')
+        ? '批量删除功能暂不可用，请尝试逐个删除文件'
+        : (e?.message || '未知错误');
+      alert(`批量删除失败: ${msg}`);
+    }
+  }, [selectedFileIds, batchDeleteFiles]);
+
+  const handleBatchReport = useCallback(async () => {
+    if (selectedFileIds.size === 0) return;
+    try {
+      const result = await window.electronAPI!.generateReport('enterprise', undefined, Array.from(selectedFileIds));
+      if (result?.success) {
+        alert(`报告生成成功: ${result.data.title}`);
+      } else {
+        alert(`生成报告失败: ${result?.error || '未知错误'}`);
+      }
+    } catch (e: any) {
+      alert(`生成报告失败: ${e.message}`);
+    }
+  }, [selectedFileIds]);
 
   const loadReports = useCallback(async () => {
     try {
@@ -109,12 +199,6 @@ const LeftPanel: React.FC = () => {
     setContextMenu(null);
   }, [regulationFiles]);
 
-  const filteredFiles = regulationFiles.filter(f => {
-    const matchesSearch = (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
-      (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase());
-    const matchesCategory = !selectedCategoryId || f.categoryId === selectedCategoryId;
-    return matchesSearch && matchesCategory;
-  });
 
   const parentCategories = categories.filter(c => c.level === 1);
   const childCategories = selectedCategoryId
@@ -281,6 +365,32 @@ const LeftPanel: React.FC = () => {
               </div>
             )}
 
+            {/* 导出按钮 */}
+            <div className="flex gap-1.5">
+              <button
+                onClick={handleExportInventory}
+                disabled={regulationFiles.length === 0 || exporting !== null}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary hover:border-accent-primary/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                title="导出法规清单 Excel"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+                </svg>
+                {exporting === 'inventory' ? '导出中...' : '法规清单'}
+              </button>
+              <button
+                onClick={handleExportFileClauses}
+                disabled={!currentFile || exporting !== null}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary hover:border-accent-primary/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                title="导出当前法规及条款 Excel"
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="12" y2="9"/>
+                </svg>
+                {exporting === 'clauses' ? '导出中...' : '法规条款'}
+              </button>
+            </div>
+
             <div className="relative">
               <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -395,52 +505,109 @@ const LeftPanel: React.FC = () => {
               <p className="text-xs mt-1.5 text-text-muted">上传 PDF/Word 开始合规体检</p>
             </div>
           ) : (
-            filteredFiles.map(file => (
-              <div
-                key={file.id}
-                onClick={() => handleFileClick(file)}
-                onContextMenu={e => handleContextMenu(e, file.id)}
-                className={`mb-1 p-3 rounded-xl cursor-pointer transition-all group ${
-                  currentFile?.id === file.id
-                    ? 'bg-bg-active shadow-sm'
-                    : 'hover:bg-bg-hover'
-                }`}
-                style={currentFile?.id === file.id ? {
-                  borderLeft: '2px solid',
-                  borderImage: 'var(--brand-gradient) 1',
-                } : undefined}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">
-                    {file.regulationName}
-                  </div>
-                  {isTabOpen(file.id) && (
-                    <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
+            <>
+              {/* 批量操作栏 */}
+              {filteredFiles.length > 0 && (
+                <div className={`flex items-center gap-2 px-2 py-1.5 mb-1 rounded-lg text-xs transition-all ${
+                  selectedFileIds.size > 0 ? 'bg-accent-primary/10 border border-accent-primary/20' : ''
+                }`}>
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={selectedFileIds.size > 0 && selectedFileIds.size === filteredFiles.length}
+                      ref={el => { if (el) el.indeterminate = selectedFileIds.size > 0 && selectedFileIds.size < filteredFiles.length; }}
+                      onChange={toggleSelectAll}
+                      className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
+                    />
+                    <span className="text-text-muted">
+                      {selectedFileIds.size > 0 ? `已选 ${selectedFileIds.size} 项` : '全选'}
+                    </span>
+                  </label>
+                  {selectedFileIds.size > 0 && (
+                    <div className="flex items-center gap-1 ml-auto">
+                      <button
+                        onClick={handleBatchReport}
+                        className="px-2 py-1 rounded-md bg-accent-primary/10 text-accent-primary hover:bg-accent-primary/20 transition-colors"
+                      >
+                        生成报告
+                      </button>
+                      <button
+                        onClick={handleBatchDelete}
+                        className="px-2 py-1 rounded-md bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
+                      >
+                        批量删除
+                      </button>
+                    </div>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 mt-1">
-                  {file.categoryName && (
-                    <CategoryBadge categoryName={file.categoryName} size="sm" />
-                  )}
-                  <span className="text-[11px] text-text-muted">
-                    {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">
+              )}
+
+              {filteredFiles.map(file => {
+                const isSelected = selectedFileIds.has(file.id);
+                return (
                   <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.max(file.complianceRate, 2)}%`,
-                      background: file.complianceRate >= 80
-                        ? 'linear-gradient(90deg, #34d399, #22d3ee)'
-                        : file.complianceRate >= 50
-                          ? 'linear-gradient(90deg, #fbbf24, #d97706)'
-                          : 'linear-gradient(90deg, #f87171, #db2777)',
-                    }}
-                  />
-                </div>
-              </div>
-            ))
+                    key={file.id}
+                    onClick={() => handleFileClick(file)}
+                    onContextMenu={e => handleContextMenu(e, file.id)}
+                    className={`mb-1 p-3 rounded-xl cursor-pointer transition-all group relative ${
+                      currentFile?.id === file.id
+                        ? 'bg-bg-active shadow-sm'
+                        : isSelected
+                          ? 'bg-accent-primary/5 border border-accent-primary/15'
+                          : 'hover:bg-bg-hover'
+                    }`}
+                    style={currentFile?.id === file.id ? {
+                      borderLeft: '2px solid',
+                      borderImage: 'var(--brand-gradient) 1',
+                    } : undefined}
+                  >
+                    {/* Checkbox */}
+                    <div
+                      className="absolute top-3 left-2 z-10"
+                      onClick={(e) => toggleSelect(file.id, e)}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {}}
+                        className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
+                      />
+                    </div>
+                    <div className="pl-5">
+                      <div className="flex items-center justify-between">
+                        <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">
+                          {file.regulationName}
+                        </div>
+                        {isTabOpen(file.id) && (
+                          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        {file.categoryName && (
+                          <CategoryBadge categoryName={file.categoryName} size="sm" />
+                        )}
+                        <span className="text-[11px] text-text-muted">
+                          {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(file.complianceRate, 2)}%`,
+                            background: file.complianceRate >= 80
+                              ? 'linear-gradient(90deg, #34d399, #22d3ee)'
+                              : file.complianceRate >= 50
+                                ? 'linear-gradient(90deg, #fbbf24, #d97706)'
+                                : 'linear-gradient(90deg, #f87171, #db2777)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
           )
         ) : (
           reports.length === 0 ? (

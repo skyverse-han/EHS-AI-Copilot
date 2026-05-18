@@ -16,7 +16,7 @@ import { syncRegulationToVault, scheduleVaultSync } from './vaultSync';
 import { RegulationFile, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
 import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, updateCompanyDataPath, getActiveCompany, getActiveCompanyDataPath, scanForCompanyData, recoverCompany, validateCompanyData, ensureMetadataFile } from './configManager';
 import { validateDatabaseIntegrity } from '../db/database';
-import { generateExcelBuffer } from './excelExporter';
+import { generateExcelBuffer, generateInventoryExcel, generateFileWithClausesExcel } from './excelExporter';
 
 // Guard: check if DB is ready before handling DB-dependent IPC
 function guardDB(): boolean {
@@ -517,7 +517,7 @@ ipcMain.handle('update-reasoning-log-action', (_, logId: string, action: string,
 });
 
 // ===== 报告 IPC =====
-ipcMain.handle('generate-report', async (_, type: string, regulationFileId?: string) => {
+ipcMain.handle('generate-report', async (_, type: string, regulationFileId?: string, fileIds?: string[]) => {
   try {
     const { generateSingleRegulationReport, generateEnterpriseReport } = await import('../templates/reportGenerator');
 
@@ -539,13 +539,17 @@ ipcMain.handle('generate-report', async (_, type: string, regulationFileId?: str
       content = generateSingleRegulationReport(file, arts, enterpriseInfo);
       title = `合规报告 - ${file.regulationName}`;
     } else {
-      const files = regFiles.getAllRegulationFiles();
+      const files = fileIds && fileIds.length > 0
+        ? fileIds.map(id => regFiles.getRegulationFileById(id)).filter(Boolean) as RegulationFile[]
+        : regFiles.getAllRegulationFiles();
       const allArts: RegulationArticle[] = [];
       for (const f of files) {
         allArts.push(...articles.getArticlesByRegulationId(f.id));
       }
       content = generateEnterpriseReport(files, allArts, enterpriseInfo);
-      title = `企业整体合规报告 - ${new Date().toLocaleDateString()}`;
+      title = fileIds && fileIds.length > 0
+        ? `合规报告（${files.length}项法规） - ${new Date().toLocaleDateString()}`
+        : `企业整体合规报告 - ${new Date().toLocaleDateString()}`;
     }
 
     const report = {
@@ -589,6 +593,17 @@ ipcMain.handle('delete-report', (_, id: string) => {
     return { success: true };
   } catch (error: any) {
     log.error('删除报告失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('batch-delete-files', (_, ids: string[]) => {
+  try {
+    if (!guardDB()) return { success: false, error: '数据库未就绪' };
+    regFiles.deleteRegulationFilesByIds(ids);
+    return { success: true };
+  } catch (error: any) {
+    log.error('批量删除法规文件失败:', error);
     return { success: false, error: error.message };
   }
 });
@@ -959,6 +974,55 @@ ipcMain.handle('update-company-data-path', (_, id: string, newBasePath: string) 
 ipcMain.handle('show-message-box', (_, options: any) => {
   if (!mainWindow) return { response: 0 };
   return dialog.showMessageBox(mainWindow, options);
+});
+
+// ===== Excel 导出 IPC =====
+ipcMain.handle('export-inventory-excel', async () => {
+  try {
+    if (!guardDB()) return { success: false, error: '数据库未就绪' };
+    const files = regFiles.getAllRegulationFiles();
+    if (files.length === 0) return { success: false, error: '没有可导出的法规文件' };
+
+    const buffer = await generateInventoryExcel(files);
+
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: '导出法规清单',
+      defaultPath: `法规清单_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }],
+    });
+
+    if (result.canceled || !result.filePath) return { success: false, error: '用户取消' };
+    await fs.writeFile(result.filePath, buffer);
+    return { success: true, data: result.filePath };
+  } catch (error: any) {
+    log.error('导出法规清单失败:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('export-file-clauses-excel', async (_, regulationFileId: string) => {
+  try {
+    if (!guardDB()) return { success: false, error: '数据库未就绪' };
+    const file = regFiles.getRegulationFileById(regulationFileId);
+    if (!file) return { success: false, error: '法规文件不存在' };
+    const arts = articles.getArticlesByRegulationId(regulationFileId);
+
+    const buffer = await generateFileWithClausesExcel(file, arts);
+
+    const safeName = (file.regulationName || '法规条款').replace(/[\\/:*?"<>|]/g, '_').slice(0, 50);
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: '导出法规条款',
+      defaultPath: `${safeName}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }],
+    });
+
+    if (result.canceled || !result.filePath) return { success: false, error: '用户取消' };
+    await fs.writeFile(result.filePath, buffer);
+    return { success: true, data: result.filePath };
+  } catch (error: any) {
+    log.error('导出法规条款失败:', error);
+    return { success: false, error: error.message };
+  }
 });
 
 // ===== 分类管理 IPC =====

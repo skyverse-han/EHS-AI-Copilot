@@ -24,6 +24,7 @@ declare global {
       getArticles: (regulationFileId: string) => Promise<any>;
       addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<any>;
       deleteRegulationFile: (id: string) => Promise<any>;
+      batchDeleteFiles: (ids: string[]) => Promise<any>;
       updateRegulationFile: (file: RegulationFile) => Promise<any>;
       updateArticleStatus: (articleId: string, isCompliant: boolean | null, method: 'manual' | 'auto', confidence?: number) => Promise<any>;
       updateArticleNote: (articleId: string, notes: string) => Promise<any>;
@@ -38,7 +39,7 @@ declare global {
       computeSimilarity: (text1: string, text2: string) => Promise<any>;
       computeBatchSimilarity: (target: string, candidates: string[]) => Promise<any>;
       getModelStatus: () => Promise<any>;
-      generateReport: (type: string, regulationFileId?: string) => Promise<any>;
+      generateReport: (type: string, regulationFileId?: string, fileIds?: string[]) => Promise<any>;
       getReports: (type?: string) => Promise<any>;
       deleteReport: (id: string) => Promise<any>;
       exportReport: (reportId: string, filePath: string) => Promise<any>;
@@ -50,6 +51,8 @@ declare global {
       exportData: () => Promise<any>;
       importData: (filePath: string) => Promise<any>;
       exportArticlesExcel: (regulationFileId: string) => Promise<any>;
+      exportInventoryExcel: () => Promise<any>;
+      exportFileClausesExcel: (regulationFileId: string) => Promise<any>;
       syncToVault: (regulationFileId: string) => Promise<any>;
       setVaultPath: (path: string) => Promise<any>;
       getVaultPath: () => Promise<any>;
@@ -60,6 +63,7 @@ declare global {
       createCompany: (info: any) => Promise<any>;
       switchCompany: (id: string) => Promise<any>;
       deleteCompany: (id: string) => Promise<any>;
+      updateCompanyDataPath: (id: string, newBasePath: string) => Promise<any>;
       getStartupState: () => Promise<any>;
       scanCompanyData: (scanPath?: string) => Promise<any>;
       recoverCompany: (dataPath: string) => Promise<any>;
@@ -84,6 +88,7 @@ interface RegulationState {
   loadArticles: (regulationFileId: string) => Promise<void>;
   addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<void>;
   deleteRegulationFile: (id: string) => Promise<void>;
+  batchDeleteFiles: (ids: string[]) => Promise<void>;
   updateRegulationFile: (file: RegulationFile) => Promise<void>;
   setCurrentFile: (file: RegulationFile | null) => void;
   updateArticleStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => Promise<void>;
@@ -177,6 +182,40 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
       });
     } catch (error) {
       console.error('删除法规文件失败:', error);
+    }
+  },
+
+  batchDeleteFiles: async (ids) => {
+    try {
+      const api = getAPI();
+      if (api?.batchDeleteFiles) {
+        await api.batchDeleteFiles(ids);
+      } else {
+        for (const id of ids) {
+          await api?.deleteRegulationFile(id);
+        }
+      }
+      const { useUIStore } = await import('./uiStore');
+      const uiStore = useUIStore.getState();
+      for (const id of ids) {
+        uiStore.closeTabsByRegulationFileId(id);
+      }
+      set(s => {
+        const idSet = new Set(ids);
+        const newMap = { ...s.articlesMap };
+        for (const id of ids) delete newMap[id];
+        const newFiles = s.regulationFiles.filter(f => !idSet.has(f.id));
+        const currentFileDeleted = s.currentFile && idSet.has(s.currentFile.id);
+        return {
+          regulationFiles: newFiles,
+          currentFile: currentFileDeleted ? null : s.currentFile,
+          articles: currentFileDeleted ? [] : s.articles,
+          articlesMap: newMap,
+        };
+      });
+    } catch (error) {
+      console.error('批量删除法规文件失败:', error);
+      throw error;
     }
   },
 

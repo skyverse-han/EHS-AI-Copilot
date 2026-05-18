@@ -8,6 +8,7 @@ Object.defineProperty(window, 'electronAPI', {
     getRegulationFiles: vi.fn(() => Promise.resolve({ success: true, data: [] })),
     addRegulationFile: vi.fn(() => Promise.resolve({ success: true })),
     deleteRegulationFile: vi.fn(() => Promise.resolve({ success: true })),
+    batchDeleteFiles: vi.fn(() => Promise.resolve({ success: true })),
     getArticles: vi.fn(() => Promise.resolve({ success: true, data: [] })),
     updateArticleStatus: vi.fn(() => Promise.resolve({ success: true })),
     getReports: vi.fn(() => Promise.resolve({ success: true, data: [] })),

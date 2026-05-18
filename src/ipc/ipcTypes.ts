@@ -5,6 +5,7 @@ export const IPC_CHANNELS = {
   ADD_REGULATION_FILE: 'add-regulation-file',
   UPDATE_REGULATION_FILE: 'update-regulation-file',
   DELETE_REGULATION_FILE: 'delete-regulation-file',
+  BATCH_DELETE_FILES: 'batch-delete-files',
 
   // 条款
   GET_ARTICLES: 'get-articles',
@@ -38,6 +39,8 @@ export const IPC_CHANNELS = {
   EXPORT_DATA: 'export-data',
   IMPORT_DATA: 'import-data',
   EXPORT_ARTICLES_EXCEL: 'export-articles-excel',
+  EXPORT_INVENTORY_EXCEL: 'export-inventory-excel',
+  EXPORT_FILE_CLAUSES_EXCEL: 'export-file-clauses-excel',
 
   // 语义模型
   COMPUTE_SIMILARITY: 'compute-similarity',

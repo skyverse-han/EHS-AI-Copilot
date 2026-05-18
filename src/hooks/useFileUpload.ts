@@ -5,7 +5,7 @@ import { useSettingsStore } from '../store/settingsStore';
 
 interface UploadProgress {
   fileName: string;
-  status: 'parsing' | 'identifying' | 'classifying' | 'saving' | 'reasoning' | 'done' | 'error';
+  status: 'parsing' | 'ocr' | 'identifying' | 'classifying' | 'saving' | 'reasoning' | 'done' | 'error';
   progress: number;
 }
 
@@ -41,7 +41,10 @@ export function useFileUpload(): UseFileUploadReturn {
     updateProgress(file.name, 'parsing', 10);
     let parsedResult;
     if (file.name.endsWith('.pdf')) {
-      parsedResult = await parsePDF(file);
+      parsedResult = await parsePDF(file, (stage, progress) => {
+        const isOCR = stage.includes('OCR') || stage.includes('扫描');
+        updateProgress(file.name, isOCR ? 'ocr' : 'parsing', Math.round(10 + progress * 30));
+      });
     } else if (file.name.endsWith('.docx')) {
       parsedResult = await parseWord(file);
     } else {

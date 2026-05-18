@@ -7,17 +7,20 @@ import { GraphNode } from '../types';
 interface Vec2 { x: number; y: number; vx: number; vy: number; }
 
 const RightPanel: React.FC = () => {
-  const { nodes, edges, buildGraphFromData, settings, updateGraphSettings, animationPlaying, setAnimationPlaying } = useGraphStore();
+  const { nodes, edges, buildGraphFromData, settings, updateGraphSettings, animationPlaying, setAnimationPlaying, keywords, addKeyword, removeKeyword, editKeyword, resetKeywords } = useGraphStore();
   const { regulationFiles, articlesMap } = useRegulationStore();
   const { graphFilter, setGraphFilter, setHoveredNode, setGraphFocusNode } = useUIStore();
   const [searchText, setSearchText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'appearance' | 'forces'>('appearance');
+  const [settingsTab, setSettingsTab] = useState<'appearance' | 'forces' | 'keywords'>('appearance');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const simRef = useRef<Map<string, Vec2>>(new Map());
   const frameRef = useRef<number>(0);
   const dragRef = useRef<{ id: string; ox: number; oy: number } | null>(null);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [newKeyword, setNewKeyword] = useState('');
+  const [editingKeyword, setEditingKeyword] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
   const mouseRef = useRef<{ x: number; y: number }>({ x: -999, y: -999 });
   const hoverRef = useRef<string | null>(null);
 
@@ -135,10 +138,10 @@ const RightPanel: React.FC = () => {
     });
 
     let alpha = 1;
-    const ALPHA_DECAY = 0.015;
+    const ALPHA_DECAY = 0.04;
     const ALPHA_MIN = 0;
-    const DAMPING = 0.90;
-    const DT = 0.4;
+    const DAMPING = 0.65;
+    const DT = 0.12;
 
     // Track which nodes are "new" for pulse effect
     const nodeBirthTime = new Map<string, number>();
@@ -161,7 +164,7 @@ const RightPanel: React.FC = () => {
 
       // === Force simulation ===
       if (alpha > ALPHA_MIN) {
-        const CULL_DIST = displayNodes.length > 50 ? 180 : 350;
+        const CULL_DIST = displayNodes.length > 50 ? 250 : 500;
 
         for (const node of displayNodes) {
           const pos = sim.get(node.id);
@@ -219,7 +222,7 @@ const RightPanel: React.FC = () => {
 
       // If animating, reheat alpha periodically
       if (isAnimating) {
-        alpha = Math.max(alpha, 0.3);
+        alpha = Math.max(alpha, 0.15);
       }
 
       // === Draw edges ===
@@ -352,10 +355,12 @@ const RightPanel: React.FC = () => {
       if (dragRef.current) {
         const pos = sim.get(dragRef.current.id);
         if (pos) {
-          pos.x = mouseRef.current.x - dragRef.current.ox;
-          pos.y = mouseRef.current.y - dragRef.current.oy;
+          const targetX = mouseRef.current.x - dragRef.current.ox;
+          const targetY = mouseRef.current.y - dragRef.current.oy;
+          pos.x += (targetX - pos.x) * 0.35;
+          pos.y += (targetY - pos.y) * 0.35;
           pos.vx = 0; pos.vy = 0;
-          alpha = Math.max(alpha, 0.15);
+          alpha = Math.max(alpha, 0.05);
         }
       }
     };
@@ -528,6 +533,10 @@ const RightPanel: React.FC = () => {
               className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
                 settingsTab === 'forces' ? 'bg-bg-card text-text-heading' : 'text-text-muted hover:text-text-secondary'
               }`}>力度</button>
+            <button onClick={() => setSettingsTab('keywords')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
+                settingsTab === 'keywords' ? 'bg-bg-card text-text-heading' : 'text-text-muted hover:text-text-secondary'
+              }`}>关键词</button>
           </div>
 
           {settingsTab === 'appearance' && (
@@ -561,14 +570,104 @@ const RightPanel: React.FC = () => {
 
           {settingsTab === 'forces' && (
             <div>
-              <Slider label="图谱向心力" value={settings.centerGravity} min={0.005} max={0.1} step={0.005}
+              <Slider label="图谱向心力" value={settings.centerGravity} min={0.002} max={0.05} step={0.002}
                 onChange={v => updateGraphSettings({ centerGravity: v })} />
-              <Slider label="节点间排斥力" value={settings.repulsion} min={50} max={500} step={10}
+              <Slider label="节点间排斥力" value={settings.repulsion} min={20} max={300} step={5}
                 onChange={v => updateGraphSettings({ repulsion: v })} />
-              <Slider label="相连节点吸引力" value={settings.attraction} min={0.01} max={0.1} step={0.005}
+              <Slider label="相连节点吸引力" value={settings.attraction} min={0.005} max={0.06} step={0.002}
                 onChange={v => updateGraphSettings({ attraction: v })} />
-              <Slider label="连线长度" value={settings.linkLength} min={30} max={200} step={5}
+              <Slider label="连线长度" value={settings.linkLength} min={40} max={250} step={5}
                 onChange={v => updateGraphSettings({ linkLength: v })} />
+            </div>
+          )}
+
+          {settingsTab === 'keywords' && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] text-text-muted">共 {keywords.length} 个关键词，修改后实时生效</p>
+                <button
+                  onClick={resetKeywords}
+                  className="text-[10px] text-text-muted hover:text-accent-primary transition-colors"
+                >恢复默认</button>
+              </div>
+              <div className="space-y-0.5 max-h-[240px] overflow-y-auto mb-3">
+                {keywords.map((kw, idx) => (
+                  <div key={kw + idx} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-bg-hover/50 transition-colors group">
+                    {editingKeyword === kw ? (
+                      <>
+                        <input
+                          type="text"
+                          value={editText}
+                          onChange={e => setEditText(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && editText.trim()) {
+                              editKeyword(kw, editText);
+                              setEditingKeyword(null);
+                            }
+                            if (e.key === 'Escape') setEditingKeyword(null);
+                          }}
+                          autoFocus
+                          className="flex-1 px-2 py-0.5 bg-bg-dark border border-accent-primary/50 rounded text-[11px] text-text-primary focus:outline-none"
+                        />
+                        <button
+                          onClick={() => {
+                            if (editText.trim()) {
+                              editKeyword(kw, editText);
+                              setEditingKeyword(null);
+                            }
+                          }}
+                          className="text-[10px] text-accent-primary hover:underline"
+                        >确认</button>
+                        <button
+                          onClick={() => setEditingKeyword(null)}
+                          className="text-[10px] text-text-muted hover:text-text-primary"
+                        >取消</button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-[11px] flex-1 text-text-primary">{kw}</span>
+                        <button
+                          onClick={() => { setEditingKeyword(kw); setEditText(kw); }}
+                          className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-accent-primary text-[10px] transition-opacity"
+                          title="编辑关键词"
+                        >✎</button>
+                        <button
+                          onClick={() => removeKeyword(kw)}
+                          className="opacity-0 group-hover:opacity-100 text-danger text-[10px] transition-opacity"
+                          title="删除关键词"
+                        >✕</button>
+                      </>
+                    )}
+                  </div>
+                ))}
+                {keywords.length === 0 && (
+                  <p className="text-[11px] text-text-muted text-center py-2">暂无关键词，请添加</p>
+                )}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={newKeyword}
+                  onChange={e => setNewKeyword(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && newKeyword.trim()) {
+                      addKeyword(newKeyword);
+                      setNewKeyword('');
+                    }
+                  }}
+                  placeholder="输入新关键词..."
+                  className="flex-1 px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-[11px] text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary/50"
+                />
+                <button
+                  onClick={() => {
+                    if (newKeyword.trim()) {
+                      addKeyword(newKeyword);
+                      setNewKeyword('');
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-[11px] hover:bg-bg-hover hover:text-text-primary transition-colors"
+                >添加</button>
+              </div>
             </div>
           )}
         </div>

@@ -13,7 +13,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
   const [importError, setImportError] = useState<string | null>(null);
   const [scannedResults, setScannedResults] = useState<any[]>([]);
 
-  const companies = (startupState?.companies || []) as any[];
+  const companies = (startupState && 'companies' in startupState ? startupState.companies : []) as any[];
 
   const handleSelectCompany = useCallback(async (dataPath: string) => {
     setImporting(true);

@@ -91,6 +91,15 @@ export function deleteRegulationFile(id: string): void {
   db.prepare('DELETE FROM regulation_files WHERE id = ?').run(id);
 }
 
+export function deleteRegulationFilesByIds(ids: string[]): void {
+  const db = getDB();
+  const stmt = db.prepare('DELETE FROM regulation_files WHERE id = ?');
+  const txn = db.transaction((ids: string[]) => {
+    for (const id of ids) stmt.run(id);
+  });
+  txn(ids);
+}
+
 export function updateRegulationStats(regulationFileId: string): void {
   const db = getDB();
   const stats: any = db.prepare(`
