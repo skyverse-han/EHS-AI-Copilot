@@ -11,7 +11,7 @@ import FileInfoEditDialog from './FileInfoEditDialog';
 const CenterPanel: React.FC = () => {
   const { openTabs, activeTabId, closeTab, setActiveTab } = useUIStore();
   const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, updateArticleContent, deleteArticle, addArticle, batchUpdateStatus, loadArticles, loadRegulationFiles, categories } = useRegulationStore();
-  const { updateNodeStatus } = useGraphStore();
+  const { setActiveArticle } = useGraphStore();
   const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [reportContent, setReportContent] = useState<string>('');
@@ -61,12 +61,7 @@ const CenterPanel: React.FC = () => {
     }
 
     await updateArticleStatus(articleId, isCompliant);
-
-    const status: 'compliant' | 'non_compliant' | 'pending' = isCompliant === true ? 'compliant'
-      : isCompliant === false ? 'non_compliant'
-      : 'pending';
-    updateNodeStatus(articleId, status);
-  }, [updateArticleStatus, updateNodeStatus, articles]);
+  }, [updateArticleStatus, articles]);
 
   const handleUpdateNote = useCallback(async (articleId: string, notes: string) => {
     await updateArticleNote(articleId, notes);
@@ -87,6 +82,10 @@ const CenterPanel: React.FC = () => {
       console.error('导出Excel失败:', e);
     }
   }, [currentFile]);
+
+  const handleArticleExpand = useCallback((articleId: string | null) => {
+    setActiveArticle(articleId);
+  }, [setActiveArticle]);
 
   const handleNonComplianceSubmit = useCallback(async (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => {
     if (selectedArticleId) {
@@ -275,6 +274,7 @@ const CenterPanel: React.FC = () => {
                 onAddArticle={(num, content) => currentFile && addArticle(currentFile.id, num, content)}
                 onBatchUpdateStatus={batchUpdateStatus}
                 onExportExcel={handleExportExcel}
+                onArticleExpand={handleArticleExpand}
               />
             )}
           </div>

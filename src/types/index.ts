@@ -118,57 +118,6 @@ interface EnterpriseInfo {
   contactEmail: string;          // 联系邮箱
 }
 
-// 图谱节点
-interface GraphNode {
-  id: string;
-  label: string;
-  type: 'regulation' | 'standard' | 'article' | 'keyword';
-  // 法规/标准节点属性
-  regulationId?: string;
-  articleCount?: number;
-  complianceRate?: number;
-  // 条款节点属性
-  articleId?: string;
-  articleNumber?: string;
-  status?: 'compliant' | 'non_compliant' | 'pending';
-  // 关键词节点属性
-  keyword?: string;
-  frequency?: number;
-  // 力导向布局属性
-  x?: number;
-  y?: number;
-  fx?: number;  // 固定 x 坐标（拖拽后锁定）
-  fy?: number;  // 固定 y 坐标（拖拽后锁定）
-  // 视觉属性
-  size: number;       // 节点大小（根据重要性动态计算）
-  color: string;      // 节点颜色（根据类型和状态）
-  val?: number;       // 重要性权重（影响力导向布局的引力）
-  createdAt?: number;  // 节点创建时间戳（用于生长动画排序）
-}
-
-// 图谱边
-interface GraphEdge {
-  source: string;     // 源节点 ID
-  target: string;     // 目标节点 ID
-  type: 'reference' | 'similarity' | 'keyword' | 'hierarchy';
-  // reference: 法规间引用关系
-  // similarity: 条款间语义相似关系（推理引擎计算）
-  // keyword: 条款包含关键词关系
-  // hierarchy: 法规包含条款的层级关系
-  weight: number;     // 边权重（0-1，影响线条粗细和透明度）
-  label?: string;     // 边标签（如"相似度 89%"）
-}
-
-// 图谱过滤条件
-interface GraphFilter {
-  searchText: string;                                           // 搜索文本
-  nodeTypes: ('regulation' | 'standard' | 'article' | 'keyword')[];  // 节点类型过滤
-  statusFilter: ('compliant' | 'non_compliant' | 'pending' | 'unjudged')[];  // 状态过滤
-  minSimilarity: number;                                       // 最低相似度阈值（0-1）
-  focusNodeId: string | null;                                  // 聚焦节点 ID（局部图谱模式）
-  depth: number;                                               // 局部图谱展开深度（1-3）
-}
-
 // 标签信息
 interface TabInfo {
   id: string;               // 标签唯一 ID
@@ -222,9 +171,6 @@ export type {
   RegulationArticle,
   ReasoningLog,
   EnterpriseInfo,
-  GraphNode,
-  GraphEdge,
-  GraphFilter,
   TabInfo,
   ReasoningResult,
   ReasoningServiceDependencies,

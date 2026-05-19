@@ -3,8 +3,6 @@ import { Panel, PanelGroup, PanelResizeHandle, ImperativePanelHandle } from 'rea
 import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
 import { useUIStore } from '../store/uiStore';
-import { useRegulationStore } from '../store/regulationStore';
-import { useGraphStore } from '../store/graphStore';
 
 // Lazy-load heavy components
 const RightPanel = lazy(() => import('./RightPanel'));
@@ -18,8 +16,6 @@ const PanelFallback = () => (
 
 const MainLayout: React.FC = () => {
   const { leftPanelCollapsed, rightPanelCollapsed, toggleLeftPanel, toggleRightPanel, setShowSettings, showSettings } = useUIStore();
-  const { regulationFiles, articlesMap } = useRegulationStore();
-  const { buildGraphFromData } = useGraphStore();
 
   const leftPanelRef = useRef<ImperativePanelHandle>(null);
   const rightPanelRef = useRef<ImperativePanelHandle>(null);
@@ -35,10 +31,6 @@ const MainLayout: React.FC = () => {
       rightPanelCollapsed ? rightPanelRef.current.collapse() : rightPanelRef.current.expand();
     }
   }, [rightPanelCollapsed]);
-
-  useEffect(() => {
-    if (regulationFiles.length > 0) buildGraphFromData(regulationFiles, articlesMap);
-  }, [regulationFiles, articlesMap, buildGraphFromData]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -82,7 +74,7 @@ const MainLayout: React.FC = () => {
           <button onClick={toggleRightPanel}
             className="absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 backdrop-blur-sm border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 transition-all shadow-sm"
             style={{ [rightPanelCollapsed ? 'right' : 'left']: -10 }}
-            title={rightPanelCollapsed ? '展开关系图谱 (Ctrl+Shift+B)' : '隐藏关系图谱 (Ctrl+Shift+B)'}>
+            title={rightPanelCollapsed ? '展开法条引力 (Ctrl+Shift+B)' : '隐藏法条引力 (Ctrl+Shift+B)'}>
             <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
               {rightPanelCollapsed ? <polyline points="7,1 1,6 7,11" /> : <polyline points="1,1 7,6 1,11" />}
             </svg>

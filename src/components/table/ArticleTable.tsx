@@ -12,10 +12,11 @@ interface ArticleTableProps {
   onAddArticle?: (articleNumber: string, content: string) => void;
   onBatchUpdateStatus?: (articleIds: string[], status: boolean | null | 'not_applicable') => void;
   onExportExcel?: () => void;
+  onArticleExpand?: (articleId: string | null) => void;
 }
 
 const ArticleTable: React.FC<ArticleTableProps> = ({
-  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel
+  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel, onArticleExpand
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -58,7 +59,13 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
 
   const handleNoteSave = useCallback((articleId: string) => { onUpdateNote(articleId, noteValue); setEditingNoteId(null); }, [noteValue, onUpdateNote]);
   const handleContentSave = useCallback((articleId: string) => { onUpdateContent?.(articleId, contentValue); setEditingContentId(null); }, [contentValue, onUpdateContent]);
-  const handleToggleExpand = useCallback((articleId: string) => { setExpandedId(prev => prev === articleId ? null : articleId); }, []);
+  const handleToggleExpand = useCallback((articleId: string) => {
+    setExpandedId(prev => {
+      const next = prev === articleId ? null : articleId;
+      onArticleExpand?.(next);
+      return next;
+    });
+  }, [onArticleExpand]);
 
   const virtualizer = useVirtualizer({
     count: filteredArticles.length,

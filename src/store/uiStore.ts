@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { TabInfo, GraphFilter } from '../types';
+import { TabInfo } from '../types';
 
 interface UIState {
   // 面板状态
@@ -10,11 +10,6 @@ interface UIState {
   // 标签页
   openTabs: TabInfo[];
   activeTabId: string | null;
-
-  // 图谱过滤
-  graphFilter: GraphFilter;
-  graphFocusNodeId: string | null;
-  hoveredNodeId: string | null;
 
   // 设置弹窗
   showSettings: boolean;
@@ -27,9 +22,6 @@ interface UIState {
   closeTab: (tabId: string) => void;
   closeTabsByRegulationFileId: (regulationFileId: string) => void;
   setActiveTab: (tabId: string | null) => void;
-  setGraphFilter: (filter: Partial<GraphFilter>) => void;
-  setGraphFocusNode: (nodeId: string | null) => void;
-  setHoveredNode: (nodeId: string | null) => void;
   setShowSettings: (show: boolean) => void;
   isTabOpen: (regulationFileId: string) => string | null;
 }
@@ -41,16 +33,6 @@ export const useUIStore = create<UIState>()(
       rightPanelCollapsed: false,
       openTabs: [],
       activeTabId: null,
-      graphFilter: {
-        searchText: '',
-        nodeTypes: ['regulation', 'standard', 'article', 'keyword'],
-        statusFilter: ['compliant', 'non_compliant', 'pending', 'unjudged'],
-        minSimilarity: 0.3,
-        focusNodeId: null,
-        depth: 2,
-      },
-      graphFocusNodeId: null,
-      hoveredNodeId: null,
       showSettings: false,
 
       toggleLeftPanel: () => set(s => ({ leftPanelCollapsed: !s.leftPanelCollapsed })),
@@ -107,12 +89,6 @@ export const useUIStore = create<UIState>()(
 
       setActiveTab: (tabId) => set({ activeTabId: tabId }),
 
-      setGraphFilter: (filter) => set(s => ({
-        graphFilter: { ...s.graphFilter, ...filter },
-      })),
-
-      setGraphFocusNode: (nodeId) => set({ graphFocusNodeId: nodeId }),
-      setHoveredNode: (nodeId) => set({ hoveredNodeId: nodeId }),
       setShowSettings: (show) => set({ showSettings: show }),
 
       closeTabsByRegulationFileId: (regulationFileId: string) => {
@@ -138,7 +114,6 @@ export const useUIStore = create<UIState>()(
       partialize: (state) => ({
         leftPanelCollapsed: state.leftPanelCollapsed,
         rightPanelCollapsed: state.rightPanelCollapsed,
-        graphFilter: state.graphFilter,
       }),
     }
   )

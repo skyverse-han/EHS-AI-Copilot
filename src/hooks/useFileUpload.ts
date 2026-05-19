@@ -42,7 +42,7 @@ export function useFileUpload(): UseFileUploadReturn {
     let parsedResult;
     if (file.name.endsWith('.pdf')) {
       parsedResult = await parsePDF(file, (stage, progress) => {
-        const isOCR = stage.includes('OCR') || stage.includes('扫描');
+        const isOCR = stage.includes('OCR') || stage.includes('扫描') || stage.includes('预处理');
         updateProgress(file.name, isOCR ? 'ocr' : 'parsing', Math.round(10 + progress * 30));
       });
     } else if (file.name.endsWith('.docx')) {
