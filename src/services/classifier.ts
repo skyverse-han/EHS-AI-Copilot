@@ -129,10 +129,10 @@ export function classifyRegulation(
   }
 
   // 按得分排序
-  scores.sort((a, b) => b.score - a.score);
+  const sortedScores = scores.toSorted((a, b) => b.score - a.score);
 
   // 如果没有匹配任何关键字，返回未分类
-  if (scores.length === 0 || scores[0].score === 0) {
+  if (sortedScores.length === 0 || sortedScores[0].score === 0) {
     return {
       categoryId: null,
       categoryName: null,
@@ -143,16 +143,12 @@ export function classifyRegulation(
     };
   }
 
-  // 计算总分
-  const totalScore = scores.reduce((sum, s) => sum + s.score, 0);
+  const totalScore = sortedScores.reduce((sum, s) => sum + s.score, 0);
 
-  // 找到得分最高的分类
-  const best = scores[0];
+  const best = sortedScores[0];
 
-  // 计算置信度
   const confidence = Math.min(100, Math.round((best.score / totalScore) * 100));
 
-  // 如果是二级分类，返回二级分类信息
   if (best.parentId) {
     return {
       categoryId: best.categoryId,
@@ -164,8 +160,7 @@ export function classifyRegulation(
     };
   }
 
-  // 如果是一级分类，检查是否有对应的二级分类得分较高
-  const childScores = scores.filter(s => s.parentId === best.categoryId);
+  const childScores = sortedScores.filter(s => s.parentId === best.categoryId);
   if (childScores.length > 0 && childScores[0].score > 0) {
     const bestChild = childScores[0];
     const childConfidence = Math.min(100, Math.round((bestChild.score / totalScore) * 100));

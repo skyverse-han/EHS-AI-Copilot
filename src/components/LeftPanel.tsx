@@ -1,13 +1,12 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { RegulationFile } from '../types';
 import { CompanyInfo } from '../store/companyStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useCompanyStore } from '../store/companyStore';
-import { useDebounce } from '../hooks/useDebounce';
 import { useFileUpload } from '../hooks/useFileUpload';
-import { LoadingSpinner } from './ui';
+import { LoadingSpinner, toast, ConfirmDialog } from './ui';
 import CategoryBadge from './CategoryBadge';
 import FileInfoEditDialog from './FileInfoEditDialog';
 
@@ -20,9 +19,17 @@ interface ReportItem {
   content: string;
 }
 
+interface ConfirmState {
+  open: boolean;
+  title: string;
+  message: string;
+  variant: 'danger' | 'warning';
+  onConfirm: () => void;
+}
+
 const LeftPanel: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
-  const debouncedSearchTerm = useDebounce(searchTerm, 250);
+  const debouncedSearchTerm = useDeferredValue(searchTerm);
   const [activeGroup, setActiveGroup] = useState<'regulations' | 'reports'>('regulations');
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -30,61 +37,79 @@ const LeftPanel: React.FC = () => {
   const [showCompanyMenu, setShowCompanyMenu] = useState(false);
   const [editingFile, setEditingFile] = useState<RegulationFile | null>(null);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
+  const [confirmState, setConfirmState] = useState<ConfirmState>({
+    open: false, title: '', message: '', variant: 'danger', onConfirm: () => {},
+  });
 
-  const {
-    regulationFiles, currentFile, isLoading, modelStatus,
-    loadRegulationFiles, setCurrentFile, deleteRegulationFile, batchDeleteFiles,
-    loadArticles, categories, selectedCategoryId, setSelectedCategory,
-    loadCategories,
-  } = useRegulationStore();
-  const { openTab, openReportTab, setShowSettings, isTabOpen } = useUIStore();
-  const { settings, loadSettings } = useSettingsStore();
-  const { activeCompany, companies, switchCompany, deleteCompany } = useCompanyStore();
+  const regulationFiles = useRegulationStore(s => s.regulationFiles);
+  const currentFile = useRegulationStore(s => s.currentFile);
+  const isLoading = useRegulationStore(s => s.isLoading);
+  const modelStatus = useRegulationStore(s => s.modelStatus);
+  const loadRegulationFiles = useRegulationStore(s => s.loadRegulationFiles);
+  const setCurrentFile = useRegulationStore(s => s.setCurrentFile);
+  const deleteRegulationFile = useRegulationStore(s => s.deleteRegulationFile);
+  const batchDeleteFiles = useRegulationStore(s => s.batchDeleteFiles);
+  const loadArticles = useRegulationStore(s => s.loadArticles);
+  const categories = useRegulationStore(s => s.categories);
+  const selectedCategoryId = useRegulationStore(s => s.selectedCategoryId);
+  const setSelectedCategory = useRegulationStore(s => s.setSelectedCategory);
+  const loadCategories = useRegulationStore(s => s.loadCategories);
+  const openTab = useUIStore(s => s.openTab);
+  const openReportTab = useUIStore(s => s.openReportTab);
+  const setShowSettings = useUIStore(s => s.setShowSettings);
+  const isTabOpen = useUIStore(s => s.isTabOpen);
+  const settings = useSettingsStore(s => s.settings);
+  const loadSettings = useSettingsStore(s => s.loadSettings);
+  const activeCompany = useCompanyStore(s => s.activeCompany);
+  const companies = useCompanyStore(s => s.companies);
+  const switchCompany = useCompanyStore(s => s.switchCompany);
+  const deleteCompany = useCompanyStore(s => s.deleteCompany);
 
   const { isUploading, uploadProgress, handleFileSelect, handleDrop, fileInputRef } = useFileUpload();
 
-  const filteredFiles = regulationFiles.filter(f => {
+  const filteredFiles = useMemo(() => regulationFiles.filter(f => {
     const matchesSearch = (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
       (f.publishOrg || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase());
     const matchesCategory = !selectedCategoryId || f.categoryId === selectedCategoryId;
     return matchesSearch && matchesCategory;
-  });
+  }), [regulationFiles, debouncedSearchTerm, selectedCategoryId]);
 
   const [exporting, setExporting] = useState<string | null>(null);
 
   const handleExportInventory = useCallback(async () => {
     if (regulationFiles.length === 0) return;
+    if (!window.electronAPI) { toast('当前环境不支持导出功能', 'error'); return; }
     setExporting('inventory');
     try {
-      const result = await window.electronAPI!.exportInventoryExcel();
+      const result = await window.electronAPI.exportInventoryExcel();
       if (result?.success) {
-        alert(`导出成功: ${result.data}`);
+        toast(`导出成功: ${result.data}`, 'success');
       } else if (result?.error && result.error !== '用户取消') {
-        alert(`导出失败: ${result.error}`);
+        toast(`导出失败: ${result.error}`, 'error');
       }
     } catch (e: any) {
-      alert(`导出失败: ${e.message}`);
+      toast(`导出失败: ${e.message}`, 'error');
     } finally {
       setExporting(null);
     }
   }, [regulationFiles.length]);
 
   const handleExportFileClauses = useCallback(async () => {
-    if (!currentFile) return;
+    if (!window.electronAPI) { toast('当前环境不支持导出功能', 'error'); return; }
     setExporting('clauses');
     try {
-      const result = await window.electronAPI!.exportFileClausesExcel(currentFile.id);
+      const result = await window.electronAPI.exportFileClausesExcel();
       if (result?.success) {
-        alert(`导出成功: ${result.data}`);
+        toast(`导出成功: ${result.data}`, 'success');
       } else if (result?.error && result.error !== '用户取消') {
-        alert(`导出失败: ${result.error}`);
+        toast(`导出失败: ${result.error}`, 'error');
       }
     } catch (e: any) {
-      alert(`导出失败: ${e.message}`);
+      toast(`导出失败: ${e.message}`, 'error');
     } finally {
       setExporting(null);
     }
-  }, [currentFile]);
+  }, []);
 
   const toggleSelect = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -106,35 +131,45 @@ const LeftPanel: React.FC = () => {
   const handleBatchDelete = useCallback(async () => {
     if (selectedFileIds.size === 0) return;
     const count = selectedFileIds.size;
-    if (!confirm(`确定删除选中的 ${count} 个法规文件？相关条款和评价记录将一并删除。`)) return;
-    try {
-      await batchDeleteFiles(Array.from(selectedFileIds));
-      setSelectedFileIds(new Set());
-    } catch (e: any) {
-      const msg = e?.message?.includes('not a function')
-        ? '批量删除功能暂不可用，请尝试逐个删除文件'
-        : (e?.message || '未知错误');
-      alert(`批量删除失败: ${msg}`);
-    }
+    setConfirmState({
+      open: true,
+      title: '批量删除',
+      message: `确定删除选中的 ${count} 个法规文件？相关条款和评价记录将一并删除。`,
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmState(prev => ({ ...prev, open: false }));
+        try {
+          await batchDeleteFiles(Array.from(selectedFileIds));
+          setSelectedFileIds(new Set());
+        } catch (e: any) {
+          const msg = e?.message?.includes('not a function')
+            ? '批量删除功能暂不可用，请尝试逐个删除文件'
+            : (e?.message || '未知错误');
+          toast(`批量删除失败: ${msg}`, 'error');
+        }
+      },
+    });
   }, [selectedFileIds, batchDeleteFiles]);
 
   const handleBatchReport = useCallback(async () => {
     if (selectedFileIds.size === 0) return;
+    if (!window.electronAPI) { toast('当前环境不支持生成报告', 'error'); return; }
     try {
-      const result = await window.electronAPI!.generateReport('enterprise', undefined, Array.from(selectedFileIds));
+      const result = await window.electronAPI.generateReport('enterprise', undefined, Array.from(selectedFileIds));
       if (result?.success) {
-        alert(`报告生成成功: ${result.data.title}`);
+        toast(`报告生成成功: ${result.data.title}`, 'success');
       } else {
-        alert(`生成报告失败: ${result?.error || '未知错误'}`);
+        toast(`生成报告失败: ${result?.error || '未知错误'}`, 'error');
       }
     } catch (e: any) {
-      alert(`生成报告失败: ${e.message}`);
+      toast(`生成报告失败: ${e.message}`, 'error');
     }
   }, [selectedFileIds]);
 
   const loadReports = useCallback(async () => {
+    if (!window.electronAPI) return;
     try {
-      const result = await window.electronAPI!.getReports();
+      const result = await window.electronAPI.getReports();
       if (result.success) setReports(result.data || []);
     } catch (e) { console.error('加载报告失败:', e); }
   }, []);
@@ -161,17 +196,25 @@ const LeftPanel: React.FC = () => {
   }, []);
 
   const handleDeleteFile = useCallback(async (fileId: string) => {
-    if (confirm('确定要删除此法规文件吗？相关的条款和评价记录将一并删除。')) {
-      await deleteRegulationFile(fileId);
-    }
     setContextMenu(null);
+    setConfirmState({
+      open: true,
+      title: '删除法规',
+      message: '确定要删除此法规文件吗？相关的条款和评价记录将一并删除。',
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmState(prev => ({ ...prev, open: false }));
+        await deleteRegulationFile(fileId);
+      },
+    });
   }, [deleteRegulationFile]);
 
   const handleGenerateReport = useCallback(async (fileId: string) => {
+    if (!window.electronAPI) { toast('当前环境不支持生成报告', 'error'); setContextMenu(null); return; }
     try {
-      const result = await window.electronAPI!.generateReport('single', fileId);
+      const result = await window.electronAPI.generateReport('single', fileId);
       if (result.success) {
-        alert('报告已生成，可在"合规报告"标签中查看');
+        toast('报告已生成，可在"合规报告"标签中查看', 'success');
         loadReports();
       }
     } catch (error) {
@@ -181,17 +224,18 @@ const LeftPanel: React.FC = () => {
   }, [loadReports]);
 
   const handleExportMarkdown = useCallback(async (fileId: string) => {
+    if (!window.electronAPI) { toast('当前环境不支持导出功能', 'error'); setContextMenu(null); return; }
     try {
       const file = regulationFiles.find(f => f.id === fileId);
       if (!file) return;
-      const result = await window.electronAPI!.showSaveDialog({
+      const result = await window.electronAPI.showSaveDialog({
         title: '导出 Markdown',
         defaultPath: `${file.regulationName}.md`,
         filters: [{ name: 'Markdown', extensions: ['md'] }],
       });
       if (!result.canceled && result.filePath) {
-        await window.electronAPI!.syncToVault(fileId);
-        alert('已导出到数据目录');
+        await window.electronAPI.syncToVault(fileId);
+        toast('已导出到数据目录', 'success');
       }
     } catch (error) {
       console.error('导出失败:', error);
@@ -233,7 +277,8 @@ const LeftPanel: React.FC = () => {
   }, [handleDrop]);
 
   const handleDeleteCompany = useCallback(async (company: CompanyInfo) => {
-    const { response } = await window.electronAPI!.showMessageBox({
+    if (!window.electronAPI) { toast('当前环境不支持此操作', 'error'); return; }
+    const { response } = await window.electronAPI.showMessageBox({
       type: 'warning',
       title: '确认删除公司',
       message: `确认删除「${company.name}」吗？`,
@@ -247,7 +292,7 @@ const LeftPanel: React.FC = () => {
         await deleteCompany(company.id);
         setShowCompanyMenu(false);
       } catch (err: any) {
-        await window.electronAPI!.showMessageBox({
+        await window.electronAPI.showMessageBox({
           type: 'error',
           title: '删除失败',
           message: '删除公司时发生错误',
@@ -380,9 +425,9 @@ const LeftPanel: React.FC = () => {
               </button>
               <button
                 onClick={handleExportFileClauses}
-                disabled={!currentFile || exporting !== null}
+                disabled={regulationFiles.length === 0 || exporting !== null}
                 className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:bg-bg-hover hover:text-text-primary hover:border-accent-primary/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-                title="导出当前法规及条款 Excel"
+                title="导出所有法规及条款 Excel"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/><line x1="16" y1="9" x2="12" y2="9"/>
@@ -465,10 +510,11 @@ const LeftPanel: React.FC = () => {
         ) : (
           <button
             onClick={async () => {
+              if (!window.electronAPI) { toast('当前环境不支持生成报告', 'error'); return; }
               try {
-                const result = await window.electronAPI!.generateReport('enterprise');
+                const result = await window.electronAPI.generateReport('enterprise');
                 if (result.success) {
-                  alert('企业整体报告已生成');
+                  toast('企业整体报告已生成', 'success');
                   loadReports();
                 }
               } catch (e) { console.error('生成报告失败:', e); }
@@ -575,7 +621,7 @@ const LeftPanel: React.FC = () => {
                     </div>
                     <div className="pl-5">
                       <div className="flex items-center justify-between">
-                        <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">
+                        <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={file.regulationName}>
                           {file.regulationName}
                         </div>
                         {isTabOpen(file.id) && (
@@ -623,19 +669,20 @@ const LeftPanel: React.FC = () => {
                 className="mb-1 p-3 rounded-xl cursor-pointer transition-all hover:bg-bg-hover"
               >
                 <div className="flex items-center justify-between">
-                  <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight">{report.title}</div>
+                  <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={report.title}>{report.title}</div>
                   <div className="flex space-x-1 flex-shrink-0 ml-2">
                     <button
                       onClick={async (e) => {
                         e.stopPropagation();
-                        const r = await window.electronAPI!.showSaveDialog({
+                        if (!window.electronAPI) { toast('当前环境不支持导出功能', 'error'); return; }
+                        const r = await window.electronAPI.showSaveDialog({
                           title: '导出报告',
                           defaultPath: `${report.title}.md`,
                           filters: [{ name: 'Markdown', extensions: ['md'] }],
                         });
                         if (!r.canceled && r.filePath) {
-                          await window.electronAPI!.exportReport(report.id, r.filePath);
-                          alert('报告已导出');
+                          await window.electronAPI.exportReport(report.id, r.filePath);
+                          toast('报告已导出', 'success');
                         }
                       }}
                       className="px-1.5 py-0.5 rounded-md text-text-muted hover:text-accent-primary hover:bg-accent-primary/10 transition-colors"
@@ -644,12 +691,20 @@ const LeftPanel: React.FC = () => {
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
                     <button
-                      onClick={async (e) => {
+                      onClick={(e) => {
                         e.stopPropagation();
-                        if (confirm('确定删除此报告？')) {
-                          await window.electronAPI!.deleteReport(report.id);
-                          loadReports();
-                        }
+                        setConfirmState({
+                          open: true,
+                          title: '删除报告',
+                          message: '确定删除此报告？',
+                          variant: 'danger',
+                          onConfirm: async () => {
+                            setConfirmState(prev => ({ ...prev, open: false }));
+                            if (!window.electronAPI) return;
+                            await window.electronAPI.deleteReport(report.id);
+                            loadReports();
+                          },
+                        });
                       }}
                       className="px-1.5 py-0.5 rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                       title="删除"
@@ -733,12 +788,16 @@ const LeftPanel: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-2 mb-1">
+        <button
+          onClick={() => setShowSettings(true)}
+          className="flex items-center gap-2 mb-1 w-full text-left hover:opacity-80 transition-opacity"
+          title="点击打开设置配置语义模型"
+        >
           <div className={`w-2 h-2 rounded-full ${modelStatus.ready ? 'bg-success' : modelStatus.error ? 'bg-danger' : 'bg-text-muted'}`} />
           <span className="text-[11px] text-text-muted">
             本地模型: {modelStatus.ready ? '就绪' : modelStatus.error ? '加载失败' : '未配置'}
           </span>
-        </div>
+        </button>
         <div className="text-[11px] text-text-muted truncate">数据存储: {activeCompany?.dataPath || '未设置'}</div>
       </div>
 
@@ -793,6 +852,16 @@ const LeftPanel: React.FC = () => {
         </>
       )}
 
+      {/* ConfirmDialog */}
+      <ConfirmDialog
+        open={confirmState.open}
+        title={confirmState.title}
+        message={confirmState.message}
+        variant={confirmState.variant}
+        onConfirm={confirmState.onConfirm}
+        onCancel={() => setConfirmState(prev => ({ ...prev, open: false }))}
+      />
+
       {/* 文件信息编辑对话框 */}
       {editingFile && (
         <FileInfoEditDialog
@@ -810,4 +879,3 @@ const LeftPanel: React.FC = () => {
 };
 
 export default LeftPanel;
-

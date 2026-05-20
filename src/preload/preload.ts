@@ -48,7 +48,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importData: (filePath: string) => ipcRenderer.invoke('import-data', filePath),
   exportArticlesExcel: (regulationFileId: string) => ipcRenderer.invoke('export-articles-excel', regulationFileId),
   exportInventoryExcel: () => ipcRenderer.invoke('export-inventory-excel'),
-  exportFileClausesExcel: (regulationFileId: string) => ipcRenderer.invoke('export-file-clauses-excel', regulationFileId),
+  exportFileClausesExcel: () => ipcRenderer.invoke('export-file-clauses-excel'),
 
   // 语义模型
   computeSimilarity: (text1: string, text2: string) => ipcRenderer.invoke('compute-similarity', text1, text2),

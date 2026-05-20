@@ -1,35 +1,34 @@
-import { useState, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { RegulationArticle, ReasoningResult } from '../types';
 
 export function useReasoningState(article: RegulationArticle) {
-  const [reasoningResult, setReasoningResult] = useState<ReasoningResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adopted, setAdopted] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [manualResult, setManualResult] = useState<ReasoningResult | null>(null);
 
-  useEffect(() => {
-    if (article.reasoningResult) {
-      setReasoningResult(transformToReasoningResult(article));
-      setAdopted(true);
-      setShowDetails(false);
-    } else {
-      setReasoningResult(null);
-      setAdopted(false);
-      setShowDetails(false);
-    }
-  }, [article.id, article.reasoningResult, article.isCompliant, article.judgmentMethod]);
+  const reasoningResult = useMemo(() => {
+    if (manualResult) return manualResult;
+    if (article.reasoningResult) return transformToReasoningResult(article);
+    return null;
+  }, [manualResult, article.id, article.reasoningResult, article.isCompliant, article.judgmentMethod]);
+
+  const isAdopted = useMemo(() => {
+    if (!article.reasoningResult && !manualResult) return false;
+    return adopted;
+  }, [adopted, article.reasoningResult, manualResult]);
 
   const startReasoning = () => {
     setLoading(true);
     setError(null);
-    setReasoningResult(null);
+    setManualResult(null);
     setAdopted(false);
     setShowDetails(true);
   };
 
   const completeReasoning = (result: ReasoningResult) => {
-    setReasoningResult(result);
+    setManualResult(result);
     setLoading(false);
   };
 
@@ -44,7 +43,7 @@ export function useReasoningState(article: RegulationArticle) {
   };
 
   const skipResult = () => {
-    setReasoningResult(null);
+    setManualResult(null);
     setAdopted(false);
     setShowDetails(false);
   };
@@ -57,7 +56,7 @@ export function useReasoningState(article: RegulationArticle) {
     reasoningResult,
     loading,
     error,
-    adopted,
+    adopted: isAdopted,
     showDetails,
     startReasoning,
     completeReasoning,

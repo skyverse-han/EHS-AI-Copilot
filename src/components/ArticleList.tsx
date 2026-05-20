@@ -173,7 +173,10 @@ const ArticleItem: React.FC<ArticleItemProps> = React.memo(({
 ArticleItem.displayName = 'ArticleItem';
 
 const ArticleList: React.FC = () => {
-  const { articles, currentFile, updateArticleStatus, updateArticleNotes } = useUploadStore();
+  const articles = useUploadStore(s => s.articles);
+  const currentFile = useUploadStore(s => s.currentFile);
+  const updateArticleStatus = useUploadStore(s => s.updateArticleStatus);
+  const updateArticleNotes = useUploadStore(s => s.updateArticleNotes);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
   const [activeFilter, setActiveFilter] = useState<'all' | 'compliant' | 'non-compliant' | 'not-applicable' | 'pending'>('all');
 

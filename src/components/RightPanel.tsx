@@ -30,8 +30,15 @@ function highlightSnippet(content: string, kws: string[]) {
 }
 
 const RightPanel: React.FC = () => {
-  const { currentArticleId, detectedKeywords, matchedArticles, keywords, addKeyword, removeKeyword, editKeyword, resetKeywords } = useGraphStore();
-  const { openTab } = useUIStore();
+  const currentArticleId = useGraphStore(s => s.currentArticleId);
+  const detectedKeywords = useGraphStore(s => s.detectedKeywords);
+  const matchedArticles = useGraphStore(s => s.matchedArticles);
+  const keywords = useGraphStore(s => s.keywords);
+  const addKeyword = useGraphStore(s => s.addKeyword);
+  const removeKeyword = useGraphStore(s => s.removeKeyword);
+  const editKeyword = useGraphStore(s => s.editKeyword);
+  const resetKeywords = useGraphStore(s => s.resetKeywords);
+  const openTab = useUIStore(s => s.openTab);
 
   const [showKeywordMgr, setShowKeywordMgr] = useState(false);
   const [newKeyword, setNewKeyword] = useState('');

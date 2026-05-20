@@ -52,7 +52,7 @@ declare global {
       importData: (filePath: string) => Promise<any>;
       exportArticlesExcel: (regulationFileId: string) => Promise<any>;
       exportInventoryExcel: () => Promise<any>;
-      exportFileClausesExcel: (regulationFileId: string) => Promise<any>;
+      exportFileClausesExcel: () => Promise<any>;
       syncToVault: (regulationFileId: string) => Promise<any>;
       setVaultPath: (path: string) => Promise<any>;
       getVaultPath: () => Promise<any>;

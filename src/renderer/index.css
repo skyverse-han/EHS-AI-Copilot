@@ -7,78 +7,97 @@
    ============================================================ */
 
 :root {
-  /* Brand accent gradient */
-  --brand-amber: #d97706;
-  --brand-pink: #db2777;
-  --brand-gradient: linear-gradient(135deg, #d97706 0%, #db2777 100%);
+  /* Brand accent gradient — Anthropic Orange */
+  --brand-amber: #d97757;
+  --brand-pink: #c75c3f;
+  --brand-gradient: linear-gradient(135deg, #d97757 0%, #c75c3f 100%);
 
-  /* Background hierarchy (three-tier gray progression) */
-  --bg-darkest: #1c1c1e;
-  --bg-dark: #1e1e1e;
-  --bg-medium: #252527;
-  --bg-card: #2a2a2a;
-  --bg-hover: #333333;
-  --bg-active: #3a3a3a;
+  /* Background hierarchy (Anthropic warm-gray progression) */
+  --bg-darkest: #141413;
+  --bg-dark: #1a1a18;
+  --bg-medium: #222220;
+  --bg-card: #282826;
+  --bg-hover: #303030;
+  --bg-active: #383836;
 
-  /* Text hierarchy */
-  --text-primary: #ececec;
-  --text-secondary: #a0a0a0;
-  --text-muted: #71717a;
-  --text-heading: #ffffff;
+  /* Text hierarchy (Anthropic warm tones) */
+  --text-primary: #e8e6dc;
+  --text-secondary: #b0aea5;
+  --text-muted: #8a8880;
+  --text-heading: #faf9f5;
 
-  /* Accent colors */
-  --accent-primary: #d97706;
-  --accent-purple: #a78bfa;
-  --accent-cyan: #22d3ee;
+  /* Accent colors (Anthropic palette) */
+  --accent-primary: #d97757;
+  --accent-purple: #6a9bcc;
+  --accent-cyan: #788c5d;
 
   /* Semantic colors */
-  --success: #34d399;
-  --danger: #f87171;
-  --warning: #fbbf24;
-  --info: #60a5fa;
+  --success: #788c5d;
+  --danger: #c75c3f;
+  --warning: #d9a057;
+  --info: #6a9bcc;
 
   /* Reasoning mode colors */
-  --local-model: #a78bfa;
-  --api-model: #22d3ee;
+  --local-model: #6a9bcc;
+  --api-model: #788c5d;
 
-  /* Borders & dividers */
-  --border: #333333;
-  --border-light: #2a2a2a;
-  --divider: #404040;
+  /* Borders & dividers (warm-gray) */
+  --border: #383836;
+  --border-light: #282826;
+  --divider: #4a4a46;
 
-  /* Graph-specific colors */
-  --graph-node-regulation: #a78bfa;
-  --graph-node-standard: #22d3ee;
-  --graph-node-article: #60a5fa;
-  --graph-node-keyword: #fbbf24;
-  --graph-node-current: #34d399;
-  --graph-link: #404040;
-  --graph-link-highlight: #d97706;
+  /* Graph-specific colors (Anthropic palette) */
+  --graph-node-regulation: #6a9bcc;
+  --graph-node-standard: #788c5d;
+  --graph-node-article: #5a8ab8;
+  --graph-node-keyword: #d97757;
+  --graph-node-current: #788c5d;
+  --graph-link: #4a4a46;
+  --graph-link-highlight: #d97757;
 }
 
 /* ============================================================
    Light Theme
    ============================================================ */
 .light {
-  --bg-darkest: #fafafa;
-  --bg-dark: #f5f5f5;
-  --bg-medium: #e5e5e5;
+  --bg-darkest: #faf9f5;
+  --bg-dark: #f5f4ef;
+  --bg-medium: #e8e6dc;
   --bg-card: #ffffff;
-  --bg-hover: #f0f0f0;
-  --bg-active: #e8e8e8;
+  --bg-hover: #eeedea;
+  --bg-active: #e0dfda;
 
-  --text-primary: #0a0a0a;
-  --text-secondary: #6b6b6b;
-  --text-muted: #9a9a9a;
-  --text-heading: #000000;
+  --text-primary: #141413;
+  --text-secondary: #666460;
+  --text-muted: #767266;
+  --text-heading: #141413;
 
-  --accent-primary: #d97706;
-  --accent-purple: #7c3aed;
-  --accent-cyan: #0891b2;
+  --accent-primary: #a85030;
+  --accent-purple: #3d6585;
+  --accent-cyan: #5a6c45;
 
-  --border: #e5e5e5;
-  --border-light: #f0f0f0;
-  --divider: #d4d4d4;
+  /* Semantic colors (light-adjusted, WCAG AA 4.5:1 on white) */
+  --success: #4a6e2e;
+  --danger: #9e3a28;
+  --warning: #8f6a1e;
+  --info: #3d6585;
+
+  /* Reasoning mode colors */
+  --local-model: #4a7aa8;
+  --api-model: #5a7a3d;
+
+  --border: #e8e6dc;
+  --border-light: #eeedea;
+  --divider: #d4d3ce;
+
+  /* Graph-specific colors (light-adjusted) */
+  --graph-node-regulation: #4a7aa8;
+  --graph-node-standard: #5a7a3d;
+  --graph-node-article: #3d6d99;
+  --graph-node-keyword: #a85030;
+  --graph-node-current: #5a7a3d;
+  --graph-link: #d4d3ce;
+  --graph-link-highlight: #a85030;
 }
 
 /* ============================================================
@@ -103,6 +122,14 @@ body {
   font-size: 14px;
   line-height: 1.5;
   transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Smooth theme transitions for themed elements */
+div, span, p, h1, h2, h3, h4, h5, h6, a, li, ul, ol,
+button, input, select, textarea, label, section, article, aside, nav, header, footer, main {
+  transition-property: background-color, color, border-color;
+  transition-duration: 0.3s;
+  transition-timing-function: ease;
 }
 
 code {
@@ -179,7 +206,7 @@ code {
 }
 
 .bg-gradient-brand-hover {
-  background: linear-gradient(135deg, #b45309 0%, #be185d 100%);
+  background: linear-gradient(135deg, #c06a4a 0%, #a84e38 100%);
 }
 
 /* Focus ring — Claude style (amber glow) */
@@ -190,6 +217,11 @@ code {
 
 /* Selection color */
 ::selection {
-  background: rgba(217, 119, 6, 0.3);
+  background: rgba(217, 119, 87, 0.3);
   color: var(--text-heading);
+}
+
+.content-visibility-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
 }

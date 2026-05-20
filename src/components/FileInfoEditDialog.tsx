@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { RegulationFile, Category } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
 
@@ -9,13 +9,25 @@ interface FileInfoEditDialogProps {
   onSave: (updatedFile: RegulationFile) => void;
 }
 
+const parseChineseDate = (dateStr: string): string => {
+  if (!dateStr) return '';
+  const match = dateStr.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if (match) {
+    const [, y, m, d] = match;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  return dateStr;
+};
+
 const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, onClose, onSave }) => {
-  const { categories, updateRegulationFile, updateFileCategory } = useRegulationStore();
+  const categories = useRegulationStore(s => s.categories);
+  const updateRegulationFile = useRegulationStore(s => s.updateRegulationFile);
+  const updateFileCategory = useRegulationStore(s => s.updateFileCategory);
   const [formData, setFormData] = useState({
     regulationName: file.regulationName,
     publishOrg: file.publishOrg || '',
-    publishDate: file.publishDate || '',
-    effectiveDate: file.effectiveDate || '',
+    publishDate: parseChineseDate(file.publishDate || ''),
+    effectiveDate: parseChineseDate(file.effectiveDate || ''),
     categoryId: file.categoryId || '',
   });
   const [isSaving, setIsSaving] = useState(false);
@@ -25,8 +37,8 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
       setFormData({
         regulationName: file.regulationName,
         publishOrg: file.publishOrg || '',
-        publishDate: file.publishDate || '',
-        effectiveDate: file.effectiveDate || '',
+        publishDate: parseChineseDate(file.publishDate || ''),
+        effectiveDate: parseChineseDate(file.effectiveDate || ''),
         categoryId: file.categoryId || '',
       });
     }
@@ -39,10 +51,9 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
   // 获取二级分类
   const childCategories = categories.filter(c => c.level === 2);
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     setIsSaving(true);
     try {
-      // 更新文件基本信息
       const updatedFile: RegulationFile = {
         ...file,
         regulationName: formData.regulationName,
@@ -52,7 +63,6 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
       };
       await updateRegulationFile(updatedFile);
 
-      // 如果分类有变化，更新分类
       if (formData.categoryId !== (file.categoryId || '')) {
         if (formData.categoryId) {
           await updateFileCategory(file.id, formData.categoryId);
@@ -66,7 +76,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
     } finally {
       setIsSaving(false);
     }
-  };
+  }, [file, formData, updateRegulationFile, updateFileCategory, onSave, onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} onClick={onClose}>
@@ -105,22 +115,22 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm text-text-secondary mb-2 font-medium">发布日期</label>
+              <label htmlFor="file-publish-date" className="block text-sm text-text-secondary mb-2 font-medium">发布日期</label>
               <input
-                type="text"
+                id="file-publish-date"
+                type="date"
                 value={formData.publishDate}
                 onChange={e => setFormData(prev => ({ ...prev, publishDate: e.target.value }))}
-                placeholder="YYYY年M月D日"
                 className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
               />
             </div>
             <div>
-              <label className="block text-sm text-text-secondary mb-2 font-medium">生效日期</label>
+              <label htmlFor="file-effective-date" className="block text-sm text-text-secondary mb-2 font-medium">生效日期</label>
               <input
-                type="text"
+                id="file-effective-date"
+                type="date"
                 value={formData.effectiveDate}
                 onChange={e => setFormData(prev => ({ ...prev, effectiveDate: e.target.value }))}
-                placeholder="YYYY年M月D日"
                 className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
               />
             </div>

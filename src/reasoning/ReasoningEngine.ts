@@ -114,7 +114,7 @@ class ReasoningEngine {
               similarity: Math.max(0, similarities[i] || 0),
               isCompliant: article.isCompliant,
             }))
-            .sort((a, b) => b.similarity - a.similarity)
+            .toSorted((a, b) => b.similarity - a.similarity)
             .slice(0, 5);
         }
       }
@@ -135,7 +135,7 @@ class ReasoningEngine {
           isCompliant: article.isCompliant,
         };
       })
-      .sort((a, b) => b.similarity - a.similarity)
+      .toSorted((a, b) => b.similarity - a.similarity)
       .slice(0, 5);
   }
 

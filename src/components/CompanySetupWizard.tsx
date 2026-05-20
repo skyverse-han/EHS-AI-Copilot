@@ -2,7 +2,8 @@ import React, { useState, useCallback } from 'react';
 import { useCompanyStore } from '../store/companyStore';
 
 const CompanySetupWizard: React.FC = () => {
-  const { createCompany, needsSetup } = useCompanyStore();
+  const createCompany = useCompanyStore(s => s.createCompany);
+  const needsSetup = useCompanyStore(s => s.needsSetup);
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('');
   const [contactPerson, setContactPerson] = useState('');
@@ -14,8 +15,12 @@ const CompanySetupWizard: React.FC = () => {
   const isValid = name.trim().length >= 2;
 
   const handleSelectPath = async () => {
+    if (!window.electronAPI) {
+      setError('当前环境不支持路径选择，请手动输入路径');
+      return;
+    }
     try {
-      const result = await window.electronAPI!.showOpenDialog({
+      const result = await window.electronAPI.showOpenDialog({
         title: '选择数据存储根目录',
         properties: ['openDirectory', 'createDirectory'],
       });
@@ -95,10 +100,12 @@ const CompanySetupWizard: React.FC = () => {
 
           {/* Industry */}
           <div>
-            <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+            <label htmlFor="wizard-industry" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
               所属行业
             </label>
             <select
+              id="wizard-industry"
+              aria-label="所属行业"
               value={industry}
               onChange={e => setIndustry(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none transition-colors"
@@ -197,13 +204,17 @@ const CompanySetupWizard: React.FC = () => {
           <button
             type="button"
             onClick={async () => {
+              if (!window.electronAPI) {
+                setError('当前环境不支持浏览导入功能');
+                return;
+              }
               try {
-                const result = await window.electronAPI!.showOpenDialog({
+                const result = await window.electronAPI.showOpenDialog({
                   title: '选择公司数据目录',
                   properties: ['openDirectory'],
                 });
                 if (result.canceled || result.filePaths.length === 0) return;
-                const validation = await window.electronAPI!.validateCompanyData(result.filePaths[0]);
+                const validation = await window.electronAPI.validateCompanyData(result.filePaths[0]);
                 if (validation?.data?.valid) {
                   await useCompanyStore.getState().recoverCompany(result.filePaths[0]);
                 } else {

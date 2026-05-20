@@ -7,7 +7,10 @@ interface CompanySelectionScreenProps {
 }
 
 const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 'selection' }) => {
-  const { startupState, recoverCompany, validateCompanyData, scanCompanyData } = useCompanyStore();
+  const startupState = useCompanyStore(s => s.startupState);
+  const recoverCompany = useCompanyStore(s => s.recoverCompany);
+  const validateCompanyData = useCompanyStore(s => s.validateCompanyData);
+  const scanCompanyData = useCompanyStore(s => s.scanCompanyData);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -28,8 +31,12 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
   }, [recoverCompany]);
 
   const handleBrowseImport = useCallback(async () => {
+    if (!window.electronAPI) {
+      setImportError('当前环境不支持浏览导入功能');
+      return;
+    }
     try {
-      const result = await window.electronAPI!.showOpenDialog({
+      const result = await window.electronAPI.showOpenDialog({
         title: '选择公司数据目录',
         properties: ['openDirectory'],
       });
@@ -201,7 +208,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
 };
 
 const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose }) => {
-  const { createCompany } = useCompanyStore();
+  const createCompany = useCompanyStore(s => s.createCompany);
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('');
   const [contactPerson, setContactPerson] = useState('');
@@ -213,8 +220,12 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
   const isValid = name.trim().length >= 2;
 
   const handleSelectPath = async () => {
+    if (!window.electronAPI) {
+      setError('当前环境不支持路径选择，请手动输入路径');
+      return;
+    }
     try {
-      const result = await window.electronAPI!.showOpenDialog({
+      const result = await window.electronAPI.showOpenDialog({
         title: '选择数据存储根目录',
         properties: ['openDirectory', 'createDirectory'],
       });
@@ -272,8 +283,8 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>所属行业</label>
-            <select value={industry} onChange={e => setIndustry(e.target.value)}
+            <label htmlFor="embedded-industry" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>所属行业</label>
+            <select id="embedded-industry" aria-label="所属行业" value={industry} onChange={e => setIndustry(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
               style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
               <option value="">请选择行业</option>

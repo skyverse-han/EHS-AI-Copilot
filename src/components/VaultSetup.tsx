@@ -4,12 +4,13 @@ import { useSettingsStore } from '../store/settingsStore';
 
 const VaultSetup: React.FC = () => {
   const [vaultPath, setVaultPath] = useState<string>('');
-  const { saveSettings } = useSettingsStore();
+  const saveSettings = useSettingsStore(s => s.saveSettings);
   const navigate = useNavigate();
 
   const handleSelectVault = async () => {
+    if (!window.electronAPI) return;
     try {
-      const result = await window.electronAPI!.showOpenDialog({
+      const result = await window.electronAPI.showOpenDialog({
         title: '选择数据存储路径',
         properties: ['openDirectory'],
       });

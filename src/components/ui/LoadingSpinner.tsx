@@ -20,7 +20,9 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
 }) => {
   return (
     <div className={`flex flex-col items-center justify-center gap-3 ${className}`}>
-      <Loader2 className={`${sizeMap[size]} text-accent-primary animate-spin`} />
+      <div className={`${sizeMap[size]} animate-spin`}>
+        <Loader2 className={`w-full h-full text-accent-primary`} />
+      </div>
       {text && <p className="text-sm text-text-muted">{text}</p>}
     </div>
   );

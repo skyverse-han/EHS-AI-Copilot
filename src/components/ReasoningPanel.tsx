@@ -14,7 +14,9 @@ interface ReasoningPanelProps {
 }
 
 const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
-  const { articles: allArticles, updateArticleStatus, updateArticleReasoning } = useRegulationStore();
+  const allArticles = useRegulationStore(s => s.articles);
+  const updateArticleStatus = useRegulationStore(s => s.updateArticleStatus);
+  const updateArticleReasoning = useRegulationStore(s => s.updateArticleReasoning);
 
   const {
     reasoningResult,

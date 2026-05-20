@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { parsePDF, parseWord, identifyArticles } from '../renderer/utils/fileParser';
+import { toast } from './ui';
 
 const FileUpload: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -17,7 +18,7 @@ const FileUpload: React.FC = () => {
       } else if (file.name.endsWith('.docx')) {
         parsedResult = await parseWord(file);
       } else {
-        alert('仅支持PDF和Word文件');
+        toast('仅支持PDF和Word文件', 'error');
         setLoading(false);
         return;
       }
@@ -30,7 +31,7 @@ const FileUpload: React.FC = () => {
       });
     } catch (error) {
       console.error('文件解析失败:', error);
-      alert('文件解析失败，请重试');
+      toast('文件解析失败，请重试', 'error');
     } finally {
       setLoading(false);
     }

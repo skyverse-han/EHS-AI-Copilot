@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import MainLayout from '../components/MainLayout';
 import CompanySetupWizard from '../components/CompanySetupWizard';
 import CompanySelectionScreen from '../components/CompanySelectionScreen';
-import { ErrorBoundary, LoadingSpinner } from '../components/ui';
+import { ErrorBoundary, LoadingSpinner, ToastContainer } from '../components/ui';
 import { useThemeStore } from '../store/themeStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -10,10 +10,14 @@ import { useCompanyStore } from '../store/companyStore';
 import './index.css';
 
 function App() {
-  const { isDarkMode } = useThemeStore();
-  const { loadRegulationFiles, refreshModelStatus } = useRegulationStore();
-  const { loadSettings } = useSettingsStore();
-  const { needsSetup, startupState, loadCompanyConfig, isLoading: companyLoading } = useCompanyStore();
+  const isDarkMode = useThemeStore(s => s.isDarkMode);
+  const loadRegulationFiles = useRegulationStore(s => s.loadRegulationFiles);
+  const refreshModelStatus = useRegulationStore(s => s.refreshModelStatus);
+  const loadSettings = useSettingsStore(s => s.loadSettings);
+  const needsSetup = useCompanyStore(s => s.needsSetup);
+  const startupState = useCompanyStore(s => s.startupState);
+  const loadCompanyConfig = useCompanyStore(s => s.loadCompanyConfig);
+  const companyLoading = useCompanyStore(s => s.isLoading);
 
   useEffect(() => {
     if (isDarkMode) {
@@ -41,6 +45,7 @@ function App() {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-bg-dark">
         <LoadingSpinner size="lg" text="正在加载企业配置..." />
+        <ToastContainer />
       </div>
     );
   }
@@ -51,6 +56,7 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySetupWizard />
+        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -59,6 +65,7 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySelectionScreen mode="selection" />
+        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -67,6 +74,7 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySelectionScreen mode="recovery" />
+        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -75,6 +83,7 @@ function App() {
     return (
       <ErrorBoundary>
         <MainLayout />
+        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -82,6 +91,7 @@ function App() {
   return (
     <ErrorBoundary>
       <CompanySetupWizard />
+      <ToastContainer />
     </ErrorBoundary>
   );
 }

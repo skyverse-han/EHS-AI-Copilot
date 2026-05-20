@@ -9,9 +9,23 @@ import CategoryBadge from './CategoryBadge';
 import FileInfoEditDialog from './FileInfoEditDialog';
 
 const CenterPanel: React.FC = () => {
-  const { openTabs, activeTabId, closeTab, setActiveTab } = useUIStore();
-  const { currentFile, articles, setCurrentFile, updateArticleStatus, updateArticleNote, updateArticleContent, deleteArticle, addArticle, batchUpdateStatus, loadArticles, loadRegulationFiles, categories } = useRegulationStore();
-  const { setActiveArticle } = useGraphStore();
+  const openTabs = useUIStore(s => s.openTabs);
+  const activeTabId = useUIStore(s => s.activeTabId);
+  const closeTab = useUIStore(s => s.closeTab);
+  const setActiveTab = useUIStore(s => s.setActiveTab);
+  const currentFile = useRegulationStore(s => s.currentFile);
+  const articles = useRegulationStore(s => s.articles);
+  const setCurrentFile = useRegulationStore(s => s.setCurrentFile);
+  const updateArticleStatus = useRegulationStore(s => s.updateArticleStatus);
+  const updateArticleNote = useRegulationStore(s => s.updateArticleNote);
+  const updateArticleContent = useRegulationStore(s => s.updateArticleContent);
+  const deleteArticle = useRegulationStore(s => s.deleteArticle);
+  const addArticle = useRegulationStore(s => s.addArticle);
+  const batchUpdateStatus = useRegulationStore(s => s.batchUpdateStatus);
+  const loadArticles = useRegulationStore(s => s.loadArticles);
+  const loadRegulationFiles = useRegulationStore(s => s.loadRegulationFiles);
+  const categories = useRegulationStore(s => s.categories);
+  const setActiveArticle = useGraphStore(s => s.setActiveArticle);
   const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [reportContent, setReportContent] = useState<string>('');
@@ -33,8 +47,9 @@ const CenterPanel: React.FC = () => {
   }, [activeTabId, activeTab]);
 
   const loadReport = useCallback(async (reportId: string) => {
+    if (!window.electronAPI) return;
     try {
-      const result = await window.electronAPI!.getReports();
+      const result = await window.electronAPI.getReports();
       if (result.success) {
         const report = result.data.find((r: any) => r.id === reportId);
         if (report) {
@@ -68,11 +83,11 @@ const CenterPanel: React.FC = () => {
   }, [updateArticleNote]);
 
   const handleExportExcel = useCallback(async () => {
-    if (!currentFile) return;
+    if (!currentFile || !window.electronAPI) return;
     try {
-      const result = await window.electronAPI!.exportArticlesExcel(currentFile.id);
+      const result = await window.electronAPI.exportArticlesExcel(currentFile.id);
       if (result && !result.success && !result.canceled) {
-        await window.electronAPI!.showMessageBox({
+        await window.electronAPI.showMessageBox({
           type: 'error',
           title: '导出失败',
           message: result.error || '导出 Excel 失败',
@@ -84,12 +99,14 @@ const CenterPanel: React.FC = () => {
   }, [currentFile]);
 
   const handleArticleExpand = useCallback((articleId: string | null) => {
-    setActiveArticle(articleId);
+    setActiveArticle(articleId).catch(err => {
+      console.error('法条引力检索失败:', err);
+    });
   }, [setActiveArticle]);
 
   const handleNonComplianceSubmit = useCallback(async (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => {
-    if (selectedArticleId) {
-      await window.electronAPI!.updateArticleNonCompliance(selectedArticleId, detail);
+    if (selectedArticleId && window.electronAPI) {
+      await window.electronAPI.updateArticleNonCompliance(selectedArticleId, detail);
       const store = useRegulationStore.getState();
       const updatedArticles = store.articles.map(a =>
         a.id === selectedArticleId ? { ...a, nonComplianceDetail: detail } : a
@@ -102,6 +119,24 @@ const CenterPanel: React.FC = () => {
     setShowNonComplianceModal(false);
     setSelectedArticleId(null);
   }, [selectedArticleId]);
+
+  const handleCloseNonCompliance = useCallback(() => {
+    setShowNonComplianceModal(false);
+    setSelectedArticleId(null);
+  }, []);
+
+  const handleEditDialogClose = useCallback(() => {
+    setShowEditDialog(false);
+  }, []);
+
+  const handleEditDialogSave = useCallback(() => {
+    loadRegulationFiles();
+    setShowEditDialog(false);
+  }, [loadRegulationFiles]);
+
+  const handleAddArticle = useCallback((num: string, content: string) => {
+    if (currentFile) addArticle(currentFile.id, num, content);
+  }, [currentFile, addArticle]);
 
   const renderMarkdown = (md: string) => {
     const lines = md.split('\n');
@@ -185,7 +220,7 @@ const CenterPanel: React.FC = () => {
                   <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
                 </svg>
               )}
-              <span className="text-xs truncate max-w-[140px] font-medium">{tab.title}</span>
+              <span className="text-xs truncate max-w-[140px] font-medium" title={tab.title}>{tab.title}</span>
               <button
                 onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
                 className="ml-2 w-4 h-4 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-all"
@@ -211,7 +246,7 @@ const CenterPanel: React.FC = () => {
         <>
           {/* Regulation info header */}
           {currentFile && (
-            <div className="border-b border-border bg-bg-card/50 backdrop-blur-sm p-5 flex-shrink-0">
+            <div className="sticky top-0 z-[20] border-b border-border bg-bg-card/50 backdrop-blur-sm p-5 flex-shrink-0">
               <div className="flex items-start justify-between">
                 <div className="flex-1">
                   <h2 className="text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
@@ -271,7 +306,7 @@ const CenterPanel: React.FC = () => {
                 onUpdateNote={handleUpdateNote}
                 onUpdateContent={updateArticleContent}
                 onDeleteArticle={deleteArticle}
-                onAddArticle={(num, content) => currentFile && addArticle(currentFile.id, num, content)}
+                onAddArticle={handleAddArticle}
                 onBatchUpdateStatus={batchUpdateStatus}
                 onExportExcel={handleExportExcel}
                 onArticleExpand={handleArticleExpand}
@@ -287,7 +322,7 @@ const CenterPanel: React.FC = () => {
           articleId={selectedArticleId}
           initialDetail={articles.find(a => a.id === selectedArticleId)?.nonComplianceDetail}
           onSubmit={handleNonComplianceSubmit}
-          onClose={() => { setShowNonComplianceModal(false); setSelectedArticleId(null); }}
+          onClose={handleCloseNonCompliance}
         />
       )}
 
@@ -296,11 +331,8 @@ const CenterPanel: React.FC = () => {
         <FileInfoEditDialog
           file={currentFile}
           isOpen={showEditDialog}
-          onClose={() => setShowEditDialog(false)}
-          onSave={() => {
-            loadRegulationFiles();
-            setShowEditDialog(false);
-          }}
+          onClose={handleEditDialogClose}
+          onSave={handleEditDialogSave}
         />
       )}
     </div>

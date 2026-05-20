@@ -27,7 +27,7 @@ interface GravityState {
   matchedArticles: MatchedArticle[];
   keywords: string[];
 
-  setActiveArticle: (articleId: string | null) => void;
+  setActiveArticle: (articleId: string | null) => Promise<void>;
   addKeyword: (keyword: string) => void;
   removeKeyword: (keyword: string) => void;
   editKeyword: (oldKeyword: string, newKeyword: string) => void;
@@ -64,8 +64,8 @@ function findMatches(
     }
   }
 
-  matched.sort((a, b) => b.matchedKeywords.length - a.matchedKeywords.length);
-  return { detected, matched };
+  const sorted = matched.toSorted((a, b) => b.matchedKeywords.length - a.matchedKeywords.length);
+  return { detected, matched: sorted };
 }
 
 export const useGraphStore = create<GravityState>()(
@@ -76,25 +76,29 @@ export const useGraphStore = create<GravityState>()(
       matchedArticles: [],
       keywords: [...BUILT_IN_KEYWORDS],
 
-      setActiveArticle: (articleId) => {
+      setActiveArticle: async (articleId) => {
         if (!articleId) {
           set(EMPTY_RESULT);
           return;
         }
         if (articleId === get().currentArticleId) return;
 
-        // Lazy import to avoid circular dependency
-        const { useRegulationStore } = require('./regulationStore') as typeof import('./regulationStore');
-        const { articles, regulationFiles } = useRegulationStore.getState();
-        const article = articles.find(a => a.id === articleId);
-        if (!article) {
-          set(EMPTY_RESULT);
-          return;
+        try {
+          const { useRegulationStore } = await import('./regulationStore');
+          const { articles, regulationFiles } = useRegulationStore.getState();
+          const article = articles.find(a => a.id === articleId);
+          if (!article) {
+            set(EMPTY_RESULT);
+            return;
+          }
+          const regulationMap = new Map(regulationFiles.map(f => [f.id, f.regulationName]));
+          const activeKeywords = get().keywords;
+          const { detected, matched } = findMatches(article, activeKeywords, articles, regulationMap);
+          set({ currentArticleId: articleId, detectedKeywords: detected, matchedArticles: matched });
+        } catch (err) {
+          console.error('法条引力检索失败:', err);
+          set({ currentArticleId: articleId, detectedKeywords: [], matchedArticles: [] });
         }
-        const regulationMap = new Map(regulationFiles.map(f => [f.id, f.regulationName]));
-        const activeKeywords = get().keywords;
-        const { detected, matched } = findMatches(article, activeKeywords, articles, regulationMap);
-        set({ currentArticleId: articleId, detectedKeywords: detected, matchedArticles: matched });
       },
 
       addKeyword: (keyword) => {

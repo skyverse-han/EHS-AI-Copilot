@@ -47,6 +47,9 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
   },
+  optimizeDeps: {
+    include: ['lucide-react'],
+  },
   server: {
     port: 3000,
     headers: {

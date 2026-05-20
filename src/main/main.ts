@@ -16,7 +16,7 @@ import { syncRegulationToVault, scheduleVaultSync } from './vaultSync';
 import { RegulationFile, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
 import { readConfig, createCompany, switchCompany as configSwitchCompany, deleteCompany, updateCompanyDataPath, getActiveCompany, getActiveCompanyDataPath, scanForCompanyData, recoverCompany, validateCompanyData, ensureMetadataFile } from './configManager';
 import { validateDatabaseIntegrity } from '../db/database';
-import { generateExcelBuffer, generateInventoryExcel, generateFileWithClausesExcel } from './excelExporter';
+import { generateExcelBuffer, generateInventoryExcel, generateFileWithClausesExcel, generateAllFilesWithClausesExcel } from './excelExporter';
 
 // Guard: check if DB is ready before handling DB-dependent IPC
 function guardDB(): boolean {
@@ -1000,19 +1000,23 @@ ipcMain.handle('export-inventory-excel', async () => {
   }
 });
 
-ipcMain.handle('export-file-clauses-excel', async (_, regulationFileId: string) => {
+ipcMain.handle('export-file-clauses-excel', async () => {
   try {
     if (!guardDB()) return { success: false, error: '数据库未就绪' };
-    const file = regFiles.getRegulationFileById(regulationFileId);
-    if (!file) return { success: false, error: '法规文件不存在' };
-    const arts = articles.getArticlesByRegulationId(regulationFileId);
+    const allFiles = regFiles.getAllRegulationFiles();
+    if (allFiles.length === 0) return { success: false, error: '没有可导出的法规文件' };
 
-    const buffer = await generateFileWithClausesExcel(file, arts);
+    const data = allFiles.map(file => ({
+      file,
+      articles: articles.getArticlesByRegulationId(file.id),
+    }));
 
-    const safeName = (file.regulationName || '法规条款').replace(/[\\/:*?"<>|]/g, '_').slice(0, 50);
+    const buffer = await generateAllFilesWithClausesExcel(data);
+
+    const dateStr = new Date().toISOString().slice(0, 10);
     const result = await dialog.showSaveDialog(mainWindow!, {
-      title: '导出法规条款',
-      defaultPath: `${safeName}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      title: '导出全部法规条款',
+      defaultPath: `全部法规条款_${dateStr}.xlsx`,
       filters: [{ name: 'Excel 文件', extensions: ['xlsx'] }],
     });
 

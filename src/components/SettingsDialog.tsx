@@ -1,14 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore } from '../store/settingsStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
 import { useCompanyStore } from '../store/companyStore';
+import { useThemeStore } from '../store/themeStore';
+import { toast } from './ui';
 
 const SettingsDialog: React.FC = () => {
-  const { settings, saveSettings, loadSettings } = useSettingsStore();
-  const { modelStatus, refreshModelStatus } = useRegulationStore();
-  const { showSettings, setShowSettings } = useUIStore();
-  const { activeCompany, updateCompanyDataPath } = useCompanyStore();
+  const settings = useSettingsStore(s => s.settings);
+  const saveSettings = useSettingsStore(s => s.saveSettings);
+  const loadSettings = useSettingsStore(s => s.loadSettings);
+  const modelStatus = useRegulationStore(s => s.modelStatus);
+  const refreshModelStatus = useRegulationStore(s => s.refreshModelStatus);
+  const showSettings = useUIStore(s => s.showSettings);
+  const setShowSettings = useUIStore(s => s.setShowSettings);
+  const activeCompany = useCompanyStore(s => s.activeCompany);
+  const updateCompanyDataPath = useCompanyStore(s => s.updateCompanyDataPath);
+  const isDarkMode = useThemeStore(s => s.isDarkMode);
+  const setTheme = useThemeStore(s => s.setTheme);
   const [localSettings, setLocalSettings] = useState(settings);
   const [activeTab, setActiveTab] = useState<'general' | 'api' | 'model' | 'data'>('general');
   const [dataPathSuccess, setDataPathSuccess] = useState<string | null>(null);
@@ -24,15 +33,15 @@ const SettingsDialog: React.FC = () => {
 
   if (!showSettings) return null;
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     await saveSettings(localSettings);
     setShowSettings(false);
-  };
+  }, [saveSettings, localSettings, setShowSettings]);
 
-  const handleSelectDataPath = async () => {
-    if (!activeCompany) return;
+  const handleSelectDataPath = useCallback(async () => {
+    if (!activeCompany || !window.electronAPI) return;
 
-    const result = await window.electronAPI!.showOpenDialog({
+    const result = await window.electronAPI.showOpenDialog({
       title: '选择新的数据存储路径',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -41,8 +50,7 @@ const SettingsDialog: React.FC = () => {
 
     const newPath = result.filePaths[0];
 
-    // 确认对话框
-    const confirmResult = await window.electronAPI!.showMessageBox({
+    const confirmResult = await window.electronAPI.showMessageBox({
       type: 'warning',
       title: '确认修改数据路径',
       message: '确定要更改数据存储路径吗？',
@@ -59,7 +67,7 @@ const SettingsDialog: React.FC = () => {
       setDataPathSuccess('数据路径修改成功！数据已自动迁移到新位置。');
       setTimeout(() => setDataPathSuccess(null), 5000);
     } catch (error: any) {
-      await window.electronAPI!.showMessageBox({
+      await window.electronAPI.showMessageBox({
         type: 'error',
         title: '修改失败',
         message: '数据路径修改失败',
@@ -67,10 +75,11 @@ const SettingsDialog: React.FC = () => {
         buttons: ['确定'],
       });
     }
-  };
+  }, [activeCompany, updateCompanyDataPath]);
 
-  const handleSelectModelPath = async () => {
-    const result = await window.electronAPI!.showOpenDialog({
+  const handleSelectModelPath = useCallback(async () => {
+    if (!window.electronAPI) return;
+    const result = await window.electronAPI.showOpenDialog({
       title: '选择 ONNX 模型文件',
       filters: [{ name: 'ONNX 模型', extensions: ['onnx'] }],
       properties: ['openFile'],
@@ -78,31 +87,33 @@ const SettingsDialog: React.FC = () => {
     if (!result.canceled && result.filePaths.length > 0) {
       setLocalSettings(prev => ({ ...prev, modelPath: result.filePaths[0] }));
     }
-  };
+  }, []);
 
-  const handleExportData = async () => {
-    const result = await window.electronAPI!.exportData();
+  const handleExportData = useCallback(async () => {
+    if (!window.electronAPI) return;
+    const result = await window.electronAPI.exportData();
     if (result.success) {
-      alert(`数据已导出到: ${result.data}`);
+      toast(`数据已导出到: ${result.data}`, 'success');
     }
-  };
+  }, []);
 
-  const handleImportData = async () => {
-    const result = await window.electronAPI!.showOpenDialog({
+  const handleImportData = useCallback(async () => {
+    if (!window.electronAPI) return;
+    const result = await window.electronAPI.showOpenDialog({
       title: '选择备份文件',
       filters: [{ name: 'ZIP 文件', extensions: ['zip'] }],
       properties: ['openFile'],
     });
     if (!result.canceled && result.filePaths.length > 0) {
-      const importResult = await window.electronAPI!.importData(result.filePaths[0]);
+      const importResult = await window.electronAPI.importData(result.filePaths[0]);
       if (importResult.success) {
-        alert('数据导入成功，应用将重新加载');
+        toast('数据导入成功，应用将重新加载', 'success');
         window.location.reload();
       } else {
-        alert(`导入失败: ${importResult.error}`);
+        toast(`导入失败: ${importResult.error}`, 'error');
       }
     }
-  };
+  }, []);
 
   // Safe toggle component using inline styles (avoids peer/sr-only issues)
   const Toggle: React.FC<{ checked: boolean; onChange: (checked: boolean) => void; label: string; description?: string }> = ({ checked, onChange, label, description }) => (
@@ -173,6 +184,30 @@ const SettingsDialog: React.FC = () => {
         <div className="flex-1 overflow-y-auto p-5">
           {activeTab === 'general' && (
             <div className="space-y-5">
+              {/* 主题切换 */}
+              <div>
+                <label className="block text-sm text-text-secondary mb-3 font-medium">外观模式</label>
+                <div className="flex gap-2">
+                  {[
+                    { key: 'dark', label: '深色', icon: '🌙' },
+                    { key: 'light', label: '浅色', icon: '☀️' },
+                  ].map(mode => (
+                    <button
+                      key={mode.key}
+                      onClick={() => setTheme(mode.key === 'dark')}
+                      className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium border transition-all ${
+                        (mode.key === 'dark') === isDarkMode
+                          ? 'bg-accent-primary/15 border-accent-primary text-accent-primary'
+                          : 'bg-bg-dark border-border text-text-muted hover:bg-bg-hover hover:text-text-secondary'
+                      }`}
+                    >
+                      <span>{mode.icon}</span>
+                      <span>{mode.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-sm text-text-secondary mb-2 font-medium">数据存储路径</label>
                 <div className="flex gap-2">
@@ -312,11 +347,12 @@ const SettingsDialog: React.FC = () => {
                 <p className="text-xs text-text-muted mb-3">手动同步所有法规数据到存储目录</p>
                 <button
                   onClick={async () => {
+                    if (!window.electronAPI) return;
                     const files = useRegulationStore.getState().regulationFiles;
                     for (const file of files) {
-                      await window.electronAPI!.syncToVault(file.id);
+                      await window.electronAPI.syncToVault(file.id);
                     }
-                    alert('同步完成');
+                    toast('同步完成', 'success');
                   }}
                   className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors"
                 >
@@ -328,7 +364,7 @@ const SettingsDialog: React.FC = () => {
         </div>
 
         <div className="p-5 border-t border-border flex justify-end gap-2">
-          <button onClick={() => setShowSettings(false)} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+          <button onClick={() => { setLocalSettings(settings); setShowSettings(false); }} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
             取消
           </button>
           <button onClick={handleSave} className="px-5 py-2 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
