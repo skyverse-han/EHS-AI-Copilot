@@ -3,6 +3,7 @@ import { RegulationFile } from '../types';
 import { CompanyInfo } from '../store/companyStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
+import ModuleSwitcher from './ModuleSwitcher';
 import { useSettingsStore } from '../store/settingsStore';
 import { useCompanyStore } from '../store/companyStore';
 import { useFileUpload } from '../hooks/useFileUpload';
@@ -313,14 +314,7 @@ const LeftPanel: React.FC = () => {
       {/* Brand header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'var(--brand-gradient)' }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
-                <path d="M9 12l2 2 4-4"/><rect x="3" y="3" width="18" height="18" rx="2"/>
-              </svg>
-            </div>
-            <h1 className="text-sm font-semibold text-text-heading tracking-tight">ComplianceVault</h1>
-          </div>
+          <ModuleSwitcher />
           <button
             onClick={() => setShowSettings(true)}
             className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"

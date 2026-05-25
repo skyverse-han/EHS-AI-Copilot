@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle, ImperativePanelHandle } from 'rea
 import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
 import { useUIStore } from '../store/uiStore';
+import { RiskLeftPanel, RiskCenterPanel, RiskRightPanel } from './RiskControlModule';
 
 // Lazy-load heavy components
 const RightPanel = lazy(() => import('./RightPanel'));
@@ -15,7 +16,7 @@ const PanelFallback = () => (
 );
 
 const MainLayout: React.FC = () => {
-  const { leftPanelCollapsed, rightPanelCollapsed, toggleLeftPanel, toggleRightPanel, setShowSettings, showSettings } = useUIStore();
+  const { activeModule, leftPanelCollapsed, rightPanelCollapsed, toggleLeftPanel, toggleRightPanel, setShowSettings, showSettings } = useUIStore();
 
   const leftPanelRef = useRef<ImperativePanelHandle>(null);
   const rightPanelRef = useRef<ImperativePanelHandle>(null);
@@ -50,7 +51,7 @@ const MainLayout: React.FC = () => {
       <PanelGroup direction="horizontal" autoSaveId="compliance-vault-layout">
         <Panel ref={leftPanelRef} defaultSize={20} minSize={14} collapsedSize={0} collapsible
           onCollapse={handleLeftPanelCollapse} onExpand={() => { if (leftPanelCollapsed) toggleLeftPanel(); }}>
-          <LeftPanel />
+          {activeModule === 'risk_control' ? <RiskLeftPanel /> : <LeftPanel />}
         </Panel>
 
         <div className="relative flex-shrink-0">
@@ -58,7 +59,7 @@ const MainLayout: React.FC = () => {
           <button onClick={toggleLeftPanel}
             className="absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 backdrop-blur-sm border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 transition-all shadow-sm"
             style={{ [leftPanelCollapsed ? 'left' : 'right']: -10 }}
-            title={leftPanelCollapsed ? '展开法规面板 (Ctrl+B)' : '隐藏法规面板 (Ctrl+B)'}>
+            title={leftPanelCollapsed ? '展开面板 (Ctrl+B)' : '隐藏面板 (Ctrl+B)'}>
             <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
               {leftPanelCollapsed ? <polyline points="1,1 7,6 1,11" /> : <polyline points="7,1 1,6 7,11" />}
             </svg>
@@ -66,7 +67,7 @@ const MainLayout: React.FC = () => {
         </div>
 
         <Panel defaultSize={48} minSize={30}>
-          <CenterPanel />
+          {activeModule === 'risk_control' ? <RiskCenterPanel /> : <CenterPanel />}
         </Panel>
 
         <div className="relative flex-shrink-0">
@@ -74,7 +75,7 @@ const MainLayout: React.FC = () => {
           <button onClick={toggleRightPanel}
             className="absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 backdrop-blur-sm border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 transition-all shadow-sm"
             style={{ [rightPanelCollapsed ? 'right' : 'left']: -10 }}
-            title={rightPanelCollapsed ? '展开法条引力 (Ctrl+Shift+B)' : '隐藏法条引力 (Ctrl+Shift+B)'}>
+            title={rightPanelCollapsed ? '展开信息面板 (Ctrl+Shift+B)' : '隐藏信息面板 (Ctrl+Shift+B)'}>
             <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
               {rightPanelCollapsed ? <polyline points="7,1 1,6 7,11" /> : <polyline points="1,1 7,6 1,11" />}
             </svg>
@@ -84,7 +85,7 @@ const MainLayout: React.FC = () => {
         <Panel ref={rightPanelRef} defaultSize={32} minSize={20} collapsedSize={0} collapsible
           onCollapse={handleRightPanelCollapse} onExpand={() => { if (rightPanelCollapsed) toggleRightPanel(); }}>
           <Suspense fallback={<PanelFallback />}>
-            <RightPanel />
+            {activeModule === 'risk_control' ? <RiskRightPanel /> : <RightPanel />}
           </Suspense>
         </Panel>
       </PanelGroup>

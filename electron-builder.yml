@@ -1,6 +1,6 @@
-appId: com.compliance-vault.app
-productName: ComplianceVault
-copyright: Copyright © 2026 ComplianceVault
+appId: com.ehs-management-system.app
+productName: EHS management system
+copyright: Copyright © 2026 EHS management system
 
 # 打包配置
 win:

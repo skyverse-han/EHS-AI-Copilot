@@ -43,14 +43,15 @@ Run a single test file: `npx vitest run src/path/to/file.test.ts`
 
 ### Styling
 
-Tailwind CSS 3.4 with CSS custom properties for theming (`src/renderer/index.css`). Dark mode is default. Brand accents use amber/pink gradients. Inter font for UI, JetBrains Mono for code.
+Tailwind CSS 3.4 with CSS custom properties for theming (`src/renderer/index.css`). Dark mode is default. Brand accents use Anthropic warm-tone gradients (`--brand-amber: #d97757`, `--brand-pink: #c75c3f`). Inter font for UI, JetBrains Mono for code.
 
 ## Conventions
 
 - **Language**: UI strings and code comments are in Simplified Chinese.
 - **Path alias**: `@/` maps to `src/` (configured in tsconfig and vite).
 - **Native modules**: `better-sqlite3`, `onnxruntime-node`, `electron-log`, `fs-extra`, `archiver`, `extract-zip`, `exceljs` are externalized in vite config — do not bundle them.
-- **Testing**: Vitest + jsdom. Setup file at `src/test/setup.ts` mocks `window.electronAPI`. Test files follow `src/**/*.{test,spec}.{ts,tsx}`.
+- **Testing**: Vitest + jsdom. Setup file at `src/test/setup.ts` mocks `window.electronAPI`. Test files follow `src/**/*.{test,spec}.{ts,tsx}`. Vitest config is embedded in `vite.config.ts` (the `test` field), not a separate file.
+- **TypeScript**: `strict: false` in tsconfig — type errors won't block compilation. Be extra careful with null checks and type assertions.
 - **Lazy loading**: `RightPanel` and `SettingsDialog` use `React.lazy` + `Suspense`.
 - **Virtual scrolling**: Article lists use `react-window` for datasets >20 items.
 - **Keyboard shortcuts**: Ctrl+B (toggle left panel), Ctrl+Shift+B (toggle right panel), Ctrl+, (settings).

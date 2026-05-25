@@ -69,7 +69,7 @@ const CompanySetupWizard: React.FC = () => {
             </svg>
           </div>
           <h1 className="text-xl font-bold" style={{ color: 'var(--text-heading)' }}>
-            {needsSetup ? '欢迎使用 ComplianceVault' : '新增公司'}
+            {needsSetup ? '欢迎使用 EHS management system' : '新增公司'}
           </h1>
           <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
             请填写公司信息并选择数据存储路径
@@ -218,7 +218,7 @@ const CompanySetupWizard: React.FC = () => {
                 if (validation?.data?.valid) {
                   await useCompanyStore.getState().recoverCompany(result.filePaths[0]);
                 } else {
-                  setError(validation?.data?.error || '未在此目录中找到有效的 ComplianceVault 数据');
+                  setError(validation?.data?.error || '未在此目录中找到有效的 EHS management system 数据');
                 }
               } catch (err: any) {
                 setError(err.message || '浏览导入失败');

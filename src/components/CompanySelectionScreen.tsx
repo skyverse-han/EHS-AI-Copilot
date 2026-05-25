@@ -54,7 +54,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
         const results = await scanCompanyData(selectedPath);
         setScannedResults(results);
       } else {
-        setImportError(validation.error || '未找到有效的 ComplianceVault 数据');
+        setImportError(validation.error || '未找到有效的 EHS management system 数据');
       }
     } catch (err: any) {
       setImportError(err.message || '浏览导入失败');

@@ -417,7 +417,7 @@ export function validateCompanyData(dirPath: string): ValidationResult {
     return { valid: true, hasMultipleCompanies: true, subCompanies: subResults };
   }
 
-  return { valid: false, error: '未在此目录中找到有效的 ComplianceVault 数据' };
+  return { valid: false, error: '未在此目录中找到有效的 EHS management system 数据' };
 }
 
 export function recoverCompany(dataPath: string): CompanyInfo {

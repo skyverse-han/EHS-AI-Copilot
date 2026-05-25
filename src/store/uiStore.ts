@@ -2,7 +2,17 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { TabInfo } from '../types';
 
+export type ActiveModule = 'compliance' | 'risk_control';
+
+export const MODULE_CONFIG: Record<ActiveModule, { label: string; icon: string }> = {
+  compliance: { label: '法规合规智能体检系统', icon: 'shield' },
+  risk_control: { label: '风险分级管控', icon: 'alert-triangle' },
+};
+
 interface UIState {
+  // 当前激活的功能模块
+  activeModule: ActiveModule;
+
   // 面板状态
   leftPanelCollapsed: boolean;
   rightPanelCollapsed: boolean;
@@ -15,6 +25,7 @@ interface UIState {
   showSettings: boolean;
 
   // Actions
+  setActiveModule: (module: ActiveModule) => void;
   toggleLeftPanel: () => void;
   toggleRightPanel: () => void;
   openTab: (regulationFileId: string, title: string) => void;
@@ -29,11 +40,14 @@ interface UIState {
 export const useUIStore = create<UIState>()(
   persist(
     (set, get) => ({
+      activeModule: 'compliance' as ActiveModule,
       leftPanelCollapsed: false,
       rightPanelCollapsed: false,
       openTabs: [],
       activeTabId: null,
       showSettings: false,
+
+      setActiveModule: (module) => set({ activeModule: module, openTabs: [], activeTabId: null }),
 
       toggleLeftPanel: () => set(s => ({ leftPanelCollapsed: !s.leftPanelCollapsed })),
       toggleRightPanel: () => set(s => ({ rightPanelCollapsed: !s.rightPanelCollapsed })),
@@ -112,6 +126,7 @@ export const useUIStore = create<UIState>()(
     {
       name: 'compliance-vault-ui',
       partialize: (state) => ({
+        activeModule: state.activeModule,
         leftPanelCollapsed: state.leftPanelCollapsed,
         rightPanelCollapsed: state.rightPanelCollapsed,
       }),

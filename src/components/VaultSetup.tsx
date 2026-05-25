@@ -37,8 +37,8 @@ const VaultSetup: React.FC = () => {
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/>
             </svg>
           </div>
-          <h1 className="text-xl font-bold text-text-heading tracking-tight">Welcome to ComplianceVault</h1>
-          <p className="text-text-secondary mt-2 text-sm">AI 法规合规智能体检系统</p>
+          <h1 className="text-xl font-bold text-text-heading tracking-tight">Welcome to EHS management system</h1>
+          <p className="text-text-secondary mt-2 text-sm">AI EHS智能管理系统</p>
         </div>
 
         <div className="space-y-5">
