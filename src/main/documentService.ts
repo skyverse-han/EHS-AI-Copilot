@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ZodType } from 'zod';
 import { getDB, getDBPath } from '../db/database';
 import { updateRegulationStats, getRegulationFileById } from '../db/regulationFiles';
-import { refreshArticleSearchIndex, searchArticles as searchArticleRows } from '../db/search';
+import { searchArticles as searchArticleRows } from '../db/search';
 import type { Category, RegulationFile } from '../types';
 import { classifyRegulation } from '../services/classifier';
 import {
@@ -623,7 +623,6 @@ export function commitDocumentImport(companyId: string, raw: CommitDocumentImpor
           contentHash,
           clause.sourceAnchor ? JSON.stringify(clause.sourceAnchor) : null,
         );
-        refreshArticleSearchIndex(clause.id);
       }
       updateRegulationStats(regulationFileId);
       db.prepare(`

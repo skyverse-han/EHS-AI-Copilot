@@ -7,6 +7,11 @@ win:
   target:
     - nsis
     - msi
+  files:
+    - dist/**/*
+    # ONNX 随包携带多平台二进制，Windows 安装包只需要目标架构。
+    - '!node_modules/onnxruntime-node/bin/*/!(win32){,/**/*}'
+    - '!node_modules/onnxruntime-node/bin/*/win32/!(${arch}){,/**/*}'
 
 mac:
   target:

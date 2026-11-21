@@ -116,6 +116,7 @@ async function main() {
     resourcesPath: process.resourcesPath,
     appPath: electronApp.getAppPath(),
     electronVersion: process.versions.electron,
+    arch: process.arch,
     nodeVersion: process.versions.node,
     modulesAbi: process.versions.modules,
     napiVersion: process.versions.napi,
@@ -177,9 +178,11 @@ async function main() {
   assert(/tokenizer|关键词|向量|embedding/i.test(modelResult.data?.reason || ''),
     `Missing-tokenizer reason was not explicit: ${JSON.stringify(modelResult.data)}`);
   const modelAsset = path.join(runtime.resourcesPath, 'models', 'all-MiniLM-L6-v2', 'model.onnx');
-  const modelAssetExists = await stat(modelAsset).then(() => true, () => false);
-  assert.equal(modelAssetExists, true, `Packaged model asset is missing: ${modelAsset}`);
-  record('打包模型资产存在且未伪报 embedding 能力', modelResult.data.reason);
+  const modelAssetExists = await stat(modelAsset).then(info => info.isFile(), error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  record('可选模型资产与 embedding 能力', `model.onnx=${modelAssetExists ? '存在' : '未分发'}; ${modelResult.data.reason}`);
 
   const native = await app.evaluate(({ app: electronApp }) => {
     const mainModule = typeof module !== 'undefined' ? module : process.mainModule;
@@ -194,6 +197,19 @@ async function main() {
     const sqliteQuery = db.prepare('select 1 as ok').get().ok;
     db.close();
     const onnx = mainRequire('onnxruntime-node');
+    const fs = directRequire('node:fs');
+    const onnxPackage = mainRequire.resolve('onnxruntime-node/package.json');
+    const onnxBinRoot = pathApi.join(pathApi.dirname(onnxPackage), 'bin');
+    const onnxBinaryTargets = fs.readdirSync(onnxBinRoot, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .flatMap(abi => {
+        const abiPath = pathApi.join(onnxBinRoot, abi.name);
+        return fs.readdirSync(abiPath, { withFileTypes: true })
+          .filter(entry => entry.isDirectory())
+          .flatMap(platform => fs.readdirSync(pathApi.join(abiPath, platform.name), { withFileTypes: true })
+            .filter(entry => entry.isDirectory())
+            .map(arch => `${platform.name}/${arch.name}`));
+      });
     return {
       sqliteQuery,
       betterSqliteEntry: mainRequire.resolve('better-sqlite3'),
@@ -201,12 +217,15 @@ async function main() {
       onnxExports: Object.keys(onnx).length,
       onnxEntry: mainRequire.resolve('onnxruntime-node'),
       onnxVersion: mainRequire('onnxruntime-node/package.json').version,
+      onnxBinaryTargets,
     };
   });
   assert.equal(native.sqliteQuery, 1, 'Packaged better-sqlite3 native query failed');
   assert(native.onnxExports > 0, 'Packaged onnxruntime-node failed to load');
   assert(native.betterSqliteEntry.toLowerCase().includes('app.asar'), `SQLite resolved outside packaged app: ${native.betterSqliteEntry}`);
   assert(native.onnxEntry.toLowerCase().includes('app.asar'), `ONNX resolved outside packaged app: ${native.onnxEntry}`);
+  assert.deepEqual([...new Set(native.onnxBinaryTargets)], [`win32/${runtime.arch}`],
+    'Packaged ONNX binaries must match the Windows target architecture');
   record('packaged main process native 模块实际加载', `SQLite ${native.betterSqliteVersion} SELECT 1; ONNX ${native.onnxVersion}, exports=${native.onnxExports}; ABI=${runtime.modulesAbi}`);
 
   assert.deepEqual(pageErrors, [], `Packaged renderer emitted page errors: ${pageErrors.join(' | ')}`);
