@@ -1,5 +1,12 @@
 import { create } from 'zustand';
 import { StartupState } from '../types';
+import {
+  captureCompanySession,
+  createCompanySessionSetter,
+  getCompanyScopedAPI,
+  isCompanySessionCurrent,
+  refreshCompanySession,
+} from '../renderer/api/companySession';
 
 function getAPI() {
   return typeof window !== 'undefined' && window.electronAPI ? window.electronAPI : null;
@@ -21,6 +28,7 @@ interface CompanyState {
   needsSetup: boolean;
   startupState: StartupState;
   isLoading: boolean;
+  error: string | null;
 
   loadCompanyConfig: () => Promise<void>;
   createCompany: (info: { name: string; industry?: string; contactPerson?: string; contactEmail?: string; basePath?: string }) => Promise<CompanyInfo | null>;
@@ -32,189 +40,157 @@ interface CompanyState {
   validateCompanyData: (dirPath: string) => Promise<any>;
 }
 
+function throwOnFailure(result: any, fallback: string): void {
+  if (!result?.success) throw new Error(result?.error || fallback);
+}
+
+function companyFromConfig(config: any): { companies: CompanyInfo[]; activeCompany: CompanyInfo | null } {
+  const companies = Array.isArray(config?.companies) ? config.companies as CompanyInfo[] : [];
+  return {
+    companies,
+    activeCompany: companies.find(company => company.id === config?.activeCompanyId) || null,
+  };
+}
+
 export const useCompanyStore = create<CompanyState>((set, get) => ({
   companies: [],
   activeCompany: null,
   needsSetup: false,
   startupState: { type: 'loading' },
   isLoading: false,
+  error: null,
 
   loadCompanyConfig: async () => {
-    set({ isLoading: true });
+    const token = captureCompanySession();
+    const scopedSet = createCompanySessionSetter(set, token);
+    const api = getCompanyScopedAPI(getAPI(), token);
+    scopedSet({ isLoading: true, error: null });
     try {
-      const api = getAPI();
-      const stateResult = await api?.getStartupState();
-      if (stateResult?.success && stateResult.data) {
-        const state = stateResult.data;
-        set({
-          startupState: state,
-          needsSetup: state.type !== 'ready',
-          isLoading: false,
-        });
-        if (state.type === 'company_selection' || state.type === 'config_recovery') {
-          const configResult = await api?.getCompanyConfig();
-          if (configResult?.success && configResult.data) {
-            const config = configResult.data;
-            const activeCompany = config.companies.find((c: CompanyInfo) => c.id === config.activeCompanyId) || null;
-            set({ companies: config.companies || [], activeCompany });
-          }
-        } else if (state.type === 'ready') {
-          const configResult = await api?.getCompanyConfig();
-          if (configResult?.success && configResult.data) {
-            const config = configResult.data;
-            const activeCompany = config.companies.find((c: CompanyInfo) => c.id === config.activeCompanyId) || null;
-            set({
-              companies: config.companies || [],
-              activeCompany,
-            });
-          }
-        }
-      } else {
-        set({ startupState: { type: 'first_time' }, needsSetup: true, isLoading: false });
+      if (!api) throw new Error('Electron API 未加载');
+      const stateResult = await api.getStartupState();
+      throwOnFailure(stateResult, '读取启动状态失败');
+      const startupState = stateResult.data as StartupState;
+      let companies: CompanyInfo[] = [];
+      let activeCompany: CompanyInfo | null = null;
+      if (startupState.type === 'company_selection' || startupState.type === 'config_recovery' || startupState.type === 'ready') {
+        const configResult = await api.getCompanyConfig();
+        throwOnFailure(configResult, '读取公司配置失败');
+        ({ companies, activeCompany } = companyFromConfig(configResult.data));
       }
+      scopedSet({
+        startupState,
+        needsSetup: startupState.type !== 'ready',
+        companies,
+        activeCompany,
+        isLoading: false,
+        error: null,
+      });
     } catch (error) {
+      if (!isCompanySessionCurrent(token)) return;
       console.error('加载公司配置失败:', error);
-      set({ startupState: { type: 'first_time' }, needsSetup: true, isLoading: false });
+      scopedSet({ isLoading: false, error: error instanceof Error ? error.message : String(error) });
     }
   },
 
   createCompany: async (info) => {
-    try {
-      const api = getAPI();
-      if (!api) {
-        throw new Error('Electron API 未加载，请确保应用在 Electron 环境中运行');
-      }
-      console.log('[companyStore] 调用 createCompany IPC, info:', info);
-      const result = await api.createCompany(info);
-      console.log('[companyStore] createCompany 返回:', result);
-      if (result?.success && result.data) {
-        const company = result.data as CompanyInfo;
-        set(s => ({
-          companies: [...s.companies, company],
-          activeCompany: s.needsSetup ? company : s.activeCompany,
-          needsSetup: false,
-          startupState: { type: 'ready' },
-        }));
-        return company;
-      } else {
-        throw new Error(result?.error || '服务器未返回成功状态');
-      }
-    } catch (error: any) {
-      console.error('[companyStore] 创建公司失败:', error);
-      throw error;
-    }
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载，请确保应用在 Electron 环境中运行');
+    const result = await api.createCompany(info);
+    throwOnFailure(result, '创建公司失败');
+    if (!result.data) throw new Error('创建公司未返回公司信息');
+    const company = result.data as CompanyInfo;
+    const session = await refreshCompanySession();
+    set(s => ({
+      companies: [...s.companies.filter(item => item.id !== company.id), company],
+      activeCompany: session.companyId === company.id ? company : s.activeCompany,
+      needsSetup: session.companyId === null,
+      startupState: session.companyId === null ? { type: 'first_time' } : { type: 'ready' },
+    }));
+    return company;
   },
 
   switchCompany: async (id) => {
-    try {
-      const result = await getAPI()?.switchCompany(id);
-      if (result?.success && result.data) {
-        const company = result.data as CompanyInfo;
-        set({ activeCompany: company });
-        const { useRegulationStore } = await import('./regulationStore');
-        useRegulationStore.setState({ regulationFiles: [], articles: [], articlesMap: {}, currentFile: null });
-        useRegulationStore.getState().loadRegulationFiles();
-      }
-    } catch (error) {
-      console.error('切换公司失败:', error);
-    }
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载');
+    const result = await api.switchCompany(id);
+    throwOnFailure(result, '切换公司失败');
+    const company = result.data as CompanyInfo;
+    if (!company?.id) throw new Error('切换公司未返回有效公司信息');
+    const session = await refreshCompanySession();
+    if (session.companyId !== company.id) throw new Error('切换结果与主进程企业会话不一致');
+    set(s => ({
+      companies: [...s.companies.filter(item => item.id !== company.id), company],
+      activeCompany: company,
+      needsSetup: false,
+      startupState: { type: 'ready' },
+    }));
   },
 
   deleteCompany: async (id) => {
-    try {
-      const api = getAPI();
-      if (!api) {
-        throw new Error('Electron API 未加载');
-      }
-      const result = await api.deleteCompany(id);
-      if (!result?.success) {
-        throw new Error(result?.error || '删除公司失败');
-      }
-      const remainingCompany = result.data as CompanyInfo | null;
-      set(s => ({
-        companies: s.companies.filter(c => c.id !== id),
-        activeCompany: remainingCompany,
-        needsSetup: !remainingCompany,
-        startupState: remainingCompany ? { type: 'ready' } : { type: 'first_time' },
-      }));
-      if (remainingCompany) {
-        const { useRegulationStore } = await import('./regulationStore');
-        useRegulationStore.setState({ regulationFiles: [], articles: [], articlesMap: {}, currentFile: null });
-        useRegulationStore.getState().loadRegulationFiles();
-      }
-    } catch (error) {
-      console.error('删除公司失败:', error);
-      throw error;
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载');
+    const result = await api.deleteCompany(id);
+    throwOnFailure(result, '删除公司失败');
+    const remainingCompany = result.data as CompanyInfo | null;
+    const session = await refreshCompanySession();
+    if ((remainingCompany?.id || null) !== session.companyId) {
+      throw new Error('删除结果与主进程企业会话不一致');
     }
+    set(s => ({
+      companies: s.companies.filter(company => company.id !== id),
+      activeCompany: remainingCompany,
+      needsSetup: !remainingCompany,
+      startupState: remainingCompany ? { type: 'ready' } : { type: 'first_time' },
+    }));
   },
 
   updateCompanyDataPath: async (id, newBasePath) => {
-    try {
-      const api = getAPI();
-      if (!api) {
-        throw new Error('Electron API 未加载');
-      }
-      const result = await api.updateCompanyDataPath(id, newBasePath);
-      if (!result?.success) {
-        throw new Error(result?.error || '更新数据路径失败');
-      }
-      const updatedCompany = result.data as CompanyInfo;
-      set(s => ({
-        companies: s.companies.map(c => c.id === id ? updatedCompany : c),
-        activeCompany: s.activeCompany?.id === id ? updatedCompany : s.activeCompany,
-      }));
-      return updatedCompany;
-    } catch (error) {
-      console.error('更新数据路径失败:', error);
-      throw error;
-    }
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载');
+    const result = await api.updateCompanyDataPath(id, newBasePath);
+    throwOnFailure(result, '更新数据路径失败');
+    const updatedCompany = result.data as CompanyInfo;
+    if (!updatedCompany?.id) throw new Error('更新数据路径未返回公司信息');
+    const session = await refreshCompanySession();
+    if (session.companyId !== updatedCompany.id) throw new Error('数据迁移结果与主进程企业会话不一致');
+    set(s => ({
+      companies: s.companies.map(company => company.id === id ? updatedCompany : company),
+      activeCompany: s.activeCompany?.id === id ? updatedCompany : s.activeCompany,
+    }));
+    return updatedCompany;
   },
 
   recoverCompany: async (dataPath) => {
-    try {
-      const api = getAPI();
-      if (!api) throw new Error('Electron API 未加载');
-      const result = await api.recoverCompany(dataPath);
-      if (result?.success && result.data) {
-        const company = result.data as CompanyInfo;
-        set(s => ({
-          companies: [...s.companies.filter(c => c.id !== company.id), company],
-          activeCompany: company,
-          startupState: { type: 'ready' },
-          needsSetup: false,
-        }));
-        const { useRegulationStore } = await import('./regulationStore');
-        useRegulationStore.setState({ regulationFiles: [], articles: [], articlesMap: {}, currentFile: null });
-        useRegulationStore.getState().loadRegulationFiles();
-        return company;
-      }
-      throw new Error(result?.error || '恢复公司数据失败');
-    } catch (error: any) {
-      console.error('恢复公司数据失败:', error);
-      throw error;
-    }
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载');
+    const result = await api.recoverCompany(dataPath);
+    throwOnFailure(result, '恢复公司数据失败');
+    const company = result.data as CompanyInfo;
+    if (!company?.id) throw new Error('恢复公司数据未返回公司信息');
+    const session = await refreshCompanySession();
+    if (session.companyId !== company.id) throw new Error('恢复结果与主进程企业会话不一致');
+    set(s => ({
+      companies: [...s.companies.filter(item => item.id !== company.id), company],
+      activeCompany: company,
+      startupState: { type: 'ready' },
+      needsSetup: false,
+    }));
+    return company;
   },
 
   scanCompanyData: async (scanPath) => {
-    try {
-      const api = getAPI();
-      if (!api) return [];
-      const result = await api.scanCompanyData(scanPath);
-      return result?.success ? (result.data || []) : [];
-    } catch (error) {
-      console.error('扫描公司数据失败:', error);
-      return [];
-    }
+    const api = getAPI();
+    if (!api) throw new Error('Electron API 未加载');
+    const result = await api.scanCompanyData(scanPath);
+    throwOnFailure(result, '扫描公司数据失败');
+    return result.data || [];
   },
 
   validateCompanyData: async (dirPath) => {
-    try {
-      const api = getAPI();
-      if (!api) return { valid: false, error: 'API 未加载' };
-      const result = await api.validateCompanyData(dirPath);
-      return result?.success ? result.data : { valid: false, error: result?.error };
-    } catch (error: any) {
-      return { valid: false, error: error.message };
-    }
+    const api = getAPI();
+    if (!api) return { valid: false, error: 'API 未加载' };
+    const result = await api.validateCompanyData(dirPath);
+    if (!result?.success) return { valid: false, error: result?.error || '校验公司数据失败' };
+    return result.data;
   },
 }));

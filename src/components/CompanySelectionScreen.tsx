@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { useCompanyStore, CompanyInfo } from '../store/companyStore';
 import { LoadingSpinner } from './ui';
+import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
 
 interface CompanySelectionScreenProps {
   mode?: 'selection' | 'recovery';
@@ -40,9 +41,13 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
         title: '选择公司数据目录',
         properties: ['openDirectory'],
       });
-      if (result.canceled || result.filePaths.length === 0) return;
+      if (!result.success) {
+        if (result.code !== 'USER_CANCELED') setImportError(result.error || '浏览导入失败');
+        return;
+      }
+      if (result.data.canceled || result.data.filePaths.length === 0) return;
 
-      const selectedPath = result.filePaths[0];
+      const selectedPath = result.data.filePaths[0];
       setImporting(true);
       setImportError(null);
 
@@ -187,6 +192,19 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
               浏览导入
             </button>
             <button
+              onClick={async () => {
+                setImportError(null);
+                setImporting(true);
+                const restored = await restoreCompanyFromBackup(message => setImportError(message));
+                if (!restored) setImporting(false);
+              }}
+              disabled={importing}
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors"
+              style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-secondary)', opacity: importing ? 0.6 : 1 }}
+            >
+              从 ZIP 恢复企业
+            </button>
+            <button
               onClick={() => setShowCreateForm(true)}
               disabled={importing}
               className="flex-1 py-2.5 rounded-xl text-sm font-medium text-white transition-colors flex items-center justify-center gap-2"
@@ -229,8 +247,12 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
         title: '选择数据存储根目录',
         properties: ['openDirectory', 'createDirectory'],
       });
-      if (!result.canceled && result.filePaths.length > 0) {
-        setBasePath(result.filePaths[0]);
+      if (!result.success) {
+        if (result.code !== 'USER_CANCELED') setError(result.error || '选择目录失败');
+        return;
+      }
+      if (!result.data.canceled && result.data.filePaths.length > 0) {
+        setBasePath(result.data.filePaths[0]);
         setError(null);
       }
     } catch (e) {

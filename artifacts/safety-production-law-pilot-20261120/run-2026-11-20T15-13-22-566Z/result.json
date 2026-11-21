@@ -1,0 +1,908 @@
+{
+  "steps": [
+    {
+      "text": "2021 PDF 实际上传并核对入库 195条",
+      "elapsedMs": 2404
+    },
+    {
+      "text": "2026 PDF 实际上传并核对入库 191条",
+      "elapsedMs": 4168
+    },
+    {
+      "text": "关联版本并复核第八条政府职责主题；因正文解析污染，所有条款保持未判定",
+      "elapsedMs": 7354
+    },
+    {
+      "text": "2026-11-05 界面按日期选版、导出 Markdown 通过",
+      "elapsedMs": 7561
+    },
+    {
+      "text": "2026-11-20 界面按日期选版、导出 Markdown 通过",
+      "elapsedMs": 7701
+    }
+  ],
+  "pageErrors": [],
+  "warnings": [
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Bb4_rMtR.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Bb4_rMtR.js:56:20914)",
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Bb4_rMtR.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Bb4_rMtR.js:56:20914)"
+  ],
+  "drafts": {
+    "2021": {
+      "metadata": {
+        "regulationName": "中华人民共和国安全生产法（2002 年 6 月 29 日第九届全国人民代表大会常务委员",
+        "publishOrg": "2002 年 6 月 29 日第九届全国人民代表大会常务委员\n会第二十八次会议通过 根据 2009 年 8 月 27 日第十一届全国人民代表大会常务委员会第十次会议《关于修改部分法律的决定》第一次修正 根据 2014 年 8 月 31 日第十二届全国人民代表大会常务委员会第十次会议《关于修改<中华人民共和国安全生产法>的决定》第二次修正 根据 2021 年 6 月10 日第十三届全国人民代表大会常务委员会第二十九次会议《关于修改<中华人民共和国安全生产法>的决定》第三次修正",
+        "publishDate": null,
+        "effectiveDate": null
+      },
+      "count": 195
+    },
+    "2026": {
+      "metadata": {
+        "regulationName": "中华人民共和国安全生产法",
+        "publishOrg": "2002 年 6 月 29 日第九届全国人民代表大会常务委员会第二十八次会议通过 根据 2009 年 8 月 27 日第十一届全国人民代表大会常务委员会第十次会议《关于修改部分法律的决定》第一次修正 根据 2014 年 8 月 31 日第十二届全国人民代表大会常务委员会第十次会议《关于修改〈中华人民共和国安全生产法〉的决定》第二次修正 根据 2021 年 6 月 10 日第十三届全国人民代表大会常务委员会第二十九次会议《关于修改〈中华人民共和国安全生产法〉的决定》第三次修正 根据 2026 年11 月 6 日第十四届全国人民代表大会常务委员会第二十五次会议《关于修改<中华人民共和国突发事件应对法>等十五部法律的决定》第四次修正",
+        "publishDate": null,
+        "effectiveDate": null
+      },
+      "count": 191
+    }
+  },
+  "runtime": {
+    "userData": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\compliancevault-law-pilot-BqAyM5\\userData"
+  },
+  "notes": [
+    "演练企业；未自动修补条款。系统差异不等于法律真实修改。",
+    "第八条修法主题属于政府职责，制造企业可考虑不涉及；但实际解析正文含邻条碎片、页脚及漏字，本次保持未判定，禁止把主题复核当作全文核验。"
+  ],
+  "comparison": {
+    "comparison": {
+      "id": "b44d7d96-625b-409a-b81c-0132b447f66f",
+      "olderFileId": "09c18da8-1526-4bd9-ae58-43be469fddfb",
+      "newerFileId": "443a902b-f5da-468a-b161-066ac7226be2",
+      "unchangedCount": 32,
+      "createdAt": 1795187609681,
+      "changeCount": 102,
+      "pendingCount": 102
+    },
+    "changes": [
+      {
+        "id": "ad105788-744c-4d21-a95a-52f7d8cdbd5d",
+        "articleNumber": "第一章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "9fae11ee-3f39-4ba8-bec4-02ced783b0eb",
+        "articleNumber": "第二章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "5b4ab94b-3adf-4844-a726-3dcd4d312e55",
+        "articleNumber": "第三章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "86eaed60-3b23-4d99-acf9-82a35ce119f4",
+        "articleNumber": "第四章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "2b0b32f9-0b71-4cb6-9a22-37b49d08be5d",
+        "articleNumber": "第五章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "6e9ad344-894c-4443-8e43-b01313ef99f3",
+        "articleNumber": "第六章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "485b7571-735c-413c-b1e4-ad79862b7a62",
+        "articleNumber": "第七章",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "b159522a-d601-43f2-b6bd-dd9d265b6231",
+        "articleNumber": "第一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "8fb21a4d-e72c-41cc-a63c-a5e74e271c9f",
+        "articleNumber": "第二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "d12f8c36-ee2b-4f2b-b9c9-ce0b60f818e1",
+        "articleNumber": "第三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f94175a0-daa1-4b09-8447-b4925c00d6df",
+        "articleNumber": "第四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "b77fb8f1-ab4d-495d-b769-c0215f281939",
+        "articleNumber": "第五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "5c431f2f-879f-47ec-b605-074235889d96",
+        "articleNumber": "第八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "441e30f3-136e-4be3-8613-c9d73e84ec5b",
+        "articleNumber": "第九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "653d0229-99bc-42b9-b108-d0122c9b3962",
+        "articleNumber": "第十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "14b1762e-5525-41fa-89ea-5e389f9f16ff",
+        "articleNumber": "第十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "51891dda-eea0-4506-afc3-97f08a520f58",
+        "articleNumber": "第十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "52e92f09-2652-49ec-9397-a7ba338367b1",
+        "articleNumber": "第十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f5e0fef0-6986-4333-a934-6ecb8603043e",
+        "articleNumber": "第十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "61b91770-f7f1-4d18-aa8e-4e9e1d8f6bbe",
+        "articleNumber": "第十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "53940877-12e7-4a91-b92c-015514522739",
+        "articleNumber": "第十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "d8269b11-e211-40d8-91f5-1346d9af47d1",
+        "articleNumber": "第十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "16a15280-1d3a-4411-a148-bdd768c3a37b",
+        "articleNumber": "第二十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3e99b0e5-ac5d-4023-ad8f-cbbdf458e959",
+        "articleNumber": "第二十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "9d06f2a1-b48a-469e-b6a2-682e2bf00197",
+        "articleNumber": "（一）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "5ebef007-1379-4943-93c2-d63c9273e6f6",
+        "articleNumber": "（二）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "03cecbbe-ff55-4494-92b5-a716d4a5881e",
+        "articleNumber": "（三）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "afb60b60-65aa-4934-8b7a-234b280fa331",
+        "articleNumber": "（四）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3768cf1d-5190-4bb1-9ca2-dfa9e1120585",
+        "articleNumber": "（五）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "ef6b8ae0-0d86-4ae7-b31a-bb51d28457e4",
+        "articleNumber": "（六）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f5fa85a0-5cd7-4d94-9037-fc99a370238e",
+        "articleNumber": "（七）",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "5d30f75d-1431-434b-9c37-f283e8f74806",
+        "articleNumber": "第二十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "296965b6-fcaf-4afa-b01a-a646401139f3",
+        "articleNumber": "第二十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "6d633836-f556-4a3f-9ef8-ae622595bc47",
+        "articleNumber": "第二十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f0fbb038-74ce-4b48-a8e4-4919eb511324",
+        "articleNumber": "第二十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "292bbc49-3229-440c-ad8a-c9ceffeb7f61",
+        "articleNumber": "第二十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "9337dac6-d619-4c04-914c-8e5ceb726472",
+        "articleNumber": "第二十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "9ae7cb0e-6a5f-4141-bc1b-a95ba1cc333a",
+        "articleNumber": "第二十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "540d9c23-bbc0-4427-8210-8df478fe049e",
+        "articleNumber": "第二十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "bd36c295-e986-4a5e-a88c-01321197641a",
+        "articleNumber": "第三十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3d587a63-0b66-46d0-a51f-61c59fc9ca9b",
+        "articleNumber": "第三十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "716cb5e8-2d6f-4153-9a10-da3ab4f746d7",
+        "articleNumber": "第三十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "462920f8-364b-4404-b62f-40333f8d67b4",
+        "articleNumber": "第三十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "65c0324c-ce7c-4c3c-8b5e-852d99c59c63",
+        "articleNumber": "第三十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "e480a47a-eb06-48a6-8928-0ab5076876ca",
+        "articleNumber": "第三十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "00ef1a49-c8ea-4169-9bfc-e7c3fe74cab4",
+        "articleNumber": "第四十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "c245dd7d-5814-4909-ba3d-f6a28c04835e",
+        "articleNumber": "第四十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "e3392fbb-0cf3-4090-9ffe-b9216be01f8a",
+        "articleNumber": "第四十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "82a315f2-d931-434d-9504-241d8c979c3e",
+        "articleNumber": "第四十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "e82b60e7-fe98-4408-a490-44439af5f1f8",
+        "articleNumber": "第四十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "ff797153-3738-4e4b-a98d-3e71e906c48c",
+        "articleNumber": "第五十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "747399c9-6964-4a9d-86dd-7b96b537c5c0",
+        "articleNumber": "第五十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "ee739377-2ef8-491b-8e14-55fbd2583661",
+        "articleNumber": "第五十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "61b394a0-36c1-47cb-b2d1-20ebda0ba3d3",
+        "articleNumber": "第五十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "77fc5660-b181-4907-8bd2-45b38c94f4d5",
+        "articleNumber": "第五十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3f2c321b-314e-4f73-beb3-f6861608d7fc",
+        "articleNumber": "第五十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "9ddaff98-25f5-4644-a67b-35ef7b8deb5a",
+        "articleNumber": "第六十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "8a098f0b-91de-42be-80c9-714c2d929225",
+        "articleNumber": "第六十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "48ce119d-9dc4-4da9-be7e-e6ab692dd36c",
+        "articleNumber": "第六十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3816ecd7-478f-44b1-bdf9-75937418524a",
+        "articleNumber": "第六十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "35dd2210-bd48-4eaa-98f4-9ae6ebf76c62",
+        "articleNumber": "第六十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3e0a975c-bf31-43e3-9917-9de3d8b23e8a",
+        "articleNumber": "第六十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "86105b26-eda8-4063-abe8-6dccb12ce41f",
+        "articleNumber": "第六十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "0b50856b-9642-442d-8768-3db114b6e324",
+        "articleNumber": "第六十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "26cb2d02-645a-4eee-8355-8144cd5a304f",
+        "articleNumber": "第七十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "1ddcb2ab-0442-49f7-ae2f-4f17c8036bfb",
+        "articleNumber": "第七十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "e06adc2c-dbdb-4e5d-936d-114305c701f6",
+        "articleNumber": "第七十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "837d0539-829a-478b-8599-d17a15b966af",
+        "articleNumber": "第七十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "ad217e1e-2bfb-4cd1-ab98-1ffaeb91e3a1",
+        "articleNumber": "第七十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "21de28a3-9629-4f6a-ba0b-911e3b83d0ae",
+        "articleNumber": "第八十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "ffa99937-7dda-4c05-8068-190693009049",
+        "articleNumber": "第八十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f6313b26-e84b-429e-97fb-869f1c269a31",
+        "articleNumber": "第八十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "61c3ee4f-a354-4f24-bc15-b0d525c1a83d",
+        "articleNumber": "第八十四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "a49dcbd4-8487-4840-aee8-7ca9feafab8f",
+        "articleNumber": "第八十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "202573af-b6e5-42f0-912a-37585ef6348d",
+        "articleNumber": "第八十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "1ef0a620-02e7-4f93-8e57-1be64c749e63",
+        "articleNumber": "第八十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "8792ff6a-7a16-41e9-9d78-99aceed947bb",
+        "articleNumber": "第九十条",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "b4ca3a7b-5afd-4bcd-8d73-78c6d4bec810",
+        "articleNumber": "第九十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "64a1172a-5eeb-4a02-a5e1-bce5abf5ff77",
+        "articleNumber": "第九十二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "911a81e2-7600-414e-813e-9eb72ec2496d",
+        "articleNumber": "第九十三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "55e76f77-e3a5-4fce-bbcf-1171f1bd010a",
+        "articleNumber": "第九十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "a9d29104-09d6-4f0d-a3b5-1b58b6353e87",
+        "articleNumber": "第九十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "496e2029-b8ee-4c46-b4e9-43024230117c",
+        "articleNumber": "第九十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "2500aa98-8484-42ae-8b4f-8f02cf71cc2c",
+        "articleNumber": "第九十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "61110ca9-9f0e-4311-bea5-f9a049695ea7",
+        "articleNumber": "（八）",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "64b3dc79-2721-4bdc-baa8-3e7e1c9e761f",
+        "articleNumber": "第一百零一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "175ca100-dfd7-44fd-871a-e47205192cd7",
+        "articleNumber": "第一百零二条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "90b418fc-bb9d-4b6a-9824-60d0ed68e8bd",
+        "articleNumber": "第一百零三条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "27af6795-bdbd-4153-88f7-67afd2d7f4c0",
+        "articleNumber": "第一百零四条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "79238026-7ac4-40d5-b51e-ee9089faf330",
+        "articleNumber": "第一百零五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "c780dbf9-81fc-4888-9536-c76180183e85",
+        "articleNumber": "第一百零六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "f0422abf-c1c6-47b5-8b4f-56c86fc438e7",
+        "articleNumber": "第一百零七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "bee1a1e4-6739-40bd-baea-dd3ca3b5c9cb",
+        "articleNumber": "第一百零八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "6ce684d2-00e8-409a-8620-902010cdb158",
+        "articleNumber": "第一百零九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "60eae8fc-0ac6-4472-b6d6-ba15a18df59b",
+        "articleNumber": "第一百一十条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "cd02cc66-1bc1-4cc9-bc56-243303927f57",
+        "articleNumber": "第一百一十一条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "3a89e534-8ea9-4934-9d38-6d9017771463",
+        "articleNumber": "第一百一十四条",
+        "kind": "ambiguous",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "1dda08ee-5f32-4dc3-8d79-3b7b9fac2f3f",
+        "articleNumber": "第一百一十五条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "5999608f-38db-4fca-bbb4-899939bb4b6a",
+        "articleNumber": "第一百一十六条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "b2ea965f-03f5-48de-9485-3b94f4e6fa36",
+        "articleNumber": "第一百一十七条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "2b5cb30d-5fd6-421c-b688-ff0979bd2d83",
+        "articleNumber": "第一百一十八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      },
+      {
+        "id": "1197076d-c8c6-41af-b6ec-43b74aa11039",
+        "articleNumber": "第一百一十九条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      }
+    ]
+  },
+  "articleEight": {
+    "id": "4dc9f3db-63aa-4078-b466-11d3e9f23907",
+    "regulationFileId": "443a902b-f5da-468a-b161-066ac7226be2",
+    "articleNumber": "第八条",
+    "title": null,
+    "content": "国务院和县级以上地方各级人民政府应当将安全生产工作纳入国民经济和社会发展规划。\n确保安全生产。\n－3－\n\n各级人民政府应当加强安全生产基础设施建设和安全生产监管能力建设，所需经费列入本级预算。\n县级以上地方各级人民政府应当组织有关部门建立完善安全风险评估与论证机制，按照安全风险管控要求，进行产业规划和空间布局，并对位置相邻、行业相近、业态相似的位实施重大安全风险联防联控。",
+    "contentHash": "e5964bf3afb2a525f639b26bbd605fbdf11e8f83d2d2ca99db1c89cf7a7d314b",
+    "isCompliant": null,
+    "judgmentMethod": "pending_review",
+    "judgmentTime": null,
+    "judgmentConfidence": null,
+    "notes": "演练备注：第八条属于政府规划职责，制造企业原则上不是直接责任主体；但当前导入正文存在解析污染，暂不评价。先核对原文，其他企业义务须逐条评价，本次没有真实企业证据。",
+    "sourceAnchor": {
+      "textStart": 1314,
+      "textEnd": 1506,
+      "kind": "pdf",
+      "pageStart": 3,
+      "pageEnd": 4
+    }
+  },
+  "success": true,
+  "elapsedMs": 7784,
+  "mainLog": "[2026-11-20 23:13:22.816] [warn]  模型文件未找到: D:\\Trae Project\\ComplianceVault\\scripts\\models\\all-MiniLM-L6-v2\\model.onnx。本地向量推理不可用：当前项目没有经过验证的配套 tokenizer、模型输入映射和 pooling 实现；已改用离线关键词检索。\r\n[2026-11-20 23:13:23.047] [info]  公司创建成功: 安全生产法版本试用演练制造企业 → C:\\Users\\Administrator\\AppData\\Local\\Temp\\compliancevault-law-pilot-BqAyM5\\userData\\companies\\securitymanufacturing\r\n[2026-11-20 23:13:23.096] [error] [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1784:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\r\n[2026-11-20 23:13:23.099] [error] [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1784:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\r\n"
+}

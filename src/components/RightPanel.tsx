@@ -1,5 +1,7 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import { useRegulationStore } from '../store/regulationStore';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useGraphStore, MatchedArticle } from '../store/graphStore';
+import { captureCompanySession, isCompanySessionCurrent } from '../renderer/api/companySession';
 import { useUIStore } from '../store/uiStore';
 
 function highlightSnippet(content: string, kws: string[]) {
@@ -33,11 +35,14 @@ const RightPanel: React.FC = () => {
   const currentArticleId = useGraphStore(s => s.currentArticleId);
   const detectedKeywords = useGraphStore(s => s.detectedKeywords);
   const matchedArticles = useGraphStore(s => s.matchedArticles);
+  const isSearching = useGraphStore(s => s.isSearching);
+  const searchError = useGraphStore(s => s.searchError);
   const keywords = useGraphStore(s => s.keywords);
   const addKeyword = useGraphStore(s => s.addKeyword);
   const removeKeyword = useGraphStore(s => s.removeKeyword);
   const editKeyword = useGraphStore(s => s.editKeyword);
   const resetKeywords = useGraphStore(s => s.resetKeywords);
+  const setScrollToArticleId = useGraphStore(s => s.setScrollToArticleId);
   const openTab = useUIStore(s => s.openTab);
 
   const [showKeywordMgr, setShowKeywordMgr] = useState(false);
@@ -47,9 +52,33 @@ const RightPanel: React.FC = () => {
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const handleArticleClick = useCallback((item: MatchedArticle) => {
+  const navigationRequest = useRef(0);
+  useEffect(() => {
+    const invalidate = () => { navigationRequest.current += 1; };
+    const unsubs = [
+      useUIStore.subscribe((s, p) => { if (s.activeTabId !== p.activeTabId || s.activeModule !== p.activeModule) invalidate(); }),
+      useRegulationStore.subscribe((s, p) => { if (s.currentFile?.id !== p.currentFile?.id) invalidate(); }),
+      useGraphStore.subscribe((s, p) => { if (s.currentArticleId !== p.currentArticleId) invalidate(); }),
+    ];
+    return () => { invalidate(); unsubs.forEach(unsub => unsub()); };
+  }, []);
+  const handleArticleClick = useCallback(async (item: MatchedArticle) => {
+    const request = ++navigationRequest.current;
+    const session = captureCompanySession();
+    const context = { file: useRegulationStore.getState().currentFile?.id, tab: useUIStore.getState().activeTabId, article: useGraphStore.getState().currentArticleId };
+    await useRegulationStore.getState().loadArticles(item.article.regulationFileId);
+    if (!isCompanySessionCurrent(session) || request !== navigationRequest.current
+      || context.file !== useRegulationStore.getState().currentFile?.id
+      || context.tab !== useUIStore.getState().activeTabId
+      || context.article !== useGraphStore.getState().currentArticleId) return;
+    const store = useRegulationStore.getState();
+    const file = store.regulationFiles.find(f => f.id === item.article.regulationFileId);
+    if (!file || !store.articlesMap[item.article.regulationFileId]?.some(a => a.id === item.article.id)) return;
+    // 校验完成后才同步导航，自身更新不会中断后续动作。
+    store.setCurrentFile(file);
     openTab(item.article.regulationFileId, item.regulationName);
-  }, [openTab]);
+    setScrollToArticleId(item.article.id);
+  }, [openTab, setScrollToArticleId]);
 
   const filtered = useMemo(
     () => activeFilter ? matchedArticles.filter(a => a.matchedKeywords.includes(activeFilter)) : matchedArticles,
@@ -92,12 +121,13 @@ const RightPanel: React.FC = () => {
           </button>
         </div>
         <p className="text-[11px] text-text-muted">
-          {currentArticleId
+          {searchError ? `检索失败：${searchError}` : isSearching ? '正在检索当前企业全库…' : currentArticleId
             ? `已检测到 ${detectedKeywords.length} 个引力关键词，找到 ${matchedArticles.length} 条关联条款`
             : '展开任意条款后自动检测关键词并检索关联条款'}
         </p>
       </div>
 
+      {currentArticleId && <p className="px-4 py-1 text-[10px] text-text-muted">全库关联：最多8个关键词，每词200条，展示前100条。</p>}
       {/* Keyword management panel */}
       {showKeywordMgr && (
         <div className="border-b border-border bg-bg-darkest p-3 flex-shrink-0">
@@ -181,6 +211,8 @@ const RightPanel: React.FC = () => {
               <p className="text-xs">在中间面板展开任意条款，<br />自动检测关键词并检索关联条款</p>
             </div>
           </div>
+        ) : searchError || isSearching ? (
+          <div className="p-6 text-xs text-text-muted">{searchError ? `检索失败：${searchError}` : '正在检索当前企业全库…'}</div>
         ) : matchedArticles.length === 0 ? (
           <div className="h-full flex items-center justify-center">
             <div className="text-center text-text-muted px-6">

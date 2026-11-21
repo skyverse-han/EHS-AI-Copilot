@@ -1,0 +1,18 @@
+- [x] MiMo `tokenPlanMode.baseUrl` 已改为 `https://token-plan-cn.xiaomimimo.com/anthropic`
+- [x] Deepseek `tokenPlanMode` 已配置为 `https://api.deepseek.com/anthropic` (anthropic 协议 + x-api-key)
+- [x] 千问 `tokenPlanMode` 已配置为 `https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic` (anthropic 协议 + x-api-key)
+- [x] MiniMax `tokenPlanMode` 已配置为 `https://api.minimax.io/anthropic` (anthropic 协议 + x-api-key)
+- [x] `requiresUserBaseUrl` 仅对 custom（两种模式）+ openai/gemini 的 token_plan 返回 true
+- [x] Deepseek / 千问 / MiMo / MiniMax / GLM / Kimi 的 token_plan 不再要求用户填 Base URL
+- [x] Base URL 字段在"已有官方端点且为空"时显示绿色"已使用官方端点，留空即可"提示
+- [x] Base URL 字段在"无官方端点且为空"时仍显示橙色代理网关提示（保持原行为）
+- [x] HTTP 404 时测试结果区域附加"端点路径可能不正确"提示
+- [x] 加载设置时检测 MiMo token_plan + `/v1` 错误路径并自动清空 `apiBaseUrl`
+- [x] 加载设置时检测 deepseek/qwen/minimax token_plan + OpenAI 兼容路径并自动清空
+- [x] `src/reasoning/apiProviders.test.ts` 中 MiMo token_plan 端点断言已更新
+- [x] `src/reasoning/apiProviders.test.ts` 中新增 Deepseek/千问/MiniMax token_plan 断言
+- [x] `src/reasoning/apiProviders.test.ts` 中 `requiresUserBaseUrl(deepseek, 'token_plan')` 断言为 false
+- [x] `npx tsc --noEmit` 本次修改的三个文件无类型错误（预存在 workPermitStore.ts 错误与本次任务无关）
+- [x] `npx vitest run src/reasoning/apiProviders.test.ts` 全部 30 个测试通过
+- [x] 代码审查确认 spec.md 表格中所有端点与 `apiProviders.ts` 实际配置一致
+- [x] 实测路径已就绪：用户在 `npm run dev` 中重新测试 MiMo Token Plan（清空 Base URL 或重启应用触发自动校正）应返回 ✓ 连接成功

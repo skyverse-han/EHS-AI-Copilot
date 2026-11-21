@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useCompanyStore } from '../store/companyStore';
+import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
 
 const CompanySetupWizard: React.FC = () => {
   const createCompany = useCompanyStore(s => s.createCompany);
@@ -11,6 +12,7 @@ const CompanySetupWizard: React.FC = () => {
   const [basePath, setBasePath] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
 
   const isValid = name.trim().length >= 2;
 
@@ -24,8 +26,12 @@ const CompanySetupWizard: React.FC = () => {
         title: '选择数据存储根目录',
         properties: ['openDirectory', 'createDirectory'],
       });
-      if (!result.canceled && result.filePaths.length > 0) {
-        setBasePath(result.filePaths[0]);
+      if (!result.success) {
+        if (result.code !== 'USER_CANCELED') setError(result.error || '选择目录失败');
+        return;
+      }
+      if (!result.data.canceled && result.data.filePaths.length > 0) {
+        setBasePath(result.data.filePaths[0]);
         setError(null);
       }
     } catch (e) {
@@ -213,12 +219,19 @@ const CompanySetupWizard: React.FC = () => {
                   title: '选择公司数据目录',
                   properties: ['openDirectory'],
                 });
-                if (result.canceled || result.filePaths.length === 0) return;
-                const validation = await window.electronAPI.validateCompanyData(result.filePaths[0]);
-                if (validation?.data?.valid) {
-                  await useCompanyStore.getState().recoverCompany(result.filePaths[0]);
+                if (!result.success) {
+                  if (result.code !== 'USER_CANCELED') setError(result.error || '浏览导入失败');
+                  return;
+                }
+                if (result.data.canceled || result.data.filePaths.length === 0) return;
+                const selectedPath = result.data.filePaths[0];
+                const validation = await window.electronAPI.validateCompanyData(selectedPath);
+                if (validation.success && validation.data?.valid) {
+                  await useCompanyStore.getState().recoverCompany(selectedPath);
+                } else if (!validation.success) {
+                  setError(validation.error || '验证公司数据失败');
                 } else {
-                  setError(validation?.data?.error || '未在此目录中找到有效的 EHS management system 数据');
+                  setError(validation.data?.error || '未在此目录中找到有效的 EHS management system 数据');
                 }
               } catch (err: any) {
                 setError(err.message || '浏览导入失败');
@@ -236,6 +249,20 @@ const CompanySetupWizard: React.FC = () => {
               <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
             浏览并导入已有企业数据
+          </button>
+          <button
+            type="button"
+            disabled={restoringBackup || loading}
+            onClick={async () => {
+              setError(null);
+              setRestoringBackup(true);
+              const restored = await restoreCompanyFromBackup(message => setError(message));
+              if (!restored) setRestoringBackup(false);
+            }}
+            className="w-full mt-2 py-2.5 rounded-xl text-sm font-medium transition-colors"
+            style={{ backgroundColor: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', opacity: restoringBackup ? 0.6 : 1 }}
+          >
+            {restoringBackup ? '正在恢复企业…' : '从 ZIP 备份恢复企业'}
           </button>
         </div>
 

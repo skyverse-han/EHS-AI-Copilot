@@ -2,6 +2,6 @@ import React from 'react';
 
 export const EmptyState: React.FC = () => {
   return (
-    <p className="text-xs text-text-muted">点击"执行推理"分析此条款的合规性</p>
+    <p className="text-xs text-text-muted">生成一份带法规引用和企业证据来源的候选建议；最终评价需要人工确认。</p>
   );
 };

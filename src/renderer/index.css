@@ -215,6 +215,45 @@ code {
   box-shadow: 0 0 0 2px var(--bg-darkest), 0 0 0 4px var(--accent-primary);
 }
 
+/* Article highlight animation for gravity navigation */
+@keyframes glow-highlight {
+  0%   { box-shadow: 0 0 0 2px var(--accent-primary), 0 0 16px rgba(217,119,87,0.5); }
+  60%  { box-shadow: 0 0 0 2px var(--accent-primary), 0 0 16px rgba(217,119,87,0.5); }
+  100% { box-shadow: 0 0 0 0px transparent, 0 0 0px transparent; }
+}
+.animate-glow-highlight {
+  animation: glow-highlight 2.5s ease-out forwards;
+}
+
+/* Report content rendering */
+.report-content table th {
+  background-color: var(--bg-dark);
+  font-weight: 600;
+  color: var(--text-heading);
+}
+.report-content table td,
+.report-content table th {
+  border-color: var(--border);
+}
+
+/* Professional report document */
+.report-document {
+  font-size: 14px;
+  line-height: 1.75;
+}
+.report-document table {
+  font-size: 13px;
+}
+.report-document table th {
+  font-size: 12px;
+  letter-spacing: 0.025em;
+}
+
+/* Border-l-3 utility (not in default Tailwind) */
+.border-l-3 {
+  border-left-width: 3px;
+}
+
 /* Selection color */
 ::selection {
   background: rgba(217, 119, 87, 0.3);

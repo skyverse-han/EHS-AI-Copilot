@@ -1,8 +1,9 @@
 import path from 'path';
 import fs from 'fs-extra';
 import log from 'electron-log';
-import { getDB } from '../db/database';
+import { getDB, getDBPath } from '../db/database';
 import { getSetting } from '../db/settings';
+import { getVaultArtifactRelativePaths } from './vaultPaths';
 
 function debounce(fn: (...args: any[]) => void, ms: number) {
   let timer: NodeJS.Timeout | null = null;
@@ -132,8 +133,15 @@ unjudgedCount: ${unjudgedCount}
   return md;
 }
 
-export async function syncRegulationToVault(regulationFileId: string): Promise<void> {
-  const vaultPath = getSetting('vaultPath');
+export interface VaultSyncContext {
+  /** Captured at scheduling time so a later company switch cannot read the new DB. */
+  dataPath?: string;
+  vaultPath?: string;
+  companyId?: string | null;
+}
+
+export async function syncRegulationToVault(regulationFileId: string, context: VaultSyncContext = {}): Promise<void> {
+  const vaultPath = context.vaultPath || getSetting('vaultPath');
   if (!vaultPath) return;
 
   // 验证 vault 路径不包含遍历
@@ -143,10 +151,22 @@ export async function syncRegulationToVault(regulationFileId: string): Promise<v
     return;
   }
 
+  let ownedDb: any = null;
   try {
-    const db = getDB();
+    // Normal calls run against the active connection. A queued task that
+    // survives a company transition opens the captured database read-only and
+    // therefore cannot accidentally write the new company's Vault.
+    let db: any = getDB();
+    if (context.dataPath && path.resolve(context.dataPath) !== path.resolve(getDBPath())) {
+      const Database = require('better-sqlite3');
+      ownedDb = new Database(path.join(context.dataPath, 'compliance-vault.db'), { readonly: true });
+      db = ownedDb;
+    }
     const file: any = db.prepare('SELECT * FROM regulation_files WHERE id = ?').get(regulationFileId);
-    if (!file) return;
+    if (!file) {
+      ownedDb?.close();
+      return;
+    }
 
     const articles: any[] = db.prepare('SELECT * FROM articles WHERE regulation_file_id = ? ORDER BY rowid').all(regulationFileId);
 
@@ -155,32 +175,127 @@ export async function syncRegulationToVault(regulationFileId: string): Promise<v
     await fs.ensureDir(regDir);
     await fs.ensureDir(assessDir);
 
-    // 严格文件名白名单：仅保留中文、字母、数字、空格、连字符、下划线
-    const safeName = file.regulation_name
-      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-      .replace(/\.\./g, '_')
-      .replace(/[^a-zA-Z0-9一-鿿\-_ ]/g, '_')
-      .substring(0, 200);
-
+    const companyId = context.companyId ?? getCompanyId(db);
+    const artifactPaths = getVaultArtifactRelativePaths(file.regulation_name, String(file.id), companyId);
     const regMd = generateRegulationMarkdown(file, articles);
-    await fs.writeFile(path.join(regDir, `${safeName}.md`), regMd, 'utf-8');
+    await fs.writeFile(path.join(vaultPath, ...artifactPaths.regulation.split('/')), regMd, 'utf-8');
 
     const assessMd = generateAssessmentMarkdown(file, articles);
-    await fs.writeFile(path.join(assessDir, `${safeName}-评价.md`), assessMd, 'utf-8');
+    await fs.writeFile(path.join(vaultPath, ...artifactPaths.assessment.split('/')), assessMd, 'utf-8');
 
     log.info(`Vault 同步完成: ${file.regulation_name}`);
   } catch (error) {
     log.error('Vault 同步失败:', error);
+    throw error;
+  } finally {
+    try { ownedDb?.close(); } catch {}
   }
 }
 
-const debouncedSync = debounce(syncRegulationToVault, 2000);
-
-export function scheduleVaultSync(regulationFileId: string) {
-  debouncedSync(regulationFileId);
+interface PendingSync {
+  key: string;
+  regulationFileId: string;
+  context: VaultSyncContext;
+  timer: NodeJS.Timeout;
 }
 
-export async function syncVaultImmediate(regulationFileId: string) {
-  debouncedSync.cancel();
-  await syncRegulationToVault(regulationFileId);
+const pending = new Map<string, PendingSync>();
+const active = new Set<Promise<void>>();
+let flushPromise: Promise<void> | null = null;
+
+function getCompanyId(db: any): string | null {
+  try {
+    const row = db.prepare('SELECT id FROM companies ORDER BY updated_at DESC LIMIT 1').get() as { id?: unknown } | undefined;
+    return typeof row?.id === 'string' && row.id.trim()
+      ? row.id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function captureContext(): VaultSyncContext {
+  const dataPath = getDBPath();
+  const db = getDB();
+  return {
+    dataPath: dataPath || undefined,
+    vaultPath: getSetting('vaultPath') || undefined,
+    companyId: getCompanyId(db),
+  };
+}
+
+function syncKey(regulationFileId: string, context: VaultSyncContext): string {
+  return `${context.companyId || ''}\0${path.resolve(context.dataPath || '')}\0${path.resolve(context.vaultPath || '')}\0${regulationFileId}`;
+}
+
+function runPending(item: PendingSync): void {
+  if (pending.get(item.key) === item) pending.delete(item.key);
+  let task: Promise<void>;
+  task = syncRegulationToVault(item.regulationFileId, item.context)
+    .catch(error => {
+      log.error('Vault 队列同步失败，稍后重试:', error);
+      if (!pending.has(item.key)) {
+        let retry: PendingSync;
+        const timer = setTimeout(() => runPending(retry), 2_000);
+        retry = { ...item, timer };
+        pending.set(item.key, retry);
+      }
+      throw error;
+    })
+    .finally(() => active.delete(task));
+  active.add(task);
+}
+
+export function scheduleVaultSync(regulationFileId: string): void {
+  const context = captureContext();
+  if (!context.dataPath || !context.vaultPath) return;
+  const key = syncKey(regulationFileId, context);
+  const previous = pending.get(key);
+  if (previous) clearTimeout(previous.timer);
+  let item: PendingSync;
+  const timer = setTimeout(() => runPending(item), 2000);
+  item = { key, regulationFileId, context, timer };
+  pending.set(key, item);
+}
+
+/** Run all queued files before closing/switching a company. */
+export async function flushVaultSync(): Promise<void> {
+  if (flushPromise) return flushPromise;
+  flushPromise = (async () => {
+    // Drain until both collections remain empty after every async write. A
+    // mutation can schedule the same file again while an earlier sync runs.
+    while (pending.size > 0 || active.size > 0) {
+      const items = [...pending.values()];
+      for (const item of items) {
+        clearTimeout(item.timer);
+        runPending(item);
+      }
+      const writes = [...active];
+      if (writes.length > 0) {
+        const results = await Promise.allSettled(writes);
+        const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      }
+    }
+  })().finally(() => {
+    flushPromise = null;
+  });
+  return flushPromise;
+}
+
+/** Cancel timers without dropping already-running writes. */
+export function cancelVaultSync(): void {
+  for (const item of pending.values()) clearTimeout(item.timer);
+  pending.clear();
+}
+
+export async function syncVaultImmediate(regulationFileId: string): Promise<void> {
+  const context = captureContext();
+  const key = syncKey(regulationFileId, context);
+  const item = pending.get(key);
+  if (item) {
+    clearTimeout(item.timer);
+    pending.delete(key);
+  }
+  await syncRegulationToVault(regulationFileId, context);
 }

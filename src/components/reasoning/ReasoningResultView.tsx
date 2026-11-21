@@ -1,65 +1,87 @@
 import React from 'react';
-import { ReasoningResult } from '../../types';
-import { ConfidenceBar } from './ConfidenceBar';
+import type { GroundedReasoningResult } from '../../contracts/grounding';
 import { ReasoningControls } from './ReasoningControls';
 
 interface ReasoningResultViewProps {
-  result: ReasoningResult;
+  result: GroundedReasoningResult;
   onAdopt: () => void;
   onReReason: () => void;
   onSkip: () => void;
+  actionBusy?: boolean;
 }
 
-export const ReasoningResultView: React.FC<ReasoningResultViewProps> = ({ 
-  result, 
-  onAdopt, 
-  onReReason, 
-  onSkip 
-}) => {
+function sourceLocation(anchor?: GroundedReasoningResult['citations'][number]['sourceAnchor']): string {
+  if (!anchor) return '';
+  if (anchor.kind === 'pdf') return `PDF 第 ${anchor.pageStart}${anchor.pageEnd !== anchor.pageStart ? `–${anchor.pageEnd}` : ''} 页`;
+  return `DOCX 第 ${anchor.paragraphStart}${anchor.paragraphEnd !== anchor.paragraphStart ? `–${anchor.paragraphEnd}` : ''} 段`;
+}
+
+export const ReasoningResultView: React.FC<ReasoningResultViewProps> = ({ result, onAdopt, onReReason, onSkip, actionBusy = false }) => {
+  const canAdopt = result.conclusion !== null
+    && result.citations.length > 0
+    && result.evidence.some(item => item.note.trim().length > 0)
+    && result.userAction === null;
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-text-secondary">结论：</span>
-        <span className={`font-medium ${
-          result.conclusion === true ? 'text-success' :
-          result.conclusion === false ? 'text-danger' : 'text-warning'
-        }`}>
-          {result.conclusion === true ? '✅ 合规' :
-           result.conclusion === false ? '❌ 不合规' : '⚠️ 需人工复核'}
-        </span>
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-text-secondary">AI 候选建议：</span>
+        <strong className={result.conclusion === true ? 'text-success' : result.conclusion === false ? 'text-danger' : 'text-warning'}>
+          {result.conclusion === true ? '建议合规' : result.conclusion === false ? '建议不合规' : '信息不足，待人工复核'}
+        </strong>
+        <span className="rounded bg-warning/10 px-2 py-0.5 text-xs text-warning">建议不等于最终评价</span>
+        {result.userAction && <span className="text-xs text-text-muted">（记录状态：{result.userAction}）</span>}
       </div>
+      <p className="text-xs text-text-muted">
+        {result.modelUsed === 'api' ? `API ${result.modelId}` : '离线关键词检索'}；
+        文本检索相关度 {result.textRetrievalScore}% 只帮助查找相似条款，不代表合规概率。
+      </p>
 
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-text-secondary">置信度：</span>
-        <ConfidenceBar value={result.confidence} />
-      </div>
+      {result.citations.length > 0 && <section>
+        <h5 className="mb-1 text-xs font-semibold text-text-secondary">法规引用快照</h5>
+        <ul className="space-y-1.5">
+          {result.citations.map(citation => <li key={citation.articleId} className="rounded-lg border border-border p-2 text-xs">
+            <div className="font-medium text-text-primary">
+              《{citation.regulationName}》{citation.articleNumber}{citation.title ? ` · ${citation.title}` : ''}
+              {sourceLocation(citation.sourceAnchor) && <span className="ml-1 text-text-muted">({sourceLocation(citation.sourceAnchor)})</span>}
+            </div>
+            <div className="mt-1 text-text-secondary">来源 ID: {citation.articleId} · 内容 SHA-256: {citation.contentHash}</div>
+            <p className="mt-1 whitespace-pre-wrap text-text-muted">{citation.content}</p>
+          </li>)}
+        </ul>
+      </section>}
 
-      {result.requiresManualReview && (
-        <div className="bg-warning/10 border border-warning/20 rounded-xl p-3 text-xs text-warning">
-          建议人工复核此条款
-        </div>
-      )}
+      {result.evidence.length > 0 && <section>
+        <h5 className="mb-1 text-xs font-semibold text-text-secondary">目标条款证据元数据和人工备注</h5>
+        <p className="mb-1 text-xs text-text-muted">系统没有读取附件正文；附件存在本身不证明要求已落实。</p>
+        <ul className="space-y-1.5">
+          {result.evidence.map(item => <li key={item.id} className="rounded-lg border border-border p-2 text-xs">
+            <div className="font-medium text-text-primary">{item.fileName} · {item.byteSize} 字节</div>
+            <div className="break-all text-text-muted">Evidence ID: {item.id} · SHA-256: {item.sha256}</div>
+            <div className="mt-1 text-text-secondary">人工备注：{item.note.trim() || '未填写'}</div>
+          </li>)}
+        </ul>
+      </section>}
 
-      <div className="text-sm">
-        <span className="text-text-secondary">推理链路：</span>
-        <ol className="mt-1.5 space-y-1 list-decimal list-inside text-xs text-text-secondary font-mono">
-          {(Array.isArray(result.logicChain) ? result.logicChain : [result.logicChain]).map((step: string, i: number) => (
-            <li key={i}>{step}</li>
-          ))}
+      {result.logicChain.length > 0 && <section>
+        <h5 className="mb-1 text-xs font-semibold text-text-secondary">建议依据</h5>
+        <ol className="list-inside list-decimal space-y-1 text-xs text-text-secondary">
+          {result.logicChain.map((step, index) => <li key={index}>{step}</li>)}
         </ol>
-      </div>
-
-      {result.sourceReference && (
-        <div className="text-sm">
-          <span className="text-text-secondary">来源条款：</span>
-          <span className="ml-1" style={{ color: 'var(--accent-primary)' }}>
-            《{result.sourceReference.regulationName}》{result.sourceReference.articleNumber}
-          </span>
-          <span className="text-text-muted ml-1">（相似度 {result.sourceReference.similarity}%）</span>
-        </div>
-      )}
-
-      <ReasoningControls onAdopt={onAdopt} onReReason={onReReason} onSkip={onSkip} />
+      </section>}
+      {result.missingInformation.length > 0 && <section className="rounded-lg border border-warning/20 bg-warning/10 p-2">
+        <h5 className="mb-1 text-xs font-semibold text-warning">仍缺少的信息</h5>
+        <ul className="list-inside list-disc space-y-1 text-xs text-text-secondary">
+          {result.missingInformation.map((item, index) => <li key={index}>{item}</li>)}
+        </ul>
+      </section>}
+      {result.recommendedActions.length > 0 && <section>
+        <h5 className="mb-1 text-xs font-semibold text-text-secondary">可供人工参考的措施</h5>
+        <ul className="list-inside list-disc space-y-1 text-xs text-text-secondary">
+          {result.recommendedActions.map((item, index) => <li key={index}>{item}</li>)}
+        </ul>
+      </section>}
+      <ReasoningControls onAdopt={onAdopt} onReReason={onReReason} onSkip={onSkip} canAdopt={canAdopt} actionTaken={result.userAction !== null} actionBusy={actionBusy} />
     </div>
   );
 };

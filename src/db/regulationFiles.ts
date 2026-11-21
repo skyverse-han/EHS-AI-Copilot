@@ -1,5 +1,7 @@
 import { getDB } from './database';
 import { RegulationFile } from '../types';
+import { calculateComplianceStats } from '../domain/compliance';
+import { removeArticlesFromSearchIndex, refreshSearchIndexForRegulation } from './search';
 
 function rowToFile(row: any): RegulationFile {
   return {
@@ -12,6 +14,7 @@ function rowToFile(row: any): RegulationFile {
     publishOrg: row.publish_org,
     publishDate: row.publish_date,
     effectiveDate: row.effective_date,
+    sourceUrl: row.source_url ?? null,
     articleCount: row.article_count,
     categoryId: row.category_id || null,
     categoryName: row.category_name || null,
@@ -54,14 +57,14 @@ export function insertRegulationFile(file: RegulationFile): void {
   db.prepare(`
     INSERT INTO regulation_files (
       id, file_name, file_type, upload_time, vault_file_path,
-      regulation_name, publish_org, publish_date, effective_date,
+      regulation_name, publish_org, publish_date, effective_date, source_url,
       article_count, category_id, category_confidence, category_manually_set,
       compliance_rate, compliant_count, non_compliant_count,
       not_applicable_count, unjudged_count, auto_judged_count, manual_judged_count
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     file.id, file.fileName, file.fileType, file.uploadTime, file.vaultFilePath,
-    file.regulationName, file.publishOrg, file.publishDate, file.effectiveDate,
+    file.regulationName, file.publishOrg, file.publishDate, file.effectiveDate, file.sourceUrl || null,
     file.articleCount, file.categoryId, file.categoryConfidence, file.categoryManuallySet ? 1 : 0,
     file.complianceRate, file.compliantCount, file.nonCompliantCount,
     file.notApplicableCount || 0, file.unjudgedCount, file.autoJudgedCount, file.manualJudgedCount
@@ -72,50 +75,66 @@ export function updateRegulationFile(file: RegulationFile): void {
   const db = getDB();
   db.prepare(`
     UPDATE regulation_files SET
-      regulation_name = ?, publish_org = ?, publish_date = ?, effective_date = ?,
+      regulation_name = ?, publish_org = ?, publish_date = ?, effective_date = ?, source_url = ?,
       article_count = ?, category_id = ?, category_confidence = ?, category_manually_set = ?,
       compliance_rate = ?, compliant_count = ?, non_compliant_count = ?,
       not_applicable_count = ?, unjudged_count = ?, auto_judged_count = ?, manual_judged_count = ?
     WHERE id = ?
   `).run(
-    file.regulationName, file.publishOrg, file.publishDate, file.effectiveDate,
+    file.regulationName, file.publishOrg, file.publishDate, file.effectiveDate, file.sourceUrl || null,
     file.articleCount, file.categoryId, file.categoryConfidence, file.categoryManuallySet ? 1 : 0,
     file.complianceRate, file.compliantCount, file.nonCompliantCount,
     file.notApplicableCount || 0, file.unjudgedCount, file.autoJudgedCount, file.manualJudgedCount,
     file.id
   );
+  refreshSearchIndexForRegulation(file.id);
+}
+
+function assertNotVersionMember(id: string): void {
+  if (getDB().prepare('SELECT 1 FROM regulation_version_members WHERE file_id = ?').get(id)) {
+    throw Object.assign(new Error('该法规已纳入版本历史，不能删除。'), { code: 'INVALID_PARAMS' });
+  }
 }
 
 export function deleteRegulationFile(id: string): void {
   const db = getDB();
-  db.prepare('DELETE FROM regulation_files WHERE id = ?').run(id);
+  const transaction = db.transaction(() => {
+    assertNotVersionMember(id);
+    db.prepare(`
+      UPDATE document_import_jobs SET status = 'needs_review', progress = 1,
+        stage = NULL, error = '法规已删除，请复核文档后重新确认入库',
+        regulation_file_id = NULL, attempt = attempt + 1, updated_at = ?
+      WHERE regulation_file_id = ? AND status = 'completed'
+    `).run(Date.now(), id);
+    removeArticlesFromSearchIndex(id);
+    db.prepare('DELETE FROM regulation_files WHERE id = ?').run(id);
+  });
+  transaction();
 }
 
 export function deleteRegulationFilesByIds(ids: string[]): void {
   const db = getDB();
   const stmt = db.prepare('DELETE FROM regulation_files WHERE id = ?');
   const txn = db.transaction((ids: string[]) => {
-    for (const id of ids) stmt.run(id);
+    for (const id of ids) assertNotVersionMember(id);
+    for (const id of ids) {
+      db.prepare(`
+        UPDATE document_import_jobs SET status = 'needs_review', progress = 1,
+          stage = NULL, error = '法规已删除，请复核文档后重新确认入库',
+          regulation_file_id = NULL, attempt = attempt + 1, updated_at = ?
+        WHERE regulation_file_id = ? AND status = 'completed'
+      `).run(Date.now(), id);
+      removeArticlesFromSearchIndex(id);
+      stmt.run(id);
+    }
   });
   txn(ids);
 }
 
 export function updateRegulationStats(regulationFileId: string): void {
   const db = getDB();
-  const stats: any = db.prepare(`
-    SELECT
-      COUNT(*) as total,
-      SUM(CASE WHEN is_compliant = 1 THEN 1 ELSE 0 END) as compliant,
-      SUM(CASE WHEN is_compliant = 0 THEN 1 ELSE 0 END) as non_compliant,
-      SUM(CASE WHEN is_compliant IS NULL AND judgment_method != 'not_applicable' THEN 1 ELSE 0 END) as unjudged,
-      SUM(CASE WHEN judgment_method = 'not_applicable' THEN 1 ELSE 0 END) as not_applicable,
-      SUM(CASE WHEN judgment_method = 'auto' THEN 1 ELSE 0 END) as auto_judged,
-      SUM(CASE WHEN judgment_method = 'manual' THEN 1 ELSE 0 END) as manual_judged
-    FROM articles WHERE regulation_file_id = ?
-  `).get(regulationFileId);
-
-  const applicableCount = stats.total - (stats.not_applicable || 0);
-  const complianceRate = applicableCount > 0 ? ((stats.compliant || 0) / applicableCount) * 100 : 0;
+  const rows = db.prepare('SELECT * FROM articles WHERE regulation_file_id = ? ORDER BY rowid').all(regulationFileId) as any[];
+  const stats = calculateComplianceStats(rows);
 
   db.prepare(`
     UPDATE regulation_files SET
@@ -124,10 +143,14 @@ export function updateRegulationStats(regulationFileId: string): void {
       manual_judged_count = ?, compliance_rate = ?
     WHERE id = ?
   `).run(
-    stats.total, stats.compliant || 0, stats.non_compliant || 0,
-    stats.not_applicable || 0, stats.unjudged || 0, stats.auto_judged || 0,
-    stats.manual_judged || 0, complianceRate, regulationFileId
+    stats.total, stats.compliant, stats.nonCompliant,
+    stats.notApplicable, stats.unjudged, stats.autoJudged,
+    stats.manualJudged, stats.complianceRate, regulationFileId
   );
+}
+
+export function updateRegulationSearchIndex(regulationFileId: string): void {
+  refreshSearchIndexForRegulation(regulationFileId);
 }
 
 export function updateFileCategory(fileId: string, categoryId: string): void {

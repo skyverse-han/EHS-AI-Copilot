@@ -1,9 +1,15 @@
+import { useRegulationStore } from '../../store/regulationStore';
+import { subscribeCompanySession } from '../../renderer/api/companySession';
+import CreateOrder from '../remediation/CreateOrder';
 import React, { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { createPortal } from 'react-dom';
 import { RegulationArticle } from '../../types';
+import { useGraphStore } from '../../store/graphStore';
 import ReasoningPanel from '../ReasoningPanel';
 import { toast, ConfirmDialog } from '../ui';
+import ArticleEvidencePanel from '../documents/ArticleEvidencePanel';
+import ArticleSourcePanel from '../documents/ArticleSourcePanel';
 
 interface ArticleTableProps {
   articles: RegulationArticle[];
@@ -15,6 +21,7 @@ interface ArticleTableProps {
   onBatchUpdateStatus?: (articleIds: string[], status: boolean | null | 'not_applicable') => void;
   onExportExcel?: () => void;
   onArticleExpand?: (articleId: string | null) => void;
+  scrollToArticleId?: string | null;
 }
 
 const VIRTUAL_ROW_BASE_STYLE: React.CSSProperties = {
@@ -30,8 +37,12 @@ const CONTENT_MIN_WIDTH_STYLE: React.CSSProperties = {
 };
 
 const ArticleTable: React.FC<ArticleTableProps> = ({
-  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel, onArticleExpand
+  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel, onArticleExpand, scrollToArticleId
 }) => {
+  const [remediationArticle, setRemediationArticle] = React.useState<string | null>(null);
+  const currentFileId = useRegulationStore(s => s.currentFile?.id);
+  useEffect(() => { setRemediationArticle(null); }, [currentFileId]);
+  useEffect(() => subscribeCompanySession(() => setRemediationArticle(null)), []);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteValue, setNoteValue] = useState('');
@@ -46,8 +57,10 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
     open: false, title: '', message: '', onConfirm: () => {},
   });
   const parentRef = useRef<HTMLDivElement>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const setScrollToArticleId = useGraphStore(s => s.setScrollToArticleId);
 
-  const filteredArticles = articles.filter(a => {
+  const filteredArticles = React.useMemo(() => articles.filter(a => {
     switch (filter) {
       case 'compliant': return a.isCompliant === true;
       case 'non-compliant': return a.isCompliant === false;
@@ -55,7 +68,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
       case 'pending': return a.isCompliant === null;
       default: return true;
     }
-  });
+  }), [articles, filter]);
 
   const allSelected = filteredArticles.length > 0 && filteredArticles.every(a => selectedIds.has(a.id));
   const someSelected = filteredArticles.some(a => selectedIds.has(a.id));
@@ -87,17 +100,40 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
   const virtualizer = useVirtualizer({
     count: filteredArticles.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 72, // simple base estimate; real height from measureElement
+    estimateSize: () => 72,
     overscan: 10,
+    getItemKey: (index) => filteredArticles[index].id,
   });
 
-  // Re-measure after DOM updates when expand/collapse changes
   useEffect(() => {
     requestAnimationFrame(() => virtualizer.measure());
-  }, [expandedId]);
+  }, [expandedId, filteredArticles.length, virtualizer]);
+
+  // Scroll to article and highlight when scrollToArticleId changes
+  useEffect(() => {
+    if (!scrollToArticleId) return;
+    const idx = filteredArticles.findIndex(a => a.id === scrollToArticleId);
+    if (idx === -1) {
+      setScrollToArticleId(null);
+      return;
+    }
+
+    let highlightTimer: ReturnType<typeof setTimeout>;
+    const scrollTimer = setTimeout(() => {
+      virtualizer.scrollToIndex(idx, { align: 'center' });
+      setHighlightedId(scrollToArticleId);
+      setScrollToArticleId(null);
+      highlightTimer = setTimeout(() => setHighlightedId(null), 2500);
+    }, 150);
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(highlightTimer);
+    };
+  }, [scrollToArticleId, filteredArticles, virtualizer, setScrollToArticleId]);
 
   return (
     <div className="h-full flex flex-col">
+      {remediationArticle && createPortal(<CreateOrder key={remediationArticle} sourceKind="article" sourceId={remediationArticle} onClose={() => setRemediationArticle(null)} />, document.body)}
       {/* Filter tabs + Add button */}
       <div className="flex items-center gap-2 px-5 py-2.5 border-b border-border bg-bg-card/30 flex-shrink-0">
         {([
@@ -211,6 +247,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
             const isExpanded = expandedId === article.id;
             const isSelected = selectedIds.has(article.id);
             const isEditingContent = editingContentId === article.id;
+            const isHighlighted = highlightedId === article.id;
 
             return (
               <div key={article.id} data-index={virtualRow.index}
@@ -220,7 +257,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                   transform: `translateY(${virtualRow.start}px)`,
                 }}>
                 {/* Main row */}
-                <div className={`flex items-start px-5 py-3 mx-2 my-1 rounded-xl bg-bg-card/40 border border-transparent hover:border-border/30 hover:bg-bg-hover/30 transition-all ${isExpanded ? 'bg-bg-active/30' : ''} ${isSelected ? 'bg-accent-primary/5' : ''}`}>
+                <div className={`flex items-start px-5 py-3 mx-2 my-1 rounded-xl bg-bg-card/40 border transition-all ${isHighlighted ? 'animate-glow-highlight border-accent-primary' : 'border-transparent hover:border-border/30 hover:bg-bg-hover/30'} ${isExpanded ? 'bg-bg-active/30' : ''} ${isSelected ? 'bg-accent-primary/5' : ''}`}>
                   <div className="w-8 flex-shrink-0 flex items-center justify-center pt-1">
                     <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(article.id)}
                       className="w-3.5 h-3.5 rounded border-border accent-accent-primary cursor-pointer" onClick={e => e.stopPropagation()} />
@@ -243,7 +280,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                     )}
                   </div>
                   <div className="w-24 flex-shrink-0 flex justify-center pt-0.5">
-                    <StatusDropdown current={article.isCompliant} onChange={(val) => onUpdateStatus(article.id, val)} />
+                    <div><StatusDropdown current={article.isCompliant} onChange={(val) => onUpdateStatus(article.id, val)} />{article.isCompliant === false && <button onClick={() => setRemediationArticle(article.id)}>创建整改工单</button>}</div>
                   </div>
                   <div className="w-36 flex-shrink-0 pl-2 pt-0.5">
                     {editingNoteId === article.id ? (
@@ -282,6 +319,10 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                 {isExpanded && (
                   <div className="bg-bg-dark/40 rounded-lg mt-2 mx-2 mb-1 animate-in">
                     <ReasoningPanel article={article} />
+                    <ArticleSourcePanel article={article} />
+                    <div className="px-4 pb-4">
+                      <ArticleEvidencePanel articleId={article.id} />
+                    </div>
                   </div>
                 )}
               </div>

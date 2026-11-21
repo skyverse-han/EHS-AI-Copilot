@@ -14,8 +14,12 @@ const VaultSetup: React.FC = () => {
         title: '选择数据存储路径',
         properties: ['openDirectory'],
       });
-      if (!result.canceled && result.filePaths.length > 0) {
-        setVaultPath(result.filePaths[0]);
+      if (!result.success) {
+        if (result.code !== 'USER_CANCELED') console.error('选择路径失败:', result.error);
+        return;
+      }
+      if (!result.data.canceled && result.data.filePaths.length > 0) {
+        setVaultPath(result.data.filePaths[0]);
       }
     } catch (error) {
       console.error('选择路径失败:', error);

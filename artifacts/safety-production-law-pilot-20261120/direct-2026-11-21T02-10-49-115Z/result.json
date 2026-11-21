@@ -1,0 +1,111 @@
+{
+  "steps": [
+    {
+      "text": "2021 自动草稿的 119 条正文、偏移与原页范围符合独立基准",
+      "elapsedMs": 1691
+    },
+    {
+      "text": "2021 PDF 实际上传并核对入库 119条",
+      "elapsedMs": 2346
+    },
+    {
+      "text": "2026 自动草稿的 119 条正文、偏移与原页范围符合独立基准",
+      "elapsedMs": 3413
+    },
+    {
+      "text": "2026 PDF 实际上传并核对入库 119条",
+      "elapsedMs": 4016
+    },
+    {
+      "text": "验证 118 条相同，仅第八条修改。制造企业演练标记第八条不涉及。",
+      "elapsedMs": 7159
+    },
+    {
+      "text": "2026-11-05 界面按日期选版、导出 Markdown 通过",
+      "elapsedMs": 7344
+    },
+    {
+      "text": "2026-11-20 界面按日期选版、导出 Markdown 通过",
+      "elapsedMs": 7485
+    }
+  ],
+  "pageErrors": [],
+  "warnings": [
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Pl2b2g9v.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Pl2b2g9v.js:56:20914)",
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Pl2b2g9v.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-Pl2b2g9v.js:56:20914)"
+  ],
+  "drafts": {
+    "2021": {
+      "metadata": {
+        "regulationName": "中华人民共和国安全生产法",
+        "publishOrg": "2002 年 6 月 29 日第九届全国人民代表大会常务委员\n会第二十八次会议通过 根据 2009 年 8 月 27 日第十一届全\n国人民代表大会常务委员会第十次会议《关于修改部分法律\n的决定》第一次修正 根据 2014 年 8 月 31 日第十二届全国\n人民代表大会常务委员会第十次会议《关于修改<中华人民\n共和国安全生产法>的决定》第二次修正 根据 2021 年 6 月\n10 日第十三届全国人民代表大会常务委员会第二十九次会\n议《关于修改<中华人民共和国安全生产法>的决定》第三次\n修正",
+        "publishDate": null,
+        "effectiveDate": null
+      },
+      "count": 119,
+      "mismatches": 0
+    },
+    "2026": {
+      "metadata": {
+        "regulationName": "中华人民共和国安全生产法",
+        "publishOrg": "2002 年 6 月 29 日第九届全国人民代表大会常务委员\n会第二十八次会议通过 根据 2009 年 8 月 27 日第十一\n届全国人民代表大会常务委员会第十次会议《关于修改\n部分法律的决定》第一次修正 根据 2014 年 8 月 31 日\n第十二届全国人民代表大会常务委员会第十次会议《关\n于修改〈中华人民共和国安全生产法〉的决定》第二次\n修正 根据 2021 年 6 月 10 日第十三届全国人民代表大\n会常务委员会第二十九次会议《关于修改〈中华人民共\n和国安全生产法〉的决定》第三次修正 根据 2026 年\n11 月 6 日第十四届全国人民代表大会常务委员会第二十\n五次会议《关于修改<中华人民共和国突发事件应对法>\n等十五部法律的决定》第四次修正",
+        "publishDate": null,
+        "effectiveDate": null
+      },
+      "count": 119,
+      "mismatches": 0
+    }
+  },
+  "runtime": {
+    "userData": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\compliancevault-law-pilot-D86MCo\\userData"
+  },
+  "reviewedMode": false,
+  "verifyDirect": true,
+  "notes": [
+    "演练企业。使用系统直接解析的正文观察效果。"
+  ],
+  "comparison": {
+    "comparison": {
+      "id": "dc66a881-bac7-4d46-881e-6513d449ee79",
+      "olderFileId": "2b558257-b3e9-4940-8737-2b3a23f9e43d",
+      "newerFileId": "8ff7b59a-3153-411f-8427-3874c066c663",
+      "unchangedCount": 118,
+      "createdAt": 1795227056088,
+      "changeCount": 1,
+      "pendingCount": 1
+    },
+    "changes": [
+      {
+        "id": "115576a8-eff7-47e3-8373-020535021849",
+        "articleNumber": "第八条",
+        "kind": "changed",
+        "status": "pending",
+        "note": "",
+        "impactCount": 0
+      }
+    ]
+  },
+  "articleEight": {
+    "id": "a250f4ee-45a9-4141-b365-09a78d4df29e",
+    "regulationFileId": "8ff7b59a-3153-411f-8427-3874c066c663",
+    "articleNumber": "第八条",
+    "title": null,
+    "content": "国务院和县级以上地方各级人民政府应当将安全\n生产工作纳入国民经济和社会发展规划。\n\n各级人民政府应当加强安全生产基础设施建设和安全生产\n监管能力建设，所需经费列入本级预算。\n县级以上地方各级人民政府应当组织有关部门建立完善安\n全风险评估与论证机制，按照安全风险管控要求，进行产业规划\n和空间布局，并对位置相邻、行业相近、业态相似的生产经营单\n位实施重大安全风险联防联控。",
+    "contentHash": "2843510b211fec52b61bd4525453e3990779f70340ad0411cbea6bbb4439e838",
+    "isCompliant": "not_applicable",
+    "judgmentMethod": "manual",
+    "judgmentTime": 1795227056256,
+    "judgmentConfidence": null,
+    "notes": "演练评价：该条规定政府规划及有关部门职责，本演练制造企业不属于该条直接责任主体。其余企业义务有待独立审查。",
+    "sourceAnchor": {
+      "textStart": 1343,
+      "textEnd": 1532,
+      "kind": "pdf",
+      "pageStart": 3,
+      "pageEnd": 4
+    }
+  },
+  "success": true,
+  "elapsedMs": 7560,
+  "mainLog": "[2026-11-21 10:10:49.367] [warn]  模型文件未找到: D:\\Trae Project\\ComplianceVault\\scripts\\models\\all-MiniLM-L6-v2\\model.onnx。本地向量推理不可用：当前项目没有经过验证的配套 tokenizer、模型输入映射和 pooling 实现；已改用离线关键词检索。\r\n[2026-11-21 10:10:49.608] [info]  公司创建成功: 安全生产法版本试用演练制造企业 → C:\\Users\\Administrator\\AppData\\Local\\Temp\\compliancevault-law-pilot-D86MCo\\userData\\companies\\securitymanufacturing\r\n[2026-11-21 10:10:49.657] [error] [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1784:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\r\n[2026-11-21 10:10:49.659] [error] [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1784:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1042:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\r\n"
+}

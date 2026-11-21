@@ -5,6 +5,9 @@ import { useUIStore } from '../store/uiStore';
 import { useCompanyStore } from '../store/companyStore';
 import { useThemeStore } from '../store/themeStore';
 import { toast } from './ui';
+import { ApiTestResult } from '../ipc/ipcTypes';
+import { PROVIDER_LIST, getProviderConfig, getActiveMode, requiresUserBaseUrl } from '../reasoning/apiProviders';
+import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
 
 const SettingsDialog: React.FC = () => {
   const settings = useSettingsStore(s => s.settings);
@@ -21,6 +24,9 @@ const SettingsDialog: React.FC = () => {
   const [localSettings, setLocalSettings] = useState(settings);
   const [activeTab, setActiveTab] = useState<'general' | 'api' | 'model' | 'data'>('general');
   const [dataPathSuccess, setDataPathSuccess] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ApiTestResult | null>(null);
+  const [showCredential, setShowCredential] = useState(false);
 
   useEffect(() => {
     loadSettings();
@@ -32,6 +38,8 @@ const SettingsDialog: React.FC = () => {
   }, [settings]);
 
   if (!showSettings) return null;
+
+  const activeMode = getActiveMode(getProviderConfig(localSettings.apiProvider), localSettings.apiAuthMethod);
 
   const handleSave = useCallback(async () => {
     await saveSettings(localSettings);
@@ -46,9 +54,13 @@ const SettingsDialog: React.FC = () => {
       properties: ['openDirectory', 'createDirectory'],
     });
 
-    if (result.canceled || result.filePaths.length === 0) return;
+    if (!result.success) {
+      if (result.code !== 'USER_CANCELED') toast(result.error || '选择数据路径失败', 'error');
+      return;
+    }
+    if (result.data.canceled || result.data.filePaths.length === 0) return;
 
-    const newPath = result.filePaths[0];
+    const newPath = result.data.filePaths[0];
 
     const confirmResult = await window.electronAPI.showMessageBox({
       type: 'warning',
@@ -60,7 +72,11 @@ const SettingsDialog: React.FC = () => {
       cancelId: 0,
     });
 
-    if (confirmResult.response !== 1) return;
+    if (!confirmResult.success) {
+      if (confirmResult.code !== 'USER_CANCELED') toast(confirmResult.error || '无法确认数据路径修改', 'error');
+      return;
+    }
+    if (confirmResult.data.response !== 1) return;
 
     try {
       await updateCompanyDataPath(activeCompany.id, newPath);
@@ -84,8 +100,12 @@ const SettingsDialog: React.FC = () => {
       filters: [{ name: 'ONNX 模型', extensions: ['onnx'] }],
       properties: ['openFile'],
     });
-    if (!result.canceled && result.filePaths.length > 0) {
-      setLocalSettings(prev => ({ ...prev, modelPath: result.filePaths[0] }));
+    if (!result.success) {
+      if (result.code !== 'USER_CANCELED') toast(result.error || '选择模型文件失败', 'error');
+      return;
+    }
+    if (!result.data.canceled && result.data.filePaths.length > 0) {
+      setLocalSettings(prev => ({ ...prev, modelPath: result.data.filePaths[0] }));
     }
   }, []);
 
@@ -94,6 +114,8 @@ const SettingsDialog: React.FC = () => {
     const result = await window.electronAPI.exportData();
     if (result.success) {
       toast(`数据已导出到: ${result.data}`, 'success');
+    } else if (result.code !== 'USER_CANCELED') {
+      toast(result.error || '数据导出失败', 'error');
     }
   }, []);
 
@@ -104,15 +126,24 @@ const SettingsDialog: React.FC = () => {
       filters: [{ name: 'ZIP 文件', extensions: ['zip'] }],
       properties: ['openFile'],
     });
-    if (!result.canceled && result.filePaths.length > 0) {
-      const importResult = await window.electronAPI.importData(result.filePaths[0]);
+    if (!result.success) {
+      if (result.code !== 'USER_CANCELED') toast(result.error || '选择备份文件失败', 'error');
+      return;
+    }
+    if (!result.data.canceled && result.data.filePaths.length > 0) {
+      const importResult = await window.electronAPI.importData(result.data.filePaths[0]);
       if (importResult.success) {
         toast('数据导入成功，应用将重新加载', 'success');
         window.location.reload();
       } else {
-        toast(`导入失败: ${importResult.error}`, 'error');
+        if (importResult.code !== 'USER_CANCELED') toast(`导入失败: ${importResult.error}`, 'error');
       }
     }
+  }, []);
+
+  const handleRestoreAsCompany = useCallback(async () => {
+    const restored = await restoreCompanyFromBackup(message => toast(message, 'error'));
+    if (restored) toast('企业备份已恢复并已切换到该企业。', 'success');
   }, []);
 
   // Safe toggle component using inline styles (avoids peer/sr-only issues)
@@ -265,24 +296,195 @@ const SettingsDialog: React.FC = () => {
                 <label className="block text-sm text-text-secondary mb-2 font-medium">API 提供商</label>
                 <select
                   value={localSettings.apiProvider}
-                  onChange={e => setLocalSettings(prev => ({ ...prev, apiProvider: e.target.value as 'anthropic' | 'openai' }))}
+                  onChange={e => setLocalSettings(prev => ({ ...prev, apiProvider: e.target.value as any, apiModel: '', apiBaseUrl: '' }))}
                   className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
                 >
-                  <option value="anthropic">Anthropic Claude</option>
-                  <option value="openai">OpenAI GPT</option>
+                  {PROVIDER_LIST.map(item => (
+                    <option key={item.id} value={item.id}>{item.label}</option>
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm text-text-secondary mb-2 font-medium">API Key</label>
+                <label className="block text-sm text-text-secondary mb-2 font-medium">鉴权方式</label>
+                <div className="flex gap-2">
+                  {[
+                    { key: 'api_key', label: 'API Key' },
+                    { key: 'token_plan', label: 'Token Plan（套餐令牌）' },
+                  ].map(method => (
+                    <button
+                      key={method.key}
+                      onClick={() => setLocalSettings(prev => ({ ...prev, apiAuthMethod: method.key as any, apiModel: '', apiBaseUrl: '' }))}
+                      className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all ${
+                        localSettings.apiAuthMethod === method.key
+                          ? 'bg-accent-primary/15 border-accent-primary text-accent-primary'
+                          : 'bg-bg-dark border-border text-text-muted hover:bg-bg-hover hover:text-text-secondary'
+                      }`}
+                    >
+                      {method.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm text-text-secondary mb-2 font-medium">模型名</label>
                 <input
-                  type="password"
-                  value={localSettings.apiKey}
-                  onChange={e => setLocalSettings(prev => ({ ...prev, apiKey: e.target.value }))}
+                  type="text"
+                  value={localSettings.apiModel}
+                  onChange={e => setLocalSettings(prev => ({ ...prev, apiModel: e.target.value }))}
                   className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
-                  placeholder="sk-..."
+                  placeholder={activeMode.defaultModel || '请输入模型名'}
                 />
-                <p className="text-xs text-text-muted mt-2">API Key 仅存储在本地，不会上传到任何服务器</p>
+                <p className="text-xs text-text-muted mt-1">留空则使用上方占位符所示的官方默认模型</p>
+              </div>
+
+              <div>
+                <label className="block text-sm text-text-secondary mb-2 font-medium">Base URL</label>
+                <input
+                  type="text"
+                  value={localSettings.apiBaseUrl}
+                  onChange={e => setLocalSettings(prev => ({ ...prev, apiBaseUrl: e.target.value }))}
+                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                  placeholder={activeMode.baseUrl || '请填写端点 URL'}
+                />
+                {requiresUserBaseUrl(localSettings.apiProvider, localSettings.apiAuthMethod) && !localSettings.apiBaseUrl && (
+                  <p className="text-xs mt-1" style={{ color: '#f59e0b' }}>该厂商无官方套餐端点，请在 Base URL 填写代理网关地址</p>
+                )}
+                {!requiresUserBaseUrl(localSettings.apiProvider, localSettings.apiAuthMethod) && !localSettings.apiBaseUrl && (
+                  <p className="text-xs mt-1" style={{ color: 'var(--success, #10b981)' }}>已使用官方端点，留空即可</p>
+                )}
+                {localSettings.apiAuthMethod === 'token_plan' && localSettings.apiBaseUrl && !localSettings.apiBaseUrl.includes('/anthropic') && !localSettings.apiBaseUrl.includes('/messages') && (
+                  <p className="text-xs mt-1" style={{ color: '#f59e0b' }}>
+                    ⚠️ Token Plan 模式使用 Anthropic 兼容协议，端点必须以 <code style={{ backgroundColor: 'var(--bg-hover)', padding: '1px 4px', borderRadius: 3 }}>/anthropic</code> 结尾。若填写 <code style={{ backgroundColor: 'var(--bg-hover)', padding: '1px 4px', borderRadius: 3 }}>/v1</code>（OpenAI 协议路径）将无法连接。建议清空此字段使用官方默认端点。
+                  </p>
+                )}
+                <p className="text-xs text-text-muted mt-1">留空则使用上方占位符所示的官方默认端点</p>
+              </div>
+
+              <div>
+                <label className="block text-sm text-text-secondary mb-2 font-medium">
+                  {localSettings.apiAuthMethod === 'token_plan' ? 'Token Plan 令牌' : 'API Key'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showCredential ? 'text' : 'password'}
+                    value={localSettings.apiAuthMethod === 'token_plan' ? localSettings.apiTokenPlan : localSettings.apiKey}
+                    onChange={e => {
+                      const v = e.target.value;
+                      if (localSettings.apiAuthMethod === 'token_plan') {
+                        setLocalSettings(prev => ({ ...prev, apiTokenPlan: v }));
+                      } else {
+                        setLocalSettings(prev => ({ ...prev, apiKey: v }));
+                      }
+                    }}
+                    className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                    placeholder={localSettings.apiAuthMethod === 'token_plan' ? '套餐令牌...' : 'sk-...'}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCredential(prev => !prev)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+                    title={showCredential ? '隐藏令牌' : '显示令牌'}
+                    tabIndex={-1}
+                  >
+                    {showCredential ? (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                        <line x1="2" y1="2" x2="22" y2="22"/>
+                      </svg>
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                        <circle cx="12" cy="12" r="3"/>
+                      </svg>
+                    )}
+                  </button>
+                </div>
+                <p className="text-xs text-text-muted mt-2">凭证仅存储在本地，不会上传到任何服务器（经 safeStorage 加密）；可点击右侧"小眼睛"切换显示以校对输入</p>
+              </div>
+
+              <div>
+                <button
+                  onClick={async () => {
+                    setTesting(true);
+                    setTestResult(null);
+                    try {
+                      const res = await (window.electronAPI as any).testApiConnection(localSettings);
+                      setTestResult(res.success ? res.data ?? null : { success: false, latencyMs: 0, httpStatus: 0, statusText: '调用失败', error: res.error });
+                    } catch (err: any) {
+                      setTestResult({ success: false, latencyMs: 0, httpStatus: 0, statusText: '调用失败', error: err?.message || String(err) });
+                    } finally {
+                      setTesting(false);
+                    }
+                  }}
+                  disabled={testing}
+                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {testing ? '测试中…' : '测试连接'}
+                </button>
+                {testResult && (
+                  <div className="text-xs mt-2">
+                    {testResult.success ? (
+                      <span style={{ color: 'var(--success, #10b981)' }}>✓ 连接成功 · {testResult.latencyMs}ms</span>
+                    ) : (
+                      <span style={{ color: 'var(--danger, #ef4444)' }}>
+                        ✗ 连接失败 · HTTP {testResult.httpStatus || 'N/A'} · {testResult.error || testResult.statusText}
+                        {testResult.httpStatus === 404 && '（端点路径可能不正确，请检查 Base URL 或留空使用官方端点）'}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* OpenWeatherMap API 配置 */}
+              <div className="border-t border-border pt-5 mt-5">
+                <h3 className="text-sm font-medium text-text-heading mb-4">天气服务配置（OpenWeatherMap）</h3>
+                <div>
+                  <label className="block text-sm text-text-secondary mb-2 font-medium">OpenWeatherMap API Key</label>
+                  <div className="relative">
+                    <input
+                      type={showCredential ? 'text' : 'password'}
+                      value={localSettings.openWeatherMapApiKey || ''}
+                      onChange={e => setLocalSettings(prev => ({ ...prev, openWeatherMapApiKey: e.target.value }))}
+                      className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                      placeholder="输入 OpenWeatherMap API Key..."
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCredential(prev => !prev)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+                      title={showCredential ? '隐藏' : '显示'}
+                      tabIndex={-1}
+                    >
+                      {showCredential ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
+                          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
+                          <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
+                          <line x1="2" y1="2" x2="22" y2="22"/>
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                          <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                  <p className="text-xs text-text-muted mt-2">
+                    用于危险作业许可管理模块的天气数据获取。
+                    <a href="https://openweathermap.org/api" target="_blank" rel="noopener noreferrer" className="text-accent-primary hover:underline ml-1">
+                      获取 API Key
+                    </a>
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -339,6 +541,14 @@ const SettingsDialog: React.FC = () => {
                 <p className="text-xs text-text-muted mb-3">从 ZIP 备份文件恢复数据（将覆盖当前数据）</p>
                 <button onClick={handleImportData} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
                   导入数据
+                </button>
+              </div>
+
+              <div className="bg-bg-dark rounded-xl p-4 border border-border">
+                <h4 className="text-sm font-medium text-text-primary mb-2">恢复为新企业</h4>
+                <p className="text-xs text-text-muted mb-3">将备份恢复到独立企业，不覆盖当前企业数据。</p>
+                <button onClick={handleRestoreAsCompany} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                  从 ZIP 备份恢复企业
                 </button>
               </div>
 

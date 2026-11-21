@@ -17,6 +17,23 @@ const ModuleIcon: React.FC<{ icon: string; className?: string }> = ({ icon, clas
       </svg>
     );
   }
+  if (icon === 'clipboard-check') {
+    return (
+      <svg className={className} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/>
+        <rect x="9" y="3" width="6" height="4" rx="1"/>
+        <path d="M9 14l2 2 4-4"/>
+      </svg>
+    );
+  }
+  if (icon === 'graduation-cap') {
+    return (
+      <svg className={className} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M22 10l-10-5L2 10l10 5 10-5z"/>
+        <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+      </svg>
+    );
+  }
   return null;
 };
 

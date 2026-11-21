@@ -8,7 +8,7 @@ interface NonComplianceModalProps {
     responsiblePerson: string;
     deadline: string;
   };
-  onSubmit: (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => void;
+  onSubmit: (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -17,6 +17,7 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
   const [remediationPlan, setRemediationPlan] = useState('');
   const [responsiblePerson, setResponsiblePerson] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (initialDetail) {
@@ -29,10 +30,15 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
 
   const canSubmit = description.trim().length > 0;
 
-  const handleSubmit = useCallback(() => {
-    if (!canSubmit) return;
-    onSubmit({ description, remediationPlan, responsiblePerson, deadline });
-  }, [canSubmit, description, remediationPlan, responsiblePerson, deadline, onSubmit]);
+  const handleSubmit = useCallback(async () => {
+    if (!canSubmit || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await onSubmit({ description, remediationPlan, responsiblePerson, deadline });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [canSubmit, isSubmitting, description, remediationPlan, responsiblePerson, deadline, onSubmit]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
@@ -89,11 +95,11 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
         </div>
 
         <div className="p-5 border-t border-border flex justify-end gap-2">
-          <button onClick={onClose} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover transition-colors">
+          <button onClick={onClose} disabled={isSubmitting} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover transition-colors disabled:opacity-50">
             取消
           </button>
-          <button onClick={handleSubmit} disabled={!canSubmit} className="px-5 py-2 bg-danger text-white rounded-xl text-sm font-medium hover:bg-danger/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
-            确认
+          <button onClick={() => { void handleSubmit(); }} disabled={!canSubmit || isSubmitting} className="px-5 py-2 bg-danger text-white rounded-xl text-sm font-medium hover:bg-danger/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+            {isSubmitting ? '保存中…' : '确认'}
           </button>
         </div>
       </div>

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { RegulationFile, Category } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
+import { toast } from './ui';
+import { captureCompanySession, isCompanySessionCurrent, StaleCompanySessionError } from '@/renderer/api/companySession';
 
 interface FileInfoEditDialogProps {
   file: RegulationFile;
@@ -52,6 +54,8 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
   const childCategories = categories.filter(c => c.level === 2);
 
   const handleSave = useCallback(async () => {
+    const token = captureCompanySession();
+    if (!token.companyId) return;
     setIsSaving(true);
     try {
       const updatedFile: RegulationFile = {
@@ -62,19 +66,24 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
         effectiveDate: formData.effectiveDate,
       };
       await updateRegulationFile(updatedFile);
+      if (!isCompanySessionCurrent(token)) return;
 
       if (formData.categoryId !== (file.categoryId || '')) {
         if (formData.categoryId) {
           await updateFileCategory(file.id, formData.categoryId);
+          if (!isCompanySessionCurrent(token)) return;
         }
       }
 
+      if (!isCompanySessionCurrent(token)) return;
       onSave(updatedFile);
       onClose();
     } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
       console.error('保存文件信息失败:', error);
+      toast(`保存文件信息失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
     } finally {
-      setIsSaving(false);
+      if (isCompanySessionCurrent(token)) setIsSaving(false);
     }
   }, [file, formData, updateRegulationFile, updateFileCategory, onSave, onClose]);
 
@@ -160,7 +169,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
         </div>
 
         <div className="p-5 border-t border-border flex justify-end gap-2">
-          <button onClick={onClose} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+          <button onClick={onClose} disabled={isSaving} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors disabled:opacity-50">
             取消
           </button>
           <button

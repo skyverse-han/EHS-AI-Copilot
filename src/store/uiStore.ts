@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { TabInfo } from '../types';
+import type { TabInfo } from '../types';
 
-export type ActiveModule = 'compliance' | 'risk_control';
+export type ActiveModule = 'compliance' | 'risk_control' | 'work_permit' | 'safety_training';
 
 export const MODULE_CONFIG: Record<ActiveModule, { label: string; icon: string }> = {
   compliance: { label: '法规合规智能体检系统', icon: 'shield' },
   risk_control: { label: '风险分级管控', icon: 'alert-triangle' },
+  work_permit: { label: '危险作业许可管理', icon: 'clipboard-check' },
+  safety_training: { label: '安全培训管理', icon: 'graduation-cap' },
 };
 
 interface UIState {
@@ -54,7 +56,7 @@ export const useUIStore = create<UIState>()(
 
       openTab: (regulationFileId, title) => {
         const state = get();
-        const existing = state.openTabs.find(t => t.regulationFileId === regulationFileId && t.type !== 'report');
+        const existing = state.openTabs.find(t => t.type === 'regulation' && t.regulationFileId === regulationFileId);
         if (existing) {
           set({ activeTabId: existing.id });
           return;
@@ -73,14 +75,14 @@ export const useUIStore = create<UIState>()(
 
       openReportTab: (reportId: string, title: string) => {
         const state = get();
-        const existing = state.openTabs.find(t => t.regulationFileId === reportId && t.type === 'report');
+        const existing = state.openTabs.find(t => t.type === 'report' && t.reportId === reportId);
         if (existing) {
           set({ activeTabId: existing.id });
           return;
         }
         const newTab: TabInfo = {
           id: `report-tab-${Date.now()}`,
-          regulationFileId: reportId,
+          reportId,
           title,
           type: 'report',
         };
@@ -107,7 +109,7 @@ export const useUIStore = create<UIState>()(
 
       closeTabsByRegulationFileId: (regulationFileId: string) => {
         set(s => {
-          const newTabs = s.openTabs.filter(t => t.regulationFileId !== regulationFileId);
+          const newTabs = s.openTabs.filter(t => t.type !== 'regulation' || t.regulationFileId !== regulationFileId);
           let newActive = s.activeTabId;
           if (newTabs.length === 0) {
             newActive = null;
@@ -119,7 +121,7 @@ export const useUIStore = create<UIState>()(
       },
 
       isTabOpen: (regulationFileId) => {
-        const tab = get().openTabs.find(t => t.regulationFileId === regulationFileId);
+        const tab = get().openTabs.find(t => t.type === 'regulation' && t.regulationFileId === regulationFileId);
         return tab ? tab.id : null;
       },
     }),
@@ -133,3 +135,10 @@ export const useUIStore = create<UIState>()(
     }
   )
 );
+
+export const resetUIStore = () => useUIStore.setState({
+  activeModule: 'compliance',
+  openTabs: [],
+  activeTabId: null,
+  showSettings: false,
+});

@@ -130,3 +130,9 @@ export const useUploadStore = create<UploadState>((set, get) => ({
   }
 }));
 
+export const resetUploadStore = () => useUploadStore.setState({
+  uploadedFiles: [],
+  currentFile: null,
+  articles: [],
+  fileArticlesMap: {},
+});

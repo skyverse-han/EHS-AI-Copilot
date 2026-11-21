@@ -7,26 +7,36 @@ win:
   target:
     - nsis
     - msi
-  icon: build/icon.ico
 
 mac:
   target:
     - dmg
-  icon: build/icon.icns
 
 linux:
   target:
     - AppImage
     - deb
-  icon: build/icon.png
 
 # 资源文件
 files:
   - dist/**/*
-  - models/**/*
+
+# 模型位于 process.resourcesPath/models；放在 resources 外层以匹配 src/main/modelService.ts
+extraResources:
+  - from: models
+    to: models
+    filter:
+      - '**/*'
+  - from: src/assets/ocr
+    to: ocr
+    filter:
+      - '*.traineddata'
+      - 'LICENSE*'
+      - 'sources.json'
 
 # 构建目录
-buildResources: build
+directories:
+  buildResources: build
 
 # 发布配置
 publish:

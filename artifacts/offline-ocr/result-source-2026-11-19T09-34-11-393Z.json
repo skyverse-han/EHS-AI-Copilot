@@ -1,0 +1,42 @@
+{
+  "runtime": {
+    "mode": "source-dist",
+    "packaged": false
+  },
+  "assertions": [
+    "源代码版断网识别两页中文扫描件，草稿保留两页来源",
+    "原页预览与人工确认入库通过，正式条款保留页码和原始文件"
+  ],
+  "pageErrors": [],
+  "externalRequests": [],
+  "consoleWarnings": [
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-D_5pCC59.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-D_5pCC59.js:56:20880)",
+    "自动创建 Vault 路径失败: IpcRequestError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at Object.setVaultPath (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-D_5pCC59.js:40:86485)\n    at async loadSettings (file:///D:/Trae%20Project/ComplianceVault/dist/assets/index-D_5pCC59.js:56:20880)",
+    "Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently"
+  ],
+  "stderr": "17:34:11.913 > [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1774:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1037:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1037:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\n17:34:11.914 > [IPC] set-vault-path 失败: AppError: Vault 路径必须在允许的目录内（用户数据目录或文档目录）\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1774:7908\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1037:14235\n    at AsyncLocalStorage.run (node:internal/async_local_storage/async_context_frame:65:14)\n    at D:\\Trae Project\\ComplianceVault\\dist\\main.js:1037:14177\n    at Session.<anonymous> (node:electron/js2c/browser_init:1:118190)\n    at Session.emit (node:events:514:28)\nDebugger ending on ws://127.0.0.1:56670/17c6c90f-fe11-4a18-8f49-952674360071\r\nFor help, see: https://nodejs.org/learn/getting-started/debugging\r\n",
+  "clauses": [
+    {
+      "articleNumber": "第一条",
+      "content": "企业应当制定设备检修计划。\n检修前应切断电源并确认设备停止运行。\n作业人员应当检查现场安全条件。",
+      "sourceAnchor": {
+        "textStart": 10,
+        "textEnd": 63,
+        "kind": "pdf",
+        "pageStart": 1,
+        "pageEnd": 1
+      }
+    },
+    {
+      "articleNumber": "第二条",
+      "content": "检修完成后应当填写检查记录。\n现场负责人应当核对隔离措施。\n\n发现异常情况应及时报告并停止作业。",
+      "sourceAnchor": {
+        "textStart": 63,
+        "textEnd": 114,
+        "kind": "pdf",
+        "pageStart": 2,
+        "pageEnd": 2
+      }
+    }
+  ]
+}

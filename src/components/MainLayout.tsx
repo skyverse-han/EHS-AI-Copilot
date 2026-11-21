@@ -4,6 +4,9 @@ import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
 import { useUIStore } from '../store/uiStore';
 import { RiskLeftPanel, RiskCenterPanel, RiskRightPanel } from './RiskControlModule';
+import { WorkPermitLeftPanel, WorkPermitCenterPanel, WorkPermitRightPanel } from './workpermit/WorkPermitModule';
+import { SafetyTrainingLeftPanel, SafetyTrainingCenterPanel, SafetyTrainingRightPanel } from './safety-training/SafetyTrainingModule';
+import DocumentWorkspace from './documents/DocumentWorkspace';
 
 // Lazy-load heavy components
 const RightPanel = lazy(() => import('./RightPanel'));
@@ -51,7 +54,10 @@ const MainLayout: React.FC = () => {
       <PanelGroup direction="horizontal" autoSaveId="compliance-vault-layout">
         <Panel ref={leftPanelRef} defaultSize={20} minSize={14} collapsedSize={0} collapsible
           onCollapse={handleLeftPanelCollapse} onExpand={() => { if (leftPanelCollapsed) toggleLeftPanel(); }}>
-          {activeModule === 'risk_control' ? <RiskLeftPanel /> : <LeftPanel />}
+          {activeModule === 'risk_control' ? <RiskLeftPanel /> :
+           activeModule === 'work_permit' ? <WorkPermitLeftPanel /> :
+           activeModule === 'safety_training' ? <SafetyTrainingLeftPanel /> :
+           <LeftPanel />}
         </Panel>
 
         <div className="relative flex-shrink-0">
@@ -67,7 +73,10 @@ const MainLayout: React.FC = () => {
         </div>
 
         <Panel defaultSize={48} minSize={30}>
-          {activeModule === 'risk_control' ? <RiskCenterPanel /> : <CenterPanel />}
+          {activeModule === 'risk_control' ? <RiskCenterPanel /> :
+           activeModule === 'work_permit' ? <WorkPermitCenterPanel /> :
+           activeModule === 'safety_training' ? <SafetyTrainingCenterPanel /> :
+           <CenterPanel />}
         </Panel>
 
         <div className="relative flex-shrink-0">
@@ -85,7 +94,10 @@ const MainLayout: React.FC = () => {
         <Panel ref={rightPanelRef} defaultSize={32} minSize={20} collapsedSize={0} collapsible
           onCollapse={handleRightPanelCollapse} onExpand={() => { if (rightPanelCollapsed) toggleRightPanel(); }}>
           <Suspense fallback={<PanelFallback />}>
-            {activeModule === 'risk_control' ? <RiskRightPanel /> : <RightPanel />}
+            {activeModule === 'risk_control' ? <RiskRightPanel /> :
+             activeModule === 'work_permit' ? <WorkPermitRightPanel /> :
+             activeModule === 'safety_training' ? <SafetyTrainingRightPanel /> :
+             <RightPanel />}
           </Suspense>
         </Panel>
       </PanelGroup>
@@ -95,6 +107,7 @@ const MainLayout: React.FC = () => {
           <SettingsDialog />
         </Suspense>
       )}
+      <DocumentWorkspace />
     </div>
   );
 };

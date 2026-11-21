@@ -4,11 +4,15 @@ import electron from 'vite-plugin-electron';
 import path from 'path';
 
 export default defineConfig({
+  base: './',
   plugins: [
     react(),
     electron([
       {
-        entry: 'src/main/main.ts',
+        entry: {
+          main: 'src/main/main.ts',
+          ocrWorker: 'src/main/ocrWorker.ts',
+        },
         vite: {
           build: {
             outDir: 'dist',
@@ -22,6 +26,8 @@ export default defineConfig({
                 'archiver',
                 'extract-zip',
                 'exceljs',
+                'pptxgenjs',
+                'tesseract.js',
               ],
             },
           },
@@ -62,12 +68,5 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
-  },
-  test: {
-    globals: true,
-    environment: 'jsdom',
-    setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
-    exclude: ['node_modules', 'dist'],
   },
 });

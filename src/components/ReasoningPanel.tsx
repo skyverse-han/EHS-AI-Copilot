@@ -1,103 +1,106 @@
-import React, { useMemo, useCallback } from 'react';
-import { RegulationArticle } from '../types';
+import React, { useCallback, useMemo } from 'react';
+import type { RegulationArticle } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
 import { useReasoningState } from '../hooks/useReasoningState';
-import { ReasoningService } from '../services/ReasoningService';
+import { GroundedReasoningService } from '../services/ReasoningService';
 import { AdoptedResultView } from './reasoning/AdoptedResultView';
 import { ReasoningResultView } from './reasoning/ReasoningResultView';
 import { ReasoningHeader } from './reasoning/ReasoningHeader';
 import { ErrorView } from './reasoning/ErrorView';
 import { EmptyState } from './reasoning/EmptyState';
+import { captureCompanySession, isCompanySessionCurrent, StaleCompanySessionError } from '../renderer/api/companySession';
 
-interface ReasoningPanelProps {
-  article: RegulationArticle;
-}
+interface ReasoningPanelProps { article: RegulationArticle }
 
 const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
-  const allArticles = useRegulationStore(s => s.articles);
-  const updateArticleStatus = useRegulationStore(s => s.updateArticleStatus);
-  const updateArticleReasoning = useRegulationStore(s => s.updateArticleReasoning);
-
+  const loadArticles = useRegulationStore(state => state.loadArticles);
+  const loadRegulationFiles = useRegulationStore(state => state.loadRegulationFiles);
+  const refreshCurrentFile = useRegulationStore(state => state.refreshCurrentFile);
+  const service = useMemo(() => new GroundedReasoningService(), []);
   const {
-    reasoningResult,
-    loading,
-    error,
-    adopted,
-    showDetails,
-    startReasoning,
-    completeReasoning,
-    failReasoning,
-    adoptResult,
-    skipResult,
-    toggleDetails,
-  } = useReasoningState(article);
+    reasoningResult, loading, actionBusy, error, adopted, showDetails,
+    startReasoning, completeReasoning, failReasoning, beginResultAction, adoptResult, skipResult, finishResultAction, toggleDetails,
+  } = useReasoningState(article, service);
 
-  // 推理服务实例，依赖 store 数据时自动重建
-  const reasoningService = useMemo(() => new ReasoningService({
-    getHistoricalArticles: () => allArticles,
-    updateArticleStatus,
-    updateArticleReasoning,
-    saveReasoningLog: window.electronAPI?.saveReasoningLog,
-  }), [allArticles, updateArticleStatus, updateArticleReasoning]);
-
-  // 执行推理流程
   const handleReasoning = useCallback(async () => {
-    if (loading) return;
-
-    startReasoning();
-
+    if (loading || actionBusy) return;
+    const token = captureCompanySession();
+    if (!token.companyId) { failReasoning('当前没有活动企业，无法读取该企业的法规和证据。'); return; }
+    const requestGeneration = startReasoning();
+    if (requestGeneration === null) return;
     try {
-      const result = await reasoningService.performReasoning(article);
-      completeReasoning(result);
-      reasoningService.saveReasoningLog(article, result);
-    } catch (err: any) {
-      failReasoning(err?.message || '推理过程发生未知错误');
+      const result = await service.performReasoning(article, token);
+      if (!isCompanySessionCurrent(token)) return;
+      completeReasoning(result, requestGeneration);
+    } catch (reason) {
+      if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      failReasoning(reason instanceof Error ? reason.message : '推理过程发生未知错误', requestGeneration);
     }
-  }, [article, loading, reasoningService, startReasoning, completeReasoning, failReasoning]);
+  }, [article, loading, actionBusy, service, startReasoning, completeReasoning, failReasoning]);
 
-  // 采纳推理结果
   const handleAdopt = useCallback(async () => {
-    if (!reasoningResult) return;
+    const logId = reasoningResult?.logId;
+    if (!reasoningResult || !logId || reasoningResult.conclusion === null || reasoningResult.userAction !== null || actionBusy) return;
+    const token = captureCompanySession();
+    if (!token.companyId) return;
+    const actionGeneration = beginResultAction(logId);
+    if (actionGeneration === null) return;
+    let adoptedLocally = false;
+    try {
+      await service.adoptSuggestion(logId, token);
+      if (!isCompanySessionCurrent(token)) return;
+      if (!adoptResult(logId, actionGeneration)) return;
+      adoptedLocally = true;
+      useRegulationStore.setState(state => {
+        const articlesMap = { ...state.articlesMap };
+        delete articlesMap[article.regulationFileId];
+        return { articlesMap };
+      });
+      if (!isCompanySessionCurrent(token)) return;
+      await loadArticles(article.regulationFileId);
+      if (!isCompanySessionCurrent(token)) return;
+      await loadRegulationFiles();
+      if (!isCompanySessionCurrent(token)) return;
+      await refreshCurrentFile();
+      if (!isCompanySessionCurrent(token)) return;
+    } catch (reason) {
+      if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      failReasoning(adoptedLocally
+        ? `建议已原子采纳，但刷新当前法规数据失败：${message}`
+        : `采纳建议失败；当前评价未更新：${message}`, actionGeneration);
+    } finally {
+      finishResultAction(logId, actionGeneration);
+    }
+  }, [reasoningResult, actionBusy, article.regulationFileId, service, beginResultAction, adoptResult, finishResultAction, loadArticles, loadRegulationFiles, refreshCurrentFile, failReasoning]);
 
-    await reasoningService.adoptReasoning(article.id, reasoningResult);
-    adoptResult();
-  }, [article.id, reasoningResult, reasoningService, adoptResult]);
+  const handleSkip = useCallback(async () => {
+    const logId = reasoningResult?.logId;
+    if (!reasoningResult || !logId || reasoningResult.userAction !== null || actionBusy) return;
+    const token = captureCompanySession();
+    const actionGeneration = beginResultAction(logId);
+    if (actionGeneration === null) return;
+    try {
+      await service.skipSuggestion(logId, token);
+      if (!isCompanySessionCurrent(token)) return;
+      skipResult(logId, actionGeneration);
+    } catch (reason) {
+      if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      failReasoning(reason instanceof Error ? reason.message : '保存跳过操作失败', actionGeneration);
+    } finally {
+      finishResultAction(logId, actionGeneration);
+    }
+  }, [reasoningResult, actionBusy, service, beginResultAction, skipResult, finishResultAction, failReasoning]);
 
-  // 已采纳状态：仅显示摘要卡片
   if (adopted && reasoningResult && !showDetails) {
-    return (
-      <AdoptedResultView
-        result={reasoningResult}
-        onViewDetails={toggleDetails}
-        onReReason={handleReasoning}
-      />
-    );
+    return <AdoptedResultView result={reasoningResult} onViewDetails={toggleDetails} onReReason={handleReasoning} disabled={actionBusy} error={error} />;
   }
-
-  // 默认视图：组装各子组件
-  return (
-    <div className="p-5">
-      <div className="bg-bg-dark rounded-xl border border-border p-4">
-        <ReasoningHeader
-          loading={loading}
-          onReasoning={handleReasoning}
-        />
-
-        {error && <ErrorView error={error} />}
-
-        {reasoningResult && (
-          <ReasoningResultView
-            result={reasoningResult}
-            onAdopt={handleAdopt}
-            onReReason={handleReasoning}
-            onSkip={skipResult}
-          />
-        )}
-
-        {!reasoningResult && !error && !loading && <EmptyState />}
-      </div>
-    </div>
-  );
+  return <div className="p-5"><div className="rounded-xl border border-border bg-bg-dark p-4">
+    <ReasoningHeader loading={loading} disabled={actionBusy} onReasoning={handleReasoning} />
+    {error && <ErrorView error={error} />}
+    {reasoningResult && <ReasoningResultView result={reasoningResult} onAdopt={handleAdopt} onReReason={handleReasoning} onSkip={handleSkip} actionBusy={actionBusy} />}
+    {!reasoningResult && !error && !loading && <EmptyState />}
+  </div></div>;
 };
 
 export default ReasoningPanel;

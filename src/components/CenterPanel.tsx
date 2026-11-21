@@ -7,6 +7,14 @@ import EmptyState from './EmptyState';
 import NonComplianceModal from './NonComplianceModal';
 import CategoryBadge from './CategoryBadge';
 import FileInfoEditDialog from './FileInfoEditDialog';
+import ReportRenderer from './ReportRenderer';
+import { StatusBadge, toast } from './ui';
+import {
+  captureCompanySession,
+  getCompanyScopedAPI,
+  isCompanySessionCurrent,
+  StaleCompanySessionError,
+} from '@/renderer/api/companySession';
 
 const CenterPanel: React.FC = () => {
   const openTabs = useUIStore(s => s.openTabs);
@@ -26,14 +34,15 @@ const CenterPanel: React.FC = () => {
   const loadRegulationFiles = useRegulationStore(s => s.loadRegulationFiles);
   const categories = useRegulationStore(s => s.categories);
   const setActiveArticle = useGraphStore(s => s.setActiveArticle);
+  const scrollToArticleId = useGraphStore(s => s.scrollToArticleId);
   const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
   const [reportContent, setReportContent] = useState<string>('');
-  const [reportTitle, setReportTitle] = useState<string>('');
   const [showEditDialog, setShowEditDialog] = useState(false);
 
   const activeTab = openTabs.find(t => t.id === activeTabId);
-  const isReportTab = activeTab?.type === 'report';
+  const activeReportId = activeTab?.type === 'report' ? activeTab.reportId : undefined;
+  const isReportTab = activeReportId !== undefined;
 
   useEffect(() => {
     if (activeTab && activeTab.type === 'regulation') {
@@ -47,54 +56,103 @@ const CenterPanel: React.FC = () => {
   }, [activeTabId, activeTab]);
 
   const loadReport = useCallback(async (reportId: string) => {
-    if (!window.electronAPI) return;
+    const token = captureCompanySession();
+    if (!token.companyId) return;
+    const api = getCompanyScopedAPI(window.electronAPI, token);
+    if (!api) return;
     try {
-      const result = await window.electronAPI.getReports();
+      const result = await api.getReports();
+      if (!isCompanySessionCurrent(token)) return;
       if (result.success) {
-        const report = result.data.find((r: any) => r.id === reportId);
-        if (report) {
-          setReportContent(report.content);
-          setReportTitle(report.title);
-        }
+        const report = (result.data || []).find(r => r.id === reportId);
+        setReportContent(report?.content ?? '');
       }
-    } catch (e) {
-      console.error('加载报告失败:', e);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      console.error('加载报告失败:', error);
     }
   }, []);
 
   useEffect(() => {
-    if (isReportTab && activeTab) {
-      loadReport(activeTab.regulationFileId);
+    if (activeReportId !== undefined) {
+      loadReport(activeReportId);
     }
-  }, [activeTabId, isReportTab, activeTab, loadReport]);
+  }, [activeReportId, loadReport]);
 
   const handleUpdateStatus = useCallback(async (articleId: string, isCompliant: boolean | null | 'not_applicable') => {
-    if (isCompliant === false) {
-      const article = articles.find(a => a.id === articleId);
-      setSelectedArticleId(articleId);
-      setShowNonComplianceModal(true);
+    const token = captureCompanySession();
+    try {
+      await updateArticleStatus(articleId, isCompliant);
+      if (!isCompanySessionCurrent(token)) return;
+      if (isCompliant === false) {
+        setSelectedArticleId(articleId);
+        setShowNonComplianceModal(true);
+      }
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
     }
-
-    await updateArticleStatus(articleId, isCompliant);
-  }, [updateArticleStatus, articles]);
+  }, [updateArticleStatus]);
 
   const handleUpdateNote = useCallback(async (articleId: string, notes: string) => {
-    await updateArticleNote(articleId, notes);
+    const token = captureCompanySession();
+    try {
+      await updateArticleNote(articleId, notes);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`更新备注失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+    }
   }, [updateArticleNote]);
 
-  const handleExportExcel = useCallback(async () => {
-    if (!currentFile || !window.electronAPI) return;
+  const handleUpdateContent = useCallback(async (articleId: string, content: string) => {
+    const token = captureCompanySession();
     try {
-      const result = await window.electronAPI.exportArticlesExcel(currentFile.id);
-      if (result && !result.success && !result.canceled) {
-        await window.electronAPI.showMessageBox({
+      await updateArticleContent(articleId, content);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`更新条款内容失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+    }
+  }, [updateArticleContent]);
+
+  const handleDeleteArticle = useCallback(async (articleId: string) => {
+    const token = captureCompanySession();
+    try {
+      await deleteArticle(articleId);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`删除条款失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+    }
+  }, [deleteArticle]);
+
+  const handleBatchUpdateStatus = useCallback(async (articleIds: string[], status: boolean | null | 'not_applicable') => {
+    const token = captureCompanySession();
+    try {
+      await batchUpdateStatus(articleIds, status);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`批量更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+    }
+  }, [batchUpdateStatus]);
+
+  const handleExportExcel = useCallback(async () => {
+    if (!currentFile) return;
+    const token = captureCompanySession();
+    if (!token.companyId) return;
+    const api = getCompanyScopedAPI(window.electronAPI, token);
+    if (!api) return;
+    try {
+      const result = await api.exportArticlesExcel(currentFile.id);
+      if (!isCompanySessionCurrent(token)) return;
+      if (result && !result.success && result.error !== '用户取消' && result.code !== 'USER_CANCELED') {
+        await api.showMessageBox({
           type: 'error',
           title: '导出失败',
           message: result.error || '导出 Excel 失败',
         });
       }
-    } catch (e: any) {
-      console.error('导出Excel失败:', e);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      console.error('导出Excel失败:', error);
     }
   }, [currentFile]);
 
@@ -105,19 +163,41 @@ const CenterPanel: React.FC = () => {
   }, [setActiveArticle]);
 
   const handleNonComplianceSubmit = useCallback(async (detail: { description: string; remediationPlan: string; responsiblePerson: string; deadline: string }) => {
-    if (selectedArticleId && window.electronAPI) {
-      await window.electronAPI.updateArticleNonCompliance(selectedArticleId, detail);
-      const store = useRegulationStore.getState();
-      const updatedArticles = store.articles.map(a =>
-        a.id === selectedArticleId ? { ...a, nonComplianceDetail: detail } : a
-      );
-      useRegulationStore.setState({
-        articles: updatedArticles,
-        articlesMap: { ...store.articlesMap, [store.currentFile?.id || '']: updatedArticles }
-      });
+    if (!selectedArticleId) return;
+    const token = captureCompanySession();
+    if (!token.companyId) return;
+    const api = getCompanyScopedAPI(window.electronAPI, token);
+    if (!api) {
+      toast('当前环境不支持保存不合规详情', 'error');
+      return;
     }
-    setShowNonComplianceModal(false);
-    setSelectedArticleId(null);
+    const targetFileId = useRegulationStore.getState().currentFile?.id;
+    try {
+      const result = await api.updateArticleNonCompliance(selectedArticleId, detail);
+      if (!isCompanySessionCurrent(token)) return;
+      if (result && !result.success) {
+        toast(`保存不合规详情失败: ${result.error || '未知错误'}`, 'error');
+        return;
+      }
+      const store = useRegulationStore.getState();
+      const baseArticles = (targetFileId && store.articlesMap[targetFileId])
+        || (store.currentFile?.id === targetFileId ? store.articles : []);
+      const updatedArticles = baseArticles.map(article =>
+        article.id === selectedArticleId ? { ...article, nonComplianceDetail: detail } : article
+      );
+      if (targetFileId) {
+        useRegulationStore.setState(state => ({
+          articles: state.currentFile?.id === targetFileId ? updatedArticles : state.articles,
+          articlesMap: { ...state.articlesMap, [targetFileId]: updatedArticles },
+        }));
+      }
+      if (!isCompanySessionCurrent(token)) return;
+      setShowNonComplianceModal(false);
+      setSelectedArticleId(null);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`保存不合规详情失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+    }
   }, [selectedArticleId]);
 
   const handleCloseNonCompliance = useCallback(() => {
@@ -134,63 +214,16 @@ const CenterPanel: React.FC = () => {
     setShowEditDialog(false);
   }, [loadRegulationFiles]);
 
-  const handleAddArticle = useCallback((num: string, content: string) => {
-    if (currentFile) addArticle(currentFile.id, num, content);
-  }, [currentFile, addArticle]);
-
-  const renderMarkdown = (md: string) => {
-    const lines = md.split('\n');
-    const elements: React.ReactNode[] = [];
-    let i = 0;
-
-    while (i < lines.length) {
-      const line = lines[i];
-
-      if (line.startsWith('| ') && line.includes('|')) {
-        const tableRows: string[][] = [];
-        while (i < lines.length && lines[i].startsWith('|') && lines[i].includes('|')) {
-          const cells = lines[i].split('|').filter(c => c.trim()).map(c => c.trim());
-          if (!cells.every(c => /^[-]+$/.test(c))) {
-            tableRows.push(cells);
-          }
-          i++;
-        }
-        if (tableRows.length > 0) {
-          elements.push(
-            <table key={`table-${i}`} className="w-full border-collapse my-3">
-              <tbody>
-                {tableRows.map((row, ri) => (
-                  <tr key={ri} className="border-b border-border/30">
-                    {row.map((cell, ci) => (
-                      <td key={ci} className="px-4 py-2.5 text-sm text-text-primary">{cell}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          );
-        }
-        continue;
-      }
-
-      if (line.startsWith('# ')) { elements.push(<h1 key={i} className="text-xl font-semibold text-text-heading mb-3 mt-5">{line.slice(2)}</h1>); i++; continue; }
-      if (line.startsWith('## ')) { elements.push(<h2 key={i} className="text-base font-semibold text-text-heading mb-2 mt-4 pb-2 border-b border-border/50">{line.slice(3)}</h2>); i++; continue; }
-      if (line.startsWith('### ')) { elements.push(<h3 key={i} className="text-sm font-medium text-text-primary mb-1.5 mt-3">{line.slice(4)}</h3>); i++; continue; }
-      if (line.startsWith('---')) { elements.push(<hr key={i} className="border-border/50 my-4" />); i++; continue; }
-      if (line.startsWith('> ')) { elements.push(<blockquote key={i} className="pl-4 border-l-2 border-accent-primary/50 text-sm text-text-secondary my-2 italic">{line.slice(2)}</blockquote>); i++; continue; }
-      if (line.startsWith('- [ ] ') || line.startsWith('- [x] ')) {
-        const checked = line.startsWith('- [x] ');
-        elements.push(<div key={i} className="flex items-center gap-2 text-sm text-text-primary my-1"><span className="opacity-60">{checked ? '☑' : '☐'}</span><span>{line.slice(6)}</span></div>);
-        i++; continue;
-      }
-      if (line.startsWith('- ')) { elements.push(<div key={i} className="text-sm text-text-primary my-1 ml-4">· {line.slice(2)}</div>); i++; continue; }
-      if (line.trim() === '') { elements.push(<div key={i} className="h-3" />); i++; continue; }
-      elements.push(<p key={i} className="text-sm text-text-primary leading-relaxed my-1">{line}</p>);
-      i++;
+  const handleAddArticle = useCallback(async (num: string, content: string) => {
+    if (!currentFile) return;
+    const token = captureCompanySession();
+    try {
+      await addArticle(currentFile.id, num, content);
+    } catch (error) {
+      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      toast(`添加条款失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
     }
-
-    return elements;
-  };
+  }, [currentFile, addArticle]);
 
   if (!activeTab) {
     return (
@@ -237,11 +270,7 @@ const CenterPanel: React.FC = () => {
 
       {/* Report content view */}
       {isReportTab ? (
-        <div className="flex-1 overflow-y-auto p-8">
-          <div className="max-w-[800px] mx-auto bg-bg-card rounded-2xl border border-border p-8">
-            {renderMarkdown(reportContent)}
-          </div>
-        </div>
+        <ReportRenderer content={reportContent} />
       ) : (
         <>
           {/* Regulation info header */}
@@ -304,12 +333,13 @@ const CenterPanel: React.FC = () => {
                 articles={articles}
                 onUpdateStatus={handleUpdateStatus}
                 onUpdateNote={handleUpdateNote}
-                onUpdateContent={updateArticleContent}
-                onDeleteArticle={deleteArticle}
+                onUpdateContent={handleUpdateContent}
+                onDeleteArticle={handleDeleteArticle}
                 onAddArticle={handleAddArticle}
-                onBatchUpdateStatus={batchUpdateStatus}
+                onBatchUpdateStatus={handleBatchUpdateStatus}
                 onExportExcel={handleExportExcel}
                 onArticleExpand={handleArticleExpand}
+                scrollToArticleId={scrollToArticleId}
               />
             )}
           </div>
@@ -336,21 +366,6 @@ const CenterPanel: React.FC = () => {
         />
       )}
     </div>
-  );
-};
-
-const StatusBadge: React.FC<{ label: string; count: number; variant: string }> = ({ label, count, variant }) => {
-  const styles: Record<string, { bg: string; text: string; border: string }> = {
-    success: { bg: 'bg-success/10', text: 'text-success', border: 'border-success/20' },
-    danger: { bg: 'bg-danger/10', text: 'text-danger', border: 'border-danger/20' },
-    warning: { bg: 'bg-warning/10', text: 'text-warning', border: 'border-warning/20' },
-    info: { bg: 'bg-info/10', text: 'text-info', border: 'border-info/20' },
-  };
-  const s = styles[variant] || styles.info;
-  return (
-    <span className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${s.bg} ${s.text} ${s.border}`}>
-      {count} {label}
-    </span>
   );
 };
 

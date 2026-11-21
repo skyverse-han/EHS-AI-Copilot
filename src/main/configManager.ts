@@ -4,6 +4,7 @@ import fs from 'fs-extra';
 import log from 'electron-log';
 import crypto from 'crypto';
 import { DiscoveredCompany } from '../types';
+import { validateSecurePath } from '../utils/pathSecurity';
 
 // ===== Data types =====
 export interface CompanyInfo {
@@ -18,7 +19,7 @@ export interface CompanyInfo {
   lastAccessedAt: number;
 }
 
-interface CompaniesConfig {
+export interface CompaniesConfig {
   version: number;
   activeCompanyId: string | null;
   companies: CompanyInfo[];
@@ -134,19 +135,19 @@ export function createCompany(info: {
   // Determine base path (default to userData if not specified)
   let basePath = info.basePath || path.join(app.getPath('userData'), 'companies');
 
-  // 验证 basePath 是有效绝对路径且不含路径遍历
-  const normalizedBase = path.resolve(basePath);
-  if (normalizedBase.includes('..')) {
-    throw new Error('数据路径包含非法字符');
-  }
+  // 使用统一的路径安全验证工具
+  basePath = validateSecurePath(basePath);
 
   // Generate folder name from company name
   let folderName = toEnglishFolderName(info.name);
 
   // Ensure folder name is unique among existing companies
-  const existingFolders = new Set(config.companies.map(c => path.basename(c.dataPath)));
-  if (existingFolders.has(folderName)) {
-    folderName = `${folderName}-${Date.now().toString(36).slice(-4)}`;
+  const existingFolders = new Set(config.companies.map(c => path.basename(c.dataPath).toLowerCase()));
+  let suffix = 0;
+  while (existingFolders.has(folderName.toLowerCase()) || fs.existsSync(path.join(basePath, folderName))) {
+    suffix += 1;
+    folderName = `${toEnglishFolderName(info.name)}-${crypto.randomUUID().slice(0, 8)}`;
+    if (suffix > 4) throw new Error('无法生成不冲突的企业数据目录');
   }
 
   const dataPath = path.join(basePath, folderName);
@@ -184,7 +185,16 @@ export function createCompany(info: {
   if (!config.activeCompanyId) {
     config.activeCompanyId = id;
   }
-  writeConfig(config);
+  try {
+    writeConfig(config);
+  } catch (error) {
+    // Do not leave an unreferenced company directory after a config write
+    // failure. The directory was created solely by this operation.
+    try { fs.removeSync(dataPath); } catch (cleanupError) {
+      log.error(`公司创建回滚失败: ${dataPath}`, cleanupError);
+    }
+    throw error;
+  }
 
   log.info(`公司创建成功: ${company.name} → ${company.dataPath}`);
   return company;
@@ -196,6 +206,8 @@ export function switchCompany(id: string): CompanyInfo {
   if (!company) throw new Error(`公司 ${id} 不存在`);
 
   config.activeCompanyId = id;
+  company.lastAccessedAt = Date.now();
+  config.recentPaths = [company.basePath, ...config.recentPaths.filter(p => p !== company.basePath)].slice(0, 5);
   writeConfig(config);
   log.info(`切换到公司: ${company.name}`);
   return company;
@@ -209,11 +221,8 @@ export function updateCompanyDataPath(id: string, newBasePath: string): CompanyI
   const company = config.companies[idx];
   const oldDataPath = company.dataPath;
 
-  // 验证新路径是有效绝对路径且不含路径遍历
-  const normalizedBase = path.resolve(newBasePath);
-  if (normalizedBase.includes('..')) {
-    throw new Error('数据路径包含非法字符');
-  }
+  // 使用统一的路径安全验证工具
+  newBasePath = validateSecurePath(newBasePath);
 
   // 生成新的数据路径
   const folderName = path.basename(oldDataPath);
@@ -244,17 +253,69 @@ export function updateCompanyDataPath(id: string, newBasePath: string): CompanyI
     throw new Error(`移动数据目录失败：${err.message}。请检查文件是否被占用。`);
   }
 
-  // 更新配置
+  // 更新配置；配置失败时把已移动的目录移回原位。
   company.basePath = newBasePath;
   company.dataPath = newDataPath;
   config.companies[idx] = company;
-  writeConfig(config);
+  try {
+    writeConfig(config);
+  } catch (error) {
+    try {
+      fs.moveSync(newDataPath, oldDataPath);
+    } catch (rollbackError) {
+      log.error(`公司数据路径回滚失败: ${newDataPath} → ${oldDataPath}`, rollbackError);
+    }
+    throw error;
+  }
 
   log.info(`公司数据路径已更新: ${company.name} → ${newDataPath}`);
   return company;
 }
 
-export function deleteCompany(id: string): void {
+/** Restore the active company's previous path after a later DB-open failure. */
+export function rollbackCompanyDataPath(previousCompany: CompanyInfo): void {
+  const config = readConfig();
+  const index = config.companies.findIndex(company => company.id === previousCompany.id);
+  if (index < 0) throw new Error(`公司 ${previousCompany.id} 已不存在，无法回滚数据路径`);
+  const current = config.companies[index];
+  const currentPath = path.resolve(current.dataPath);
+  const previousPath = path.resolve(previousCompany.dataPath);
+  if (currentPath === previousPath) {
+    config.companies[index] = { ...previousCompany };
+    config.activeCompanyId = previousCompany.id;
+    writeConfig(config);
+    return;
+  }
+  if (fs.existsSync(previousPath)) throw new Error(`原公司数据目录已被占用，无法回滚: ${previousPath}`);
+  let moved = false;
+  try {
+    if (fs.existsSync(currentPath)) {
+      fs.moveSync(currentPath, previousPath);
+      moved = true;
+    }
+    config.companies[index] = { ...previousCompany };
+    config.activeCompanyId = previousCompany.id;
+    writeConfig(config);
+  } catch (error) {
+    if (moved && fs.existsSync(previousPath) && !fs.existsSync(currentPath)) {
+      try { fs.moveSync(previousPath, currentPath); } catch (rollbackError) {
+        log.error(`公司数据路径二次回滚失败: ${previousPath} → ${currentPath}`, rollbackError);
+      }
+    }
+    throw error;
+  }
+}
+
+export interface CompanyDeleteStage {
+  company: CompanyInfo;
+  nextActiveId: string | null;
+  commit(): void;
+  rollback(): void;
+}
+
+/** Move the company data aside and update config while preserving a rollback
+ * copy until the caller has opened the replacement active database. */
+export function stageCompanyDeletion(id: string): CompanyDeleteStage {
   const config = readConfig();
   const idx = config.companies.findIndex(c => c.id === id);
   if (idx === -1) throw new Error(`公司 ${id} 不存在`);
@@ -262,23 +323,66 @@ export function deleteCompany(id: string): void {
   const company = config.companies[idx];
   const dataPath = company.dataPath;
 
+  const nextActiveId = config.activeCompanyId === id
+    ? (config.companies.find(c => c.id !== id)?.id || null)
+    : config.activeCompanyId;
+  const previousConfig = JSON.parse(JSON.stringify(config));
   config.companies.splice(idx, 1);
   if (config.activeCompanyId === id) {
-    config.activeCompanyId = config.companies.length > 0 ? config.companies[0].id : null;
+    config.activeCompanyId = nextActiveId;
   }
-  writeConfig(config);
 
+  // Rename first, write config second, and remove the tombstone last. This
+  // keeps config and disk recoverable if either step fails.
+  const tombstone = `${dataPath}.deleting-${crypto.randomUUID()}`;
+  let moved = false;
   try {
     if (fs.existsSync(dataPath)) {
-      fs.removeSync(dataPath);
-      log.info(`公司数据目录已删除: ${dataPath}`);
+      fs.moveSync(dataPath, tombstone);
+      moved = true;
     }
-  } catch (err: any) {
-    log.error(`删除公司数据目录失败: ${dataPath}`, err);
-    throw new Error(`删除公司数据失败: ${err.message}。请检查文件是否被占用，或手动删除目录: ${dataPath}`);
+    writeConfig(config);
+  } catch (error) {
+    try { writeConfig(previousConfig); } catch {}
+    if (moved) {
+      try { fs.moveSync(tombstone, dataPath); } catch (rollbackError) {
+        log.error(`删除公司回滚失败: ${tombstone} → ${dataPath}`, rollbackError);
+      }
+    }
+    throw error;
   }
+  let completed = false;
+  return {
+    company,
+    nextActiveId,
+    commit() {
+      if (completed) return;
+      if (moved && fs.existsSync(tombstone)) fs.removeSync(tombstone);
+      completed = true;
+      log.info(`公司数据目录已删除: ${dataPath}`);
+      log.info(`公司配置已删除: ${company.name} (${id})`);
+    },
+    rollback() {
+      if (completed) return;
+      writeConfig(previousConfig);
+      if (moved && fs.existsSync(tombstone) && !fs.existsSync(dataPath)) {
+        fs.moveSync(tombstone, dataPath);
+      }
+      completed = true;
+    },
+  };
+}
 
-  log.info(`公司配置已删除: ${company.name} (${id})`);
+export function deleteCompany(id: string): void {
+  const staged = stageCompanyDeletion(id);
+  try {
+    staged.commit();
+  } catch (error: any) {
+    try { staged.rollback(); } catch (rollbackError) {
+      log.error(`删除公司回滚失败: ${id}`, rollbackError);
+    }
+    throw new Error(`删除公司数据失败：${error.message}。原数据已尝试恢复，请检查文件是否被占用。`);
+  }
 }
 
 export interface VaultMetadata {
@@ -290,7 +394,7 @@ export interface VaultMetadata {
   schemaVersion: number;
 }
 
-function inferMetadataFromDB(dirPath: string, folderName: string): VaultMetadata | null {
+function inferMetadataFromDB(dirPath: string, folderName: string, persist = true): VaultMetadata | null {
   const dbPath = path.join(dirPath, 'compliance-vault.db');
   try {
     const Database = require('better-sqlite3');
@@ -314,7 +418,7 @@ function inferMetadataFromDB(dirPath: string, folderName: string): VaultMetadata
         schemaVersion,
       };
 
-      fs.writeJsonSync(path.join(dirPath, '.compliance-vault'), metadata, { spaces: 2 });
+      if (persist) fs.writeJsonSync(path.join(dirPath, '.compliance-vault'), metadata, { spaces: 2 });
       return metadata;
     } finally {
       db.close();
@@ -421,25 +525,49 @@ export function validateCompanyData(dirPath: string): ValidationResult {
 }
 
 export function recoverCompany(dataPath: string): CompanyInfo {
+  dataPath = validateSecurePath(dataPath, { checkExists: true });
   const metaPath = path.join(dataPath, '.compliance-vault');
   let metadata: VaultMetadata;
 
   if (fs.existsSync(metaPath)) {
+    const metaStat = fs.lstatSync(metaPath);
+    if (!metaStat.isFile() || metaStat.isSymbolicLink()) throw new Error('企业元数据必须是普通文件');
     metadata = fs.readJsonSync(metaPath);
   } else {
-    const inferred = inferMetadataFromDB(dataPath, path.basename(dataPath));
+    const inferred = inferMetadataFromDB(dataPath, path.basename(dataPath), false);
     if (!inferred) throw new Error('无法从数据目录恢复公司信息');
     metadata = inferred;
   }
 
-  const config = readConfig();
+  if (typeof metadata.companyId !== 'string' || !metadata.companyId.trim()
+      || typeof metadata.companyName !== 'string' || !metadata.companyName.trim()) {
+    throw new Error('企业元数据缺少有效的公司 ID 或名称');
+  }
 
-  if (config.companies.some(c => c.dataPath === dataPath)) {
-    const existing = config.companies.find(c => c.dataPath === dataPath)!;
+  const config = readConfig();
+  const exactPath = config.companies.find(c => path.resolve(c.dataPath) === path.resolve(dataPath));
+
+  if (exactPath) {
+    if (exactPath.id !== metadata.companyId) {
+      throw new Error(`目标目录已登记为公司 ${exactPath.id}，但备份 ID 为 ${metadata.companyId}`);
+    }
+    const existing = exactPath;
     config.activeCompanyId = existing.id;
     existing.lastAccessedAt = Date.now();
-    writeConfig(config);
+    const previousConfig = readConfig();
+    try {
+      writeConfig(config);
+      if (!fs.existsSync(metaPath)) writeCompanyMetadata(dataPath, existing);
+    } catch (error) {
+      try { writeConfig(previousConfig); } catch {}
+      throw error;
+    }
     return existing;
+  }
+
+  const idConflict = config.companies.find(c => c.id === metadata.companyId);
+  if (idConflict) {
+    throw new Error(`公司 ID ${metadata.companyId} 已登记到其他数据目录，拒绝重复注册`);
   }
 
   const company: CompanyInfo = {
@@ -459,7 +587,14 @@ export function recoverCompany(dataPath: string): CompanyInfo {
   if (!config.recentPaths.includes(path.dirname(dataPath))) {
     config.recentPaths = [path.dirname(dataPath), ...config.recentPaths].slice(0, 5);
   }
-  writeConfig(config);
+  const previousConfig = readConfig();
+  try {
+    writeConfig(config);
+    if (!fs.existsSync(metaPath)) writeCompanyMetadata(dataPath, company);
+  } catch (error) {
+    try { writeConfig(previousConfig); } catch {}
+    throw error;
+  }
 
   log.info(`公司数据已恢复: ${company.name} → ${company.dataPath}`);
   return company;
@@ -468,7 +603,13 @@ export function recoverCompany(dataPath: string): CompanyInfo {
 export function ensureMetadataFile(dataPath: string, company: CompanyInfo): void {
   const metaPath = path.join(dataPath, '.compliance-vault');
   if (fs.existsSync(metaPath)) return;
+  writeCompanyMetadata(dataPath, { ...company, id: company.id, name: company.name, industry: company.industry });
+}
 
+export function writeCompanyMetadata(dataPath: string, company: Pick<CompanyInfo, 'id' | 'name' | 'industry' | 'createdAt'>): void {
+  const metaPath = path.join(validateSecurePath(dataPath), '.compliance-vault');
+  const tempPath = `${metaPath}.${crypto.randomUUID()}.tmp`;
+  const previousPath = `${metaPath}.${crypto.randomUUID()}.previous`;
   let schemaVersion = 0;
   try {
     const Database = require('better-sqlite3');
@@ -481,14 +622,36 @@ export function ensureMetadataFile(dataPath: string, company: CompanyInfo): void
       } catch {} finally { db.close(); }
     }
   } catch {}
-
   const metadata: VaultMetadata = {
     version: 1,
     companyId: company.id,
     companyName: company.name,
-    industry: company.industry,
+    industry: company.industry || '',
     createdAt: company.createdAt,
     schemaVersion,
   };
-  fs.writeJsonSync(metaPath, metadata, { spaces: 2 });
+  let movedPrevious = false;
+  let installedNew = false;
+  try {
+    fs.ensureDirSync(dataPath);
+    fs.writeJsonSync(tempPath, metadata, { spaces: 2 });
+    if (fs.existsSync(metaPath)) {
+      const stat = fs.lstatSync(metaPath);
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('企业元数据必须是普通文件');
+      fs.renameSync(metaPath, previousPath);
+      movedPrevious = true;
+    }
+    fs.renameSync(tempPath, metaPath);
+    installedNew = true;
+    if (movedPrevious) fs.removeSync(previousPath);
+  } catch (error) {
+    try { fs.removeSync(tempPath); } catch {}
+    if (installedNew) try { fs.removeSync(metaPath); } catch {}
+    if (movedPrevious && fs.existsSync(previousPath) && !fs.existsSync(metaPath)) {
+      try { fs.renameSync(previousPath, metaPath); } catch (rollbackError) {
+        log.error(`企业元数据更新回滚失败: ${previousPath}`, rollbackError);
+      }
+    }
+    throw error;
+  }
 }

@@ -1,13 +1,21 @@
+import { captureCompanySession, createCompanySessionSetter, getCompanyScopedAPI, isCompanySessionCurrent } from '../renderer/api/companySession';
 import { create } from 'zustand';
-import { RegulationFile, RegulationArticle, ReasoningLog, Category } from '../types';
+import { RegulationFile, RegulationArticle, Category } from '../types';
+import { calculateComplianceStats } from '../domain/compliance';
+import type { AssessmentStatus } from '../domain/compliance';
 
 // 安全获取 electronAPI，如果 preload 未加载则返回 null
 function getAPI() {
   return typeof window !== 'undefined' && window.electronAPI ? window.electronAPI : null;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : '未知错误';
+}
+
 // articlesMap LRU 缓存（最多保留 3 个文件的条款数据）
 const ARTICLES_CACHE_MAX = 3;
+const articleLoadTokens = new Map<string, symbol>();
 function evictArticlesMap(map: Record<string, RegulationArticle[]>): Record<string, RegulationArticle[]> {
   const keys = Object.keys(map);
   if (keys.length <= ARTICLES_CACHE_MAX) return map;
@@ -17,62 +25,42 @@ function evictArticlesMap(map: Record<string, RegulationArticle[]>): Record<stri
   return next;
 }
 
-declare global {
-  interface Window {
-    electronAPI: {
-      getRegulationFiles: () => Promise<any>;
-      getArticles: (regulationFileId: string) => Promise<any>;
-      addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<any>;
-      deleteRegulationFile: (id: string) => Promise<any>;
-      batchDeleteFiles: (ids: string[]) => Promise<any>;
-      updateRegulationFile: (file: RegulationFile) => Promise<any>;
-      updateArticleStatus: (articleId: string, isCompliant: boolean | null, method: 'manual' | 'auto', confidence?: number) => Promise<any>;
-      updateArticleNote: (articleId: string, notes: string) => Promise<any>;
-      updateArticleNonCompliance: (articleId: string, detail: any) => Promise<any>;
-      updateArticleContent: (articleId: string, content: string) => Promise<any>;
-      deleteArticle: (articleId: string) => Promise<any>;
-      addArticle: (article: any) => Promise<any>;
-      batchUpdateArticleStatus: (articleIds: string[], isCompliant: boolean | null, method: string) => Promise<any>;
-      saveReasoningLog: (log: ReasoningLog) => Promise<any>;
-      getReasoningLogs: (articleId?: string) => Promise<any>;
-      updateReasoningLogAction: (logId: string, action: string, overrideValue?: boolean, overrideReason?: string) => Promise<any>;
-      computeSimilarity: (text1: string, text2: string) => Promise<any>;
-      computeBatchSimilarity: (target: string, candidates: string[]) => Promise<any>;
-      getModelStatus: () => Promise<any>;
-      generateReport: (type: string, regulationFileId?: string, fileIds?: string[]) => Promise<any>;
-      getReports: (type?: string) => Promise<any>;
-      deleteReport: (id: string) => Promise<any>;
-      exportReport: (reportId: string, filePath: string) => Promise<any>;
-      getSettings: () => Promise<any>;
-      showMessageBox: (options: any) => Promise<any>;
-      saveSettings: (settings: any) => Promise<any>;
-      showOpenDialog: (options: any) => Promise<any>;
-      showSaveDialog: (options: any) => Promise<any>;
-      exportData: () => Promise<any>;
-      importData: (filePath: string) => Promise<any>;
-      exportArticlesExcel: (regulationFileId: string) => Promise<any>;
-      exportInventoryExcel: () => Promise<any>;
-      exportFileClausesExcel: () => Promise<any>;
-      syncToVault: (regulationFileId: string) => Promise<any>;
-      setVaultPath: (path: string) => Promise<any>;
-      getVaultPath: () => Promise<any>;
-      updateArticleReasoning: (articleId: string, reasoning: any) => Promise<any>;
-      needsSetup: () => Promise<any>;
-      getCompanyConfig: () => Promise<any>;
-      getActiveCompany: () => Promise<any>;
-      createCompany: (info: any) => Promise<any>;
-      switchCompany: (id: string) => Promise<any>;
-      deleteCompany: (id: string) => Promise<any>;
-      updateCompanyDataPath: (id: string, newBasePath: string) => Promise<any>;
-      getStartupState: () => Promise<any>;
-      scanCompanyData: (scanPath?: string) => Promise<any>;
-      recoverCompany: (dataPath: string) => Promise<any>;
-      validateCompanyData: (dirPath: string) => Promise<any>;
-      getCategories: () => Promise<any>;
-      updateFileCategory: (fileId: string, categoryId: string) => Promise<any>;
-    };
-  }
+// 条款合规统计计算（统一逻辑，消除重复和不一致）
+function calculateArticleStats(articles: RegulationArticle[]) {
+  const stats = calculateComplianceStats(articles);
+
+  return {
+    articleCount: stats.total,
+    compliantCount: stats.compliant,
+    nonCompliantCount: stats.nonCompliant,
+    unjudgedCount: stats.unjudged,
+    notApplicableCount: stats.notApplicable,
+    autoJudgedCount: stats.autoJudged,
+    manualJudgedCount: stats.manualJudged,
+    complianceRate: stats.complianceRate,
+  };
 }
+
+function getAssessmentStatusForValue(value: boolean | null | 'not_applicable'): AssessmentStatus {
+  if (value === true) return 'compliant';
+  if (value === false) return 'non_compliant';
+  return value === 'not_applicable' ? 'not_applicable' : 'unassessed';
+}
+
+function createManualAssessmentPatch(
+  value: boolean | null | 'not_applicable',
+  judgmentTime: number,
+) {
+  return {
+    isCompliant: value,
+    assessmentStatus: getAssessmentStatusForValue(value),
+    judgmentMethod: value === null ? 'pending_review' as const : 'manual' as const,
+    judgmentTime,
+    judgmentConfidence: null,
+  };
+}
+
+
 
 interface RegulationState {
   regulationFiles: RegulationFile[];
@@ -80,6 +68,7 @@ interface RegulationState {
   articles: RegulationArticle[];
   articlesMap: Record<string, RegulationArticle[]>;
   isLoading: boolean;
+  error: string | null;
   modelStatus: { ready: boolean; error: string | null; path: string };
   categories: Category[];
   selectedCategoryId: string | null;
@@ -112,65 +101,97 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
   articles: [],
   articlesMap: {},
   isLoading: false,
+  error: null,
   modelStatus: { ready: false, error: null, path: '' },
   categories: [],
   selectedCategoryId: null,
 
   loadRegulationFiles: async () => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      const result = await getAPI()?.getRegulationFiles();
+      const result = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getRegulationFiles();
       if (result?.success) {
-        set({ regulationFiles: result.data });
+        __setForCompanySession({ regulationFiles: result.data });
       }
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('加载法规文件失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
     }
   },
 
   loadArticles: async (regulationFileId: string) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     const state = get();
-    if (state.articlesMap[regulationFileId]) {
-      set({ articles: state.articlesMap[regulationFileId] });
+    const isVisibleFile = (currentFile: RegulationFile | null) =>
+      !currentFile || currentFile.id === regulationFileId;
+    const cached = state.articlesMap[regulationFileId];
+    if (cached) {
+      articleLoadTokens.delete(regulationFileId);
+      if (isVisibleFile(state.currentFile)) {
+        __setForCompanySession({ articles: cached, isLoading: false });
+      }
       return;
     }
 
-    set({ isLoading: true });
+    const requestToken = Symbol(regulationFileId);
+    articleLoadTokens.set(regulationFileId, requestToken);
+    if (isVisibleFile(state.currentFile)) __setForCompanySession({ isLoading: true });
     try {
-      const result = await getAPI()?.getArticles(regulationFileId);
+      const result = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getArticles(regulationFileId);
       if (result?.success) {
         const articles = result.data as RegulationArticle[];
-        set(s => ({
-          articles,
-          articlesMap: evictArticlesMap({ ...s.articlesMap, [regulationFileId]: articles }),
-          isLoading: false,
-        }));
+        if (articleLoadTokens.get(regulationFileId) !== requestToken) return;
+        articleLoadTokens.delete(regulationFileId);
+        __setForCompanySession(s => {
+          const articlesMap = evictArticlesMap({ ...s.articlesMap, [regulationFileId]: articles });
+          return isVisibleFile(s.currentFile)
+            ? { articles, articlesMap, isLoading: false }
+            : { articlesMap };
+        });
       }
     } catch (error) {
+      if (articleLoadTokens.get(regulationFileId) === requestToken) {
+        articleLoadTokens.delete(regulationFileId);
+      } else {
+        return;
+      }
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
+      if (!isVisibleFile(get().currentFile)) return;
       console.error('加载条款失败:', error);
-      set({ isLoading: false });
+      __setForCompanySession({ isLoading: false, error: errorMessage(error) });
     }
   },
 
   addRegulationFile: async (file, articles) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.addRegulationFile(file, articles);
-      set(s => ({
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.addRegulationFile(file, articles);
+      __setForCompanySession(s => ({
         regulationFiles: [file, ...s.regulationFiles],
         currentFile: file,
         articles,
         articlesMap: { ...s.articlesMap, [file.id]: articles },
       }));
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('添加法规文件失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   deleteRegulationFile: async (id) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.deleteRegulationFile(id);
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.deleteRegulationFile(id);
       const { useUIStore } = await import('./uiStore');
       useUIStore.getState().closeTabsByRegulationFileId(id);
-      set(s => {
+      __setForCompanySession(s => {
         const newMap = { ...s.articlesMap };
         delete newMap[id];
         return {
@@ -181,13 +202,18 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
         };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('删除法规文件失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   batchDeleteFiles: async (ids) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      const api = getAPI();
+      const api = getCompanyScopedAPI(getAPI(), __companySessionToken);
       if (api?.batchDeleteFiles) {
         await api.batchDeleteFiles(ids);
       } else {
@@ -200,7 +226,7 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
       for (const id of ids) {
         uiStore.closeTabsByRegulationFileId(id);
       }
-      set(s => {
+      __setForCompanySession(s => {
         const idSet = new Set(ids);
         const newMap = { ...s.articlesMap };
         for (const id of ids) delete newMap[id];
@@ -214,115 +240,128 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
         };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('批量删除法规文件失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
       throw error;
     }
   },
 
   updateRegulationFile: async (file) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateRegulationFile(file);
-      set(s => ({
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateRegulationFile(file);
+      __setForCompanySession(s => ({
         regulationFiles: s.regulationFiles.map(f => f.id === file.id ? file : f),
         currentFile: s.currentFile?.id === file.id ? file : s.currentFile,
       }));
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新法规文件失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
       throw error;
     }
   },
 
   setCurrentFile: (file) => {
     if (!file) {
-      set({ currentFile: null, articles: [] });
+      set({ currentFile: null, articles: [], isLoading: false });
       return;
     }
     const state = get();
     const cached = state.articlesMap[file.id];
-    set({ currentFile: file, articles: cached || [] });
+    if (cached) articleLoadTokens.delete(file.id);
+    set({ currentFile: file, articles: cached || [], isLoading: cached ? false : state.isLoading });
     if (!cached) {
       get().loadArticles(file.id);
     }
   },
 
   updateArticleStatus: async (articleId, isCompliant) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
+    const initialState = get();
+    const articleAtStart = initialState.articles.find(article => article.id === articleId)
+      ?? Object.values(initialState.articlesMap).flat().find(article => article.id === articleId);
+    const targetFileId = articleAtStart?.regulationFileId ?? initialState.currentFile?.id;
+    const targetArticlesAtStart = targetFileId
+      ? (initialState.currentFile?.id === targetFileId && initialState.articles.some(article => article.id === articleId)
+        ? initialState.articles
+        : initialState.articlesMap[targetFileId]
+          ?? Object.values(initialState.articlesMap).find(articles => articles.some(article => article.id === articleId))
+          ?? initialState.articles)
+      : initialState.articles;
     const method: 'manual' | 'auto' = 'manual';
     try {
-      await getAPI()?.updateArticleStatus(articleId, isCompliant === 'not_applicable' ? null : isCompliant as boolean | null, method);
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateArticleStatus(articleId, isCompliant, method);
+      const judgmentTime = Date.now();
 
-      set(s => {
-        // 增量统计：找到旧值，对比新值，+1/-1
-        const oldArticle = s.articles.find(a => a.id === articleId);
-        const oldStatus = oldArticle?.isCompliant;
-        const newStatus = isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant;
-
-        const updatedArticles = s.articles.map(a =>
-          a.id === articleId ? { ...a, isCompliant: newStatus, judgmentMethod: (isCompliant === 'not_applicable' ? 'pending_review' : 'manual') as any, judgmentTime: Date.now() } : a
+      __setForCompanySession(s => {
+        const isDisplayedFile = targetFileId
+          ? s.currentFile?.id === targetFileId
+          : !s.currentFile;
+        const baseArticles = targetFileId
+          ? (isDisplayedFile && s.articles.some(article => article.id === articleId)
+            ? s.articles
+            : s.articlesMap[targetFileId] ?? targetArticlesAtStart)
+          : s.articles;
+        const updatedArticles = baseArticles.map(a =>
+          a.id === articleId ? { ...a, ...createManualAssessmentPatch(isCompliant, judgmentTime) } : a
         );
 
-        // 增量计算统计
-        const file = s.currentFile;
-        if (!file) return { articles: updatedArticles };
-        let { compliantCount, nonCompliantCount, notApplicableCount, unjudgedCount } = file;
+        const articlesMap = targetFileId
+          ? { ...s.articlesMap, [targetFileId]: updatedArticles }
+          : s.articlesMap;
+        const file = targetFileId
+          ? s.regulationFiles.find(item => item.id === targetFileId)
+            ?? (initialState.currentFile?.id === targetFileId ? initialState.currentFile : null)
+          : isDisplayedFile ? s.currentFile : null;
+        if (!file) return { articles: isDisplayedFile ? updatedArticles : s.articles, articlesMap };
 
-        // 减少旧状态计数
-        if (oldStatus === true) compliantCount--;
-        else if (oldStatus === false) nonCompliantCount--;
-        else if (oldStatus === 'not_applicable') notApplicableCount--;
-        else unjudgedCount--;
-
-        // 增加新状态计数
-        if (newStatus === true) compliantCount++;
-        else if (newStatus === false) nonCompliantCount++;
-        else if (newStatus === 'not_applicable') notApplicableCount++;
-        else unjudgedCount++;
-
-        const applicableCount = updatedArticles.length - notApplicableCount;
-        const complianceRate = applicableCount > 0 ? (compliantCount / applicableCount) * 100 : 0;
-
-        const updatedFile = s.currentFile ? {
-          ...s.currentFile,
-          compliantCount,
-          nonCompliantCount,
-          notApplicableCount,
-          unjudgedCount,
-          complianceRate,
-          articleCount: updatedArticles.length,
-        } : null;
-
-        const articlesMap = { ...s.articlesMap };
-        if (updatedFile) articlesMap[updatedFile.id] = updatedArticles;
+        const stats = calculateArticleStats(updatedArticles);
+        const updatedFile = { ...file, ...stats };
 
         return {
-          articles: updatedArticles,
-          currentFile: updatedFile,
-          regulationFiles: s.regulationFiles.map(f => f.id === updatedFile?.id ? updatedFile : f),
+          articles: isDisplayedFile ? updatedArticles : s.articles,
+          currentFile: isDisplayedFile ? updatedFile : s.currentFile,
+          regulationFiles: s.regulationFiles.map(f => f.id === updatedFile.id ? updatedFile : f),
           articlesMap,
         };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新条款状态失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   updateArticleNote: async (articleId, notes) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateArticleNote(articleId, notes);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateArticleNote(articleId, notes);
+      __setForCompanySession(s => {
         const updated = s.articles.map(a => a.id === articleId ? { ...a, notes } : a);
         const articlesMap = { ...s.articlesMap };
         if (s.currentFile) articlesMap[s.currentFile.id] = updated;
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新备注失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   updateArticleNonCompliance: async (articleId, detail) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateArticleNonCompliance(articleId, detail);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateArticleNonCompliance(articleId, detail);
+      __setForCompanySession(s => {
         const updated = s.articles.map(a =>
           a.id === articleId ? { ...a, nonComplianceDetail: detail } : a
         );
@@ -331,65 +370,78 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新不合规详情失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   updateArticleContent: async (articleId, content) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateArticleContent(articleId, content);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateArticleContent(articleId, content);
+      __setForCompanySession(s => {
         const updated = s.articles.map(a => a.id === articleId ? { ...a, content } : a);
         const articlesMap = { ...s.articlesMap };
         if (s.currentFile) articlesMap[s.currentFile.id] = updated;
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新条款内容失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   updateArticleReasoning: async (articleId, reasoning) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateArticleReasoning(articleId, reasoning);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateArticleReasoning(articleId, reasoning);
+      __setForCompanySession(s => {
         const updated = s.articles.map(a => a.id === articleId ? { ...a, reasoningResult: reasoning } : a);
         const articlesMap = { ...s.articlesMap };
         if (s.currentFile) articlesMap[s.currentFile.id] = updated;
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新推理结果失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   deleteArticle: async (articleId) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.deleteArticle(articleId);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.deleteArticle(articleId);
+      __setForCompanySession(s => {
         const updated = s.articles.filter(a => a.id !== articleId);
         const articlesMap = { ...s.articlesMap };
         if (s.currentFile) {
           articlesMap[s.currentFile.id] = updated;
-          // 更新统计
-          const file = s.currentFile;
-          const applicable = updated.filter(a => a.isCompliant !== 'not_applicable');
-          const compliantCount = applicable.filter(a => a.isCompliant === true).length;
-          const nonCompliantCount = applicable.filter(a => a.isCompliant === false).length;
-          const unjudgedCount = applicable.filter(a => a.isCompliant === null).length;
-          const notApplicableCount = updated.filter(a => a.isCompliant === 'not_applicable').length;
-          const complianceRate = applicable.length > 0 ? (compliantCount / applicable.length) * 100 : 0;
-          const updatedFile = { ...file, articleCount: updated.length, compliantCount, nonCompliantCount, unjudgedCount, notApplicableCount, complianceRate };
-          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
+          const stats = calculateArticleStats(updated);
+          const updatedFile = { ...s.currentFile, ...stats };
+          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === updatedFile.id ? updatedFile : f) };
         }
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('删除条款失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   addArticle: async (regulationFileId, articleNumber, content) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
       const id = `${regulationFileId}-art-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
       const article: RegulationArticle = {
@@ -404,98 +456,135 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
         judgmentTime: null,
         judgmentConfidence: null,
       };
-      await getAPI()?.addArticle(article);
-      set(s => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.addArticle(article);
+      __setForCompanySession(s => {
         const updated = [...s.articles, article];
         const articlesMap = { ...s.articlesMap };
         if (s.currentFile) {
           articlesMap[s.currentFile.id] = updated;
-          const file = s.currentFile;
-          const updatedFile = { ...file, articleCount: updated.length, unjudgedCount: updated.filter(a => a.isCompliant === null).length };
-          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
+          const stats = calculateArticleStats(updated);
+          const updatedFile = { ...s.currentFile, ...stats };
+          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === updatedFile.id ? updatedFile : f) };
         }
         return { articles: updated, articlesMap };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('添加条款失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   batchUpdateStatus: async (articleIds, isCompliant) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
+    const initialState = get();
+    const articleAtStart = initialState.articles.find(article => articleIds.includes(article.id))
+      ?? Object.values(initialState.articlesMap).flat().find(article => articleIds.includes(article.id));
+    const targetFileId = articleAtStart?.regulationFileId ?? initialState.currentFile?.id;
+    const targetArticlesAtStart = targetFileId
+      ? (initialState.currentFile?.id === targetFileId && initialState.articles.some(article => articleIds.includes(article.id))
+        ? initialState.articles
+        : initialState.articlesMap[targetFileId]
+          ?? Object.values(initialState.articlesMap).find(articles => articles.some(article => articleIds.includes(article.id)))
+          ?? initialState.articles)
+      : initialState.articles;
     try {
       const method = 'manual';
-      await getAPI()?.batchUpdateArticleStatus(articleIds, isCompliant === 'not_applicable' ? null : isCompliant as boolean | null, method);
-      set(s => {
-        const updated = s.articles.map(a => {
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.batchUpdateArticleStatus(articleIds, isCompliant, method);
+      const judgmentTime = Date.now();
+      __setForCompanySession(s => {
+        const isDisplayedFile = targetFileId
+          ? s.currentFile?.id === targetFileId
+          : !s.currentFile;
+        const baseArticles = targetFileId
+          ? (isDisplayedFile && s.articles.some(article => articleIds.includes(article.id))
+            ? s.articles
+            : s.articlesMap[targetFileId] ?? targetArticlesAtStart)
+          : s.articles;
+        const updated = baseArticles.map(a => {
           if (!articleIds.includes(a.id)) return a;
-          return {
-            ...a,
-            isCompliant: isCompliant === 'not_applicable' ? 'not_applicable' as const : isCompliant,
-            judgmentMethod: isCompliant === 'not_applicable' ? 'pending_review' as const : 'manual' as const,
-            judgmentTime: Date.now(),
-          };
+          return { ...a, ...createManualAssessmentPatch(isCompliant, judgmentTime) };
         });
-        const articlesMap = { ...s.articlesMap };
-        if (s.currentFile) {
-          articlesMap[s.currentFile.id] = updated;
-          const applicable = updated.filter(a => a.isCompliant !== 'not_applicable');
-          const compliantCount = applicable.filter(a => a.isCompliant === true).length;
-          const nonCompliantCount = applicable.filter(a => a.isCompliant === false).length;
-          const unjudgedCount = applicable.filter(a => a.isCompliant === null).length;
-          const notApplicableCount = updated.filter(a => a.isCompliant === 'not_applicable').length;
-          const complianceRate = applicable.length > 0 ? (compliantCount / applicable.length) * 100 : 0;
-          const file = s.currentFile;
-          const updatedFile = { ...file, compliantCount, nonCompliantCount, unjudgedCount, notApplicableCount, complianceRate };
-          return { articles: updated, articlesMap, currentFile: updatedFile, regulationFiles: s.regulationFiles.map(f => f.id === file.id ? updatedFile : f) };
-        }
-        return { articles: updated, articlesMap };
+        const articlesMap = targetFileId
+          ? { ...s.articlesMap, [targetFileId]: updated }
+          : s.articlesMap;
+        const file = targetFileId
+          ? s.regulationFiles.find(item => item.id === targetFileId)
+            ?? (initialState.currentFile?.id === targetFileId ? initialState.currentFile : null)
+          : isDisplayedFile ? s.currentFile : null;
+        if (!file) return { articles: isDisplayedFile ? updated : s.articles, articlesMap };
+
+        const stats = calculateArticleStats(updated);
+        const updatedFile = { ...file, ...stats };
+        return {
+          articles: isDisplayedFile ? updated : s.articles,
+          articlesMap,
+          currentFile: isDisplayedFile ? updatedFile : s.currentFile,
+          regulationFiles: s.regulationFiles.map(item => item.id === updatedFile.id ? updatedFile : item),
+        };
       });
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('批量更新状态失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
     }
   },
 
   refreshModelStatus: async () => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      const result = await getAPI()?.getModelStatus();
+      const result = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getModelStatus();
       if (result?.success) {
-        set({ modelStatus: result.data });
+        __setForCompanySession({ modelStatus: result.data });
       }
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('获取模型状态失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
     }
   },
 
   refreshCurrentFile: async () => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     const state = get();
     if (!state.currentFile) return;
     const files = state.regulationFiles;
     const freshFile = files.find(f => f.id === state.currentFile!.id);
     if (freshFile) {
-      set({ currentFile: freshFile });
+      __setForCompanySession({ currentFile: freshFile });
     }
   },
 
   loadCategories: async () => {
-    if (get().categories.length > 0) return;
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      const result = await getAPI()?.getCategories();
+      const result = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getCategories();
       if (result?.success) {
-        set({ categories: result.data });
+        __setForCompanySession({ categories: result.data });
       }
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('加载分类列表失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
     }
   },
 
   updateFileCategory: async (fileId, categoryId) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     try {
-      await getAPI()?.updateFileCategory(fileId, categoryId);
+      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateFileCategory(fileId, categoryId);
       const state = get();
       const category = state.categories.find(c => c.id === categoryId);
       const categoryName = category?.name || null;
 
-      set(s => ({
+      __setForCompanySession(s => ({
         regulationFiles: s.regulationFiles.map(f =>
           f.id === fileId
             ? { ...f, categoryId, categoryName, categoryManuallySet: true }
@@ -506,7 +595,9 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
           : s.currentFile,
       }));
     } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       console.error('更新文件分类失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
       throw error;
     }
   },
@@ -514,4 +605,37 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
   setSelectedCategory: (categoryId) => {
     set({ selectedCategoryId: categoryId });
   },
+
+  importExcel: async (filePaths: string[]) => {
+    const __companySessionToken = captureCompanySession();
+    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
+    try {
+      const result = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.importExcelTemplate(filePaths);
+      if (result?.success) {
+        await get().loadRegulationFiles();
+        return result.data;
+      }
+      return result;
+    } catch (error) {
+      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
+      console.error('导入 Excel 失败:', error);
+      __setForCompanySession({ error: errorMessage(error) });
+      throw error;
+    }
+  },
 }));
+
+export const resetRegulationStore = () => {
+  articleLoadTokens.clear();
+  useRegulationStore.setState({
+    regulationFiles: [],
+    currentFile: null,
+    articles: [],
+    articlesMap: {},
+    isLoading: false,
+    error: null,
+    modelStatus: { ready: false, error: null, path: '' },
+    categories: [],
+    selectedCategoryId: null,
+  });
+};

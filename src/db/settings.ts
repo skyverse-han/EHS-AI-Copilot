@@ -3,12 +3,16 @@ import { getDB } from './database';
 import { AppSettings } from '../ipc/ipcTypes';
 
 const ENCRYPTED_PREFIX = 'enc:';
-const SENSITIVE_KEYS = ['apiKey'];
+const SENSITIVE_KEYS = ['apiKey', 'apiTokenPlan'];
 
 const DEFAULT_SETTINGS: AppSettings = {
   vaultPath: '',
   apiKey: '',
+  apiTokenPlan: '',
   apiProvider: 'anthropic',
+  apiAuthMethod: 'api_key',
+  apiModel: '',
+  apiBaseUrl: '',
   apiEnabled: false,
   autoReasoning: false,
   confidenceThreshold: 50,

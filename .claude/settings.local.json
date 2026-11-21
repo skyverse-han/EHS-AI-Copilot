@@ -50,7 +50,15 @@
       "Read(//c/Program Files \\(x86\\)/**)",
       "Bash(powershell *)",
       "Bash(/c/Program Files/GitHub CLI/gh.exe *)",
-      "Bash(export PATH=\"$PATH:/c/Program Files/GitHub CLI\")"
+      "Bash(export PATH=\"$PATH:/c/Program Files/GitHub CLI\")",
+      "Bash(ls node_modules/pdfjs-dist/build/pdf.worker*)",
+      "Bash(ls node_modules/tesseract*)",
+      "Bash(npm list:*)",
+      "Bash(node -e \"const t = require\\('tesseract.js'\\); console.log\\('tesseract.js version:', typeof t.recognize\\)\")",
+      "Bash(npx vitest *)",
+      "Bash(cd \"d:\\\\Trae Project\\\\ComplianceVault\" && git diff -- src/components/RightPanel.tsx src/store/graphStore.ts src/components/CenterPanel.tsx src/components/MainLayout.tsx src/store/uiStore.ts src/types/index.ts src/components/table/ArticleTable.tsx 2>&1 | grep -v \"^warning:\" > /tmp/gravity-diff.txt && wc -l /tmp/gravity-diff.txt)",
+      "Read(//tmp/**)",
+      "Bash(git tag *)"
     ]
   }
 }

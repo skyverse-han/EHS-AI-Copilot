@@ -1,3 +1,17 @@
+import type { SourceAnchor } from '../contracts/documents';
+import type {
+  AIAnalysisResult,
+  CrossWorkAnalysis,
+  EquipmentAnalysis,
+  PersonnelAnalysis,
+  PersonnelCertificate,
+  PersonnelRole,
+  WeatherAnalysis,
+  WorkPermit,
+  WorkPermitPersonnel,
+  WorkPermitStatus,
+} from '../contracts/workPermits';
+
 // 分类信息
 interface Category {
   id: string;                    // UUID
@@ -13,7 +27,7 @@ interface Category {
 interface RegulationFile {
   id: string;                    // UUID
   fileName: string;              // 原始文件名（如"网络安全法.pdf"）
-  fileType: 'pdf' | 'docx';     // 文件类型
+  fileType: 'pdf' | 'docx' | 'xlsx';     // 文件类型
   uploadTime: number;            // 上传时间戳
   vaultFilePath: string;         // Vault 中的 .md 文件相对路径
 
@@ -22,6 +36,7 @@ interface RegulationFile {
   publishOrg: string;            // 发布机构
   publishDate: string;           // 发布日期
   effectiveDate: string;         // 生效日期
+  sourceUrl?: string | null;
   articleCount: number;          // 条款总数
 
   // 分类信息
@@ -48,6 +63,7 @@ interface RegulationArticle {
   title: string;                 // 条款标题/摘要
   content: string;               // 条款正文
   contentHash: string;           // 内容哈希（用于去重和匹配）
+  sourceAnchor?: SourceAnchor;
 
   // 判定信息
   isCompliant: boolean | null | 'not_applicable';   // true=合规, false=不合规, null=未判定, 'not_applicable'=不涉及
@@ -107,6 +123,7 @@ interface ReasoningLog {
   userAction: 'accepted' | 'overridden' | 'skipped' | null;
   overrideValue?: boolean;       // 用户覆盖的判定值
   overrideReason?: string;       // 用户覆盖原因
+  provenance?: Record<string, unknown>;
 }
 
 // 企业信息
@@ -119,12 +136,10 @@ interface EnterpriseInfo {
 }
 
 // 标签信息
-interface TabInfo {
-  id: string;               // 标签唯一 ID
-  regulationFileId: string; // 关联的法规文件 ID（法规tab为文件ID，报告tab为报告ID）
-  title: string;            // 显示标题
-  type?: 'regulation' | 'report'; // 标签类型
-}
+type TabInfo = { id: string; title: string } & (
+  | { type: 'regulation'; regulationFileId: string }
+  | { type: 'report'; reportId: string }
+);
 
 // 推理结果
 interface ReasoningResult {
@@ -144,7 +159,7 @@ interface ReasoningServiceDependencies {
   getHistoricalArticles: () => RegulationArticle[];
   updateArticleStatus: (id: string, status: boolean | null | 'not_applicable') => Promise<void>;
   updateArticleReasoning: (id: string, data: any) => Promise<void>;
-  saveReasoningLog?: (log: any) => Promise<void>;
+  saveReasoningLog?: (log: any) => Promise<unknown>;
 }
 
 interface DiscoveredCompany {
@@ -164,6 +179,204 @@ type StartupState =
   | { type: 'company_selection'; companies: DiscoveredCompany[] }
   | { type: 'config_recovery'; companies: DiscoveredCompany[] };
 
+// 合规报告
+interface ReportItem {
+  id: string;
+  regulation_file_id: string | null;
+  generated_time: number;
+  type: 'single' | 'enterprise';
+  title: string;
+  content: string;
+}
+
+// ==================== 危险作业许可管理模块类型 ====================
+
+// 危险作业类型
+interface WorkType {
+  id: string;
+  name: string;
+  category: 'standard' | 'custom';
+  description?: string;
+  riskLevel: number; // 1-5 风险等级
+  createdAt: number;
+  updatedAt: number;
+}
+
+// AI 分析报告
+interface AIAnalysisReport {
+  id: string;
+  workPermitId: string;
+  reportType: 'gsa' | 'risk_assessment' | 'compliance_check';
+
+  // 分析内容
+  weatherAnalysis?: WeatherAnalysis;
+  crossWorkAnalysis?: CrossWorkAnalysis;
+  personnelAnalysis?: PersonnelAnalysis;
+  equipmentAnalysis?: EquipmentAnalysis;
+  overallRiskScore: number;
+  riskLevel: string;
+
+  // 报告内容
+  reportContent: string; // Markdown 格式的完整报告
+  recommendations: string[];
+
+  // 元数据
+  aiModelUsed?: string;
+  analysisDuration?: number; // 分析耗时（毫秒）
+  createdAt: number;
+}
+
+// 工厂区域
+interface FactoryZone {
+  id: string;
+  zoneName: string;
+  zoneType?: string; // 生产区/仓储区/办公区等
+  parentZoneId?: string;
+  boundaryData?: any; // JSON: 边界坐标数据
+  riskLevel: number;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// 设备台账
+interface EquipmentAsset {
+  id: string;
+  equipmentName: string;
+  equipmentCode?: string;
+  equipmentType?: string;
+  locationZoneId?: string;
+  status: 'normal' | 'maintenance' | 'out_of_service';
+  lastMaintenanceDate?: number;
+  nextMaintenanceDate?: number;
+  description?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+// ==================== 安全培训管理模块类型 ====================
+
+// 培训受众类型
+type TrainingAudience = 'new_employee' | 'operator' | 'manager';
+
+// 培训时长（分钟）
+type TrainingDuration = 30 | 60 | 120 | 240;
+
+// 培训任务输入
+interface TrainingJobInput {
+  topic: string;                    // 培训主题
+  audience: TrainingAudience;       // 受众类型
+  duration: TrainingDuration;       // 培训时长
+  industry?: string;                // 行业/企业类型（可选）
+  emphasis?: string;                // 特殊强调内容（可选）
+  audienceCount?: number;           // 参与人数（可选）
+}
+
+// 培训任务状态
+type TrainingJobStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed';
+
+type TrainingSource = { kind: 'risk'; id: number } | { kind: 'remediation'; id: string };
+type TrainingSourceSnapshot = TrainingSource & { title: string; description: string };
+
+// 阶段 1 输出：需求解析
+interface Stage1Output {
+  objectives: string[];             // 学习目标列表
+  knowledgePoints: string[];        // 核心知识点
+  searchKeywords: string[];         // 搜索关键词
+}
+
+// 阶段 2 输出：本地资料
+interface Stage2Output {
+  regulations: { name: string; article: string; summary: string; articleId?: string; contentHash?: string; regulationFileId?: string }[];
+  accidentCases: { title: string; summary: string; lesson: string }[];
+  standards: { name: string; keyPoint: string }[];
+  structureNotes: string[];
+  regulationScope?: import('../contracts/regulationScope').RegulationScopeSnapshot;
+}
+
+// 大纲章节
+interface OutlineChapter {
+  title: string;
+  duration: number;                 // 时长（分钟）
+  objectives: string[];
+  keyPoints: string[];
+  interaction: string;              // 互动设计
+}
+
+// 阶段 3 输出：大纲生成
+interface Stage3Output {
+  outline: {
+    chapters: OutlineChapter[];
+  };
+}
+
+// PPT 页面
+interface SlideContent {
+  title: string;
+  bullets: string[];
+  speakerNote: string;
+  visualDescription: string;
+}
+
+// 章节内容
+interface ChapterContent {
+  slides: SlideContent[];
+  interaction: string[];            // 互动问题
+  keyMessage: string;               // 核心记忆点
+}
+
+// 阶段 4 输出：内容生成
+interface Stage4Output {
+  chapters: ChapterContent[];
+}
+
+// 阶段 5 输出：导出文件路径
+interface Stage5Outputs {
+  packagePath?: string;
+  pptxPath?: string;
+  htmlPath?: string;
+  scriptPath?: string;
+  quizPath?: string;
+}
+
+// 用户编辑记录
+interface TrainingUserEdits {
+  stage3Overrides?: Partial<Stage3Output>;
+  stage4Overrides?: { [chapterIndex: number]: Partial<ChapterContent> };
+}
+
+// Token 消耗统计
+interface TrainingTokenUsage {
+  stage1?: number;
+  stage2?: number;
+  stage3?: number;
+  stage4?: number;
+  stage5?: number;
+  total?: number;
+}
+
+// 培训任务主表
+interface TrainingJob {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  input: TrainingJobInput;
+  sourceRiskItemId?: number;        // 联动来源风险条目 ID
+  sourceSnapshot?: TrainingSourceSnapshot;
+  outlineRevision?: number;
+  chapterCheckpoints?: Record<number, ChapterContent>;
+  stage: number;                    // 当前阶段 1~5
+  status: TrainingJobStatus;
+  errorMessage?: string;
+  stage1Output?: Stage1Output;
+  stage2Output?: Stage2Output;
+  stage3Output?: Stage3Output;
+  stage4Output?: Stage4Output;
+  stage5Outputs?: Stage5Outputs;
+  userEdits?: TrainingUserEdits;
+  tokenUsage?: TrainingTokenUsage;
+}
+
 // 导出类型
 export type {
   Category,
@@ -175,5 +388,40 @@ export type {
   ReasoningResult,
   ReasoningServiceDependencies,
   DiscoveredCompany,
-  StartupState
+  StartupState,
+  ReportItem,
+  // 危险作业许可模块类型
+  WorkType,
+  WorkPermitStatus,
+  WorkPermit,
+  PersonnelRole,
+  WorkPermitPersonnel,
+  PersonnelCertificate,
+  AIAnalysisResult,
+  WeatherAnalysis,
+  CrossWorkAnalysis,
+  PersonnelAnalysis,
+  EquipmentAnalysis,
+  AIAnalysisReport,
+  FactoryZone,
+  EquipmentAsset,
+  // 安全培训管理模块类型
+  TrainingAudience,
+  TrainingDuration,
+  TrainingJobInput,
+  TrainingJobStatus,
+  TrainingSource,
+  TrainingSourceSnapshot,
+  Stage1Output,
+  Stage2Output,
+  OutlineChapter,
+  Stage3Output,
+  SlideContent,
+  ChapterContent,
+  Stage4Output,
+  Stage5Outputs,
+  TrainingUserEdits,
+  TrainingTokenUsage,
+  TrainingJob
 };
+

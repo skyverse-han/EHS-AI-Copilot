@@ -1,0 +1,29 @@
+{
+  "audit": {
+    "2021": {
+      "pages": 42,
+      "sha256": "d27483cadd2d06ee540497287c312bad3fd93a848fbb8b9a2c2a1bdc980b3188",
+      "numberedMatches": 119,
+      "unique": 119,
+      "article8StartPage": 3,
+      "article41StartPage": 14,
+      "finalArticlePage": 42
+    },
+    "2026": {
+      "pages": 41,
+      "sha256": "b7e0ac5bd94c15c125606754a6371e923c579ef3f4aadb03d95beb684639e235",
+      "numberedMatches": 119,
+      "unique": 119,
+      "article8StartPage": 3,
+      "article41StartPage": 14,
+      "finalArticlePage": 41
+    }
+  },
+  "normalization": "NFKC / whitespace / standalone page counters / chapter labels",
+  "layoutNormalizedDifferences": [
+    "第八条"
+  ],
+  "differencesIgnoringPunctuation": [
+    "第八条"
+  ]
+}

@@ -1,15 +1,81 @@
-import React, { useState } from 'react';
+import RemediationWorkspace from './remediation/RemediationWorkspace';
+import { useRemediationStore } from '../store/remediationStore';
+import React, { useState, useEffect } from 'react';
 import { useUIStore } from '../store/uiStore';
+import { useDualPreventionStore } from '../store/dualPreventionStore';
+import { useCompanyStore } from '../store/companyStore';
+import { getCurrentCompanySession } from '../renderer/api/companySession';
 import ModuleSwitcher from './ModuleSwitcher';
+import CompanyInfoForm from './risk-control/CompanyInfoForm';
+import ActivityList from './risk-control/ActivityList';
+import RiskEvaluation from './risk-control/RiskEvaluation';
+import ControlMeasures from './risk-control/ControlMeasures';
+import InspectionTable from './risk-control/InspectionTable';
+
+// 步骤配置
+const STEPS = [
+  { id: 1, name: '企业信息录入', icon: 'building' },
+  { id: 2, name: '作业活动梳理', icon: 'list' },
+  { id: 3, name: '危险源辨识与风险评价', icon: 'warning' },
+  { id: 4, name: '管控措施生成', icon: 'shield' },
+  { id: 5, name: '隐患排查表生成', icon: 'clipboard' },
+];
+
+// 步骤图标组件
+const StepIcon: React.FC<{ icon: string; isActive: boolean; isCompleted: boolean }> = ({ icon, isActive, isCompleted }) => {
+  const iconColor = isCompleted ? 'text-green-500' : isActive ? 'text-accent-primary' : 'text-text-muted';
+
+  switch (icon) {
+    case 'building':
+      return (
+        <svg className={iconColor} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M3 21h18M3 7v14M21 7v14M6 21V10M10 21V10M14 21V10M18 21V10M12 3l9 4H3l9-4z"/>
+        </svg>
+      );
+    case 'list':
+      return (
+        <svg className={iconColor} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+          <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+        </svg>
+      );
+    case 'warning':
+      return (
+        <svg className={iconColor} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+        </svg>
+      );
+    case 'shield':
+      return (
+        <svg className={iconColor} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      );
+    case 'clipboard':
+      return (
+        <svg className={iconColor} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/>
+          <rect x="9" y="3" width="6" height="4" rx="1"/>
+        </svg>
+      );
+    default:
+      return null;
+  }
+};
 
 /** 风险分级管控 — 左侧面板 */
 const RiskLeftPanel: React.FC = () => {
-  const [activeGroup, setActiveGroup] = useState<'hazards' | 'assessments'>('hazards');
   const setShowSettings = useUIStore(s => s.setShowSettings);
+  const currentStep = useDualPreventionStore(state => state.currentStep);
+  const setCurrentStep = useDualPreventionStore(state => state.setCurrentStep);
+  const companyProfile = useDualPreventionStore(state => state.companyProfile);
+  const activities = useDualPreventionStore(state => state.activities);
+  const riskItems = useDualPreventionStore(state => state.riskItems);
 
   return (
     <div className="h-full bg-bg-darkest flex flex-col select-none">
-      {/* Brand header — 与主模块保持一致 */}
+      {/* Brand header */}
       <div className="px-4 pt-4 pb-3">
         <div className="flex items-center justify-between mb-4">
           <ModuleSwitcher />
@@ -24,44 +90,70 @@ const RiskLeftPanel: React.FC = () => {
           </button>
         </div>
 
-        {/* Tab switcher */}
-        <div className="flex bg-bg-dark rounded-xl p-0.5 mb-3">
-          <button
-            onClick={() => setActiveGroup('hazards')}
-            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              activeGroup === 'hazards'
-                ? 'bg-bg-card text-text-heading shadow-sm'
-                : 'text-text-muted hover:text-text-secondary'
-            }`}
-          >
-            危害因素
-          </button>
-          <button
-            onClick={() => setActiveGroup('assessments')}
-            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              activeGroup === 'assessments'
-                ? 'bg-bg-card text-text-heading shadow-sm'
-                : 'text-text-muted hover:text-text-secondary'
-            }`}
-          >
-            风险评估
-          </button>
+        {/* 企业信息摘要 */}
+        {companyProfile && (
+          <div className="mb-4 p-3 bg-bg-dark rounded-lg">
+            <h3 className="text-sm font-medium text-text-heading mb-1">{companyProfile.name}</h3>
+            <p className="text-xs text-text-muted">
+              {companyProfile.industry} · {companyProfile.scale}
+            </p>
+          </div>
+        )}
+
+        {/* 步骤导航 */}
+        <div className="space-y-1">
+          {STEPS.map(step => {
+            const isActive = step.id === currentStep;
+            const isCompleted = step.id < currentStep;
+            const isDisabled = step.id > currentStep + 1;
+
+            return (
+              <button
+                key={step.id}
+                onClick={() => !isDisabled && setCurrentStep(step.id as 1 | 2 | 3 | 4 | 5)}
+                disabled={isDisabled}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors ${
+                  isActive
+                    ? 'bg-accent-primary/10 text-accent-primary'
+                    : isCompleted
+                    ? 'text-green-500 hover:bg-bg-hover'
+                    : isDisabled
+                    ? 'text-text-muted/50 cursor-not-allowed'
+                    : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                }`}
+              >
+                <StepIcon icon={step.icon} isActive={isActive} isCompleted={isCompleted} />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium truncate">{step.name}</div>
+                  {step.id === 2 && activities.length > 0 && (
+                    <div className="text-xs text-text-muted">{activities.length} 项活动</div>
+                  )}
+                  {step.id === 3 && riskItems.length > 0 && (
+                    <div className="text-xs text-text-muted">{riskItems.length} 项风险</div>
+                  )}
+                </div>
+                {isCompleted && (
+                  <svg className="w-4 h-4 text-green-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <polyline points="20 6 9 17 4 12"/>
+                  </svg>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 内容区 — 占位 */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
-        <div className="flex flex-col items-center justify-center h-full text-center">
-          <div className="w-16 h-16 rounded-2xl bg-bg-card flex items-center justify-center mb-4">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-text-muted">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-              <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-            </svg>
+      {/* 底部统计 */}
+      <div className="mt-auto px-4 py-3 border-t border-border">
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="text-center p-2 bg-bg-dark rounded">
+            <div className="text-text-muted">作业活动</div>
+            <div className="text-text-heading font-medium">{activities.length}</div>
           </div>
-          <h3 className="text-sm font-medium text-text-heading mb-1">风险分级管控</h3>
-          <p className="text-xs text-text-muted max-w-[200px]">
-            {activeGroup === 'hazards' ? '危害因素识别与分类管理功能开发中' : '风险评估与等级划分功能开发中'}
-          </p>
+          <div className="text-center p-2 bg-bg-dark rounded">
+            <div className="text-text-muted">风险条目</div>
+            <div className="text-text-heading font-medium">{riskItems.length}</div>
+          </div>
         </div>
       </div>
     </div>
@@ -69,36 +161,199 @@ const RiskLeftPanel: React.FC = () => {
 };
 
 /** 风险分级管控 — 中间主内容区 */
-const RiskCenterPanel: React.FC = () => (
-  <div className="h-full bg-bg-dark flex flex-col">
-    <div className="flex-1 flex items-center justify-center">
-      <div className="text-center">
-        <div className="w-20 h-20 rounded-2xl bg-bg-card flex items-center justify-center mx-auto mb-4">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" className="text-text-muted">
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-            <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-          </svg>
+const RiskCenterPanel: React.FC = () => {
+  const workspace = useRemediationStore(s => s.workspace);
+  const currentStep = useDualPreventionStore(state => state.currentStep);
+  const setCurrentStep = useDualPreventionStore(state => state.setCurrentStep);
+  const activeCompany = useCompanyStore(s => s.activeCompany);
+  const loadCompanyProfile = useDualPreventionStore(s => s.loadCompanyProfile);
+  const loadActivities = useDualPreventionStore(s => s.loadActivities);
+  const session = getCurrentCompanySession();
+
+  useEffect(() => {
+    if (!activeCompany?.id) return;
+    void (async () => {
+      await loadCompanyProfile(activeCompany.id);
+      await loadActivities();
+    })();
+  }, [activeCompany?.id, session.revision, loadCompanyProfile, loadActivities]);
+
+  // 处理下一步
+  const handleNext = () => {
+    if (currentStep < 5) {
+      setCurrentStep((currentStep + 1) as 1 | 2 | 3 | 4 | 5);
+    }
+  };
+
+  // 处理上一步
+  const handlePrev = () => {
+    if (currentStep > 1) {
+      setCurrentStep((currentStep - 1) as 1 | 2 | 3 | 4 | 5);
+    }
+  };
+
+  // 渲染当前步骤内容
+  const renderStepContent = () => {
+    switch (currentStep) {
+      case 1:
+        return <CompanyInfoForm onNext={handleNext} />;
+      case 2:
+        return <ActivityList onNext={handleNext} onPrev={handlePrev} />;
+      case 3:
+        return <RiskEvaluation onNext={handleNext} onPrev={handlePrev} />;
+      case 4:
+        return <ControlMeasures onNext={handleNext} onPrev={handlePrev} />;
+      case 5:
+        return <InspectionTable onNext={handleNext} onPrev={handlePrev} />;
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="h-full bg-bg-dark flex flex-col">
+      {/* 步骤标题栏 */}
+      <div className="px-6 py-4 border-b border-border">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-text-heading">
+              {workspace ? '检查与整改' : STEPS[currentStep - 1].name}
+            </h2>
+            {!workspace && <p className="text-sm text-text-muted">步骤 {currentStep} / {STEPS.length}</p>}
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={handlePrev}
+              disabled={currentStep === 1}
+              className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              上一步
+            </button>
+            <button
+              onClick={handleNext}
+              disabled={currentStep === 5}
+              className="px-4 py-2 text-sm bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              下一步
+            </button>
+          </div>
         </div>
-        <h2 className="text-lg font-semibold text-text-heading mb-2">风险分级管控</h2>
-        <p className="text-sm text-text-muted max-w-md mx-auto leading-relaxed">
-          本模块用于企业危害因素识别、风险等级评估与分级管控。<br/>
-          功能正在开发中，敬请期待。
-        </p>
+      </div>
+
+      <button className="p-3 text-accent-primary" onClick={() => useRemediationStore.setState({workspace: !workspace})}>{workspace ? "返回风险步骤" : "检查与整改"}</button>
+      {/* 步骤内容 */}
+      <div className="flex-1 overflow-y-auto">
+        {workspace ? <RemediationWorkspace /> : renderStepContent()}
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 /** 风险分级管控 — 右侧信息区 */
-const RiskRightPanel: React.FC = () => (
-  <div className="h-full bg-bg-darkest flex flex-col select-none">
-    <div className="px-4 pt-4 pb-3 border-b border-border">
-      <h2 className="text-sm font-semibold text-text-heading">风险信息</h2>
+const RiskRightPanel: React.FC = () => {
+  const currentStep = useDualPreventionStore(state => state.currentStep);
+  const companyProfile = useDualPreventionStore(state => state.companyProfile);
+  const activities = useDualPreventionStore(state => state.activities);
+  const riskItems = useDualPreventionStore(state => state.riskItems);
+
+  // 根据当前步骤显示相关信息
+  const renderContent = () => {
+    switch (currentStep) {
+      case 1:
+        return (
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-text-heading">企业风险画像</h3>
+            {companyProfile?.riskTags && companyProfile.riskTags.length > 0 ? (
+              <div className="space-y-2">
+                {companyProfile.riskTags.map((tag, index) => (
+                  <div key={index} className="flex items-center gap-2 p-2 bg-bg-dark rounded">
+                    <div className="w-2 h-2 rounded-full bg-yellow-500"/>
+                    <span className="text-sm text-text-secondary">{tag}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-text-muted">完成企业信息录入后，AI将生成风险标签</p>
+            )}
+          </div>
+        );
+      case 2:
+        return (
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-text-heading">作业活动统计</h3>
+            <div className="grid grid-cols-1 gap-2">
+              <div className="p-3 bg-bg-dark rounded">
+                <div className="text-xs text-text-muted">常规作业</div>
+                <div className="text-lg font-medium text-text-heading">
+                  {activities.filter(a => a.activityType === 'regular').length}
+                </div>
+              </div>
+              <div className="p-3 bg-bg-dark rounded">
+                <div className="text-xs text-text-muted">非常规作业</div>
+                <div className="text-lg font-medium text-text-heading">
+                  {activities.filter(a => a.activityType === 'unusual').length}
+                </div>
+              </div>
+              <div className="p-3 bg-bg-dark rounded">
+                <div className="text-xs text-text-muted">紧急作业</div>
+                <div className="text-lg font-medium text-text-heading">
+                  {activities.filter(a => a.activityType === 'emergency').length}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      case 3:
+        return (
+          <div className="space-y-4">
+            <h3 className="text-sm font-semibold text-text-heading">风险等级分布</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-3 bg-red-500/10 rounded">
+                <div className="text-xs text-red-500">红色（重大）</div>
+                <div className="text-lg font-medium text-red-500">
+                  {riskItems.filter(r => r.riskLevel === 'red').length}
+                </div>
+              </div>
+              <div className="p-3 bg-orange-500/10 rounded">
+                <div className="text-xs text-orange-500">橙色（较大）</div>
+                <div className="text-lg font-medium text-orange-500">
+                  {riskItems.filter(r => r.riskLevel === 'orange').length}
+                </div>
+              </div>
+              <div className="p-3 bg-yellow-500/10 rounded">
+                <div className="text-xs text-yellow-500">黄色（一般）</div>
+                <div className="text-lg font-medium text-yellow-500">
+                  {riskItems.filter(r => r.riskLevel === 'yellow').length}
+                </div>
+              </div>
+              <div className="p-3 bg-blue-500/10 rounded">
+                <div className="text-xs text-blue-500">蓝色（低）</div>
+                <div className="text-lg font-medium text-blue-500">
+                  {riskItems.filter(r => r.riskLevel === 'blue').length}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      default:
+        return (
+          <div className="flex flex-col items-center justify-center h-full text-center px-4">
+            <p className="text-xs text-text-muted">选择左侧项目查看详情</p>
+          </div>
+        );
+    }
+  };
+
+  return (
+    <div className="h-full bg-bg-darkest flex flex-col select-none">
+      <div className="px-4 pt-4 pb-3 border-b border-border">
+        <h2 className="text-sm font-semibold text-text-heading">风险信息</h2>
+      </div>
+      <div className="flex-1 overflow-y-auto px-4 py-4">
+        {renderContent()}
+      </div>
     </div>
-    <div className="flex-1 flex items-center justify-center px-4">
-      <p className="text-xs text-text-muted text-center">选择左侧项目查看详情</p>
-    </div>
-  </div>
-);
+  );
+};
 
 export { RiskLeftPanel, RiskCenterPanel, RiskRightPanel };

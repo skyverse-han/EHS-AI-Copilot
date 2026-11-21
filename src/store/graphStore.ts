@@ -1,3 +1,4 @@
+import { captureCompanySession, createCompanySessionSetter, getCompanyScopedAPI, isCompanySessionCurrent } from '../renderer/api/companySession';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { RegulationArticle } from '../types';
@@ -25,79 +26,65 @@ interface GravityState {
   currentArticleId: string | null;
   detectedKeywords: string[];
   matchedArticles: MatchedArticle[];
+  isSearching: boolean;
+  searchError: string | null;
   keywords: string[];
+  scrollToArticleId: string | null;
 
   setActiveArticle: (articleId: string | null) => Promise<void>;
+  setScrollToArticleId: (id: string | null) => void;
   addKeyword: (keyword: string) => void;
   removeKeyword: (keyword: string) => void;
   editKeyword: (oldKeyword: string, newKeyword: string) => void;
   resetKeywords: () => void;
 }
 
-function findMatches(
-  article: RegulationArticle,
-  activeKeywords: string[],
-  allArticles: RegulationArticle[],
-  regulationMap: Map<string, string>,
-) {
-  const content = article.content;
-  const detected: string[] = [];
-  for (const kw of activeKeywords) {
-    if (content.includes(kw)) detected.push(kw);
-  }
-  if (detected.length === 0) return { detected, matched: [] as MatchedArticle[] };
-
-  const matched: MatchedArticle[] = [];
-  for (const other of allArticles) {
-    if (other.id === article.id) continue;
-    const otherContent = other.content;
-    const matchedKws: string[] = [];
-    for (const kw of detected) {
-      if (otherContent.includes(kw)) matchedKws.push(kw);
-    }
-    if (matchedKws.length > 0) {
-      matched.push({
-        article: other,
-        regulationName: regulationMap.get(other.regulationFileId) || '未知法规',
-        matchedKeywords: matchedKws,
-      });
-    }
-  }
-
-  const sorted = matched.toSorted((a, b) => b.matchedKeywords.length - a.matchedKeywords.length);
-  return { detected, matched: sorted };
-}
+let requestIdentity = 0;
 
 export const useGraphStore = create<GravityState>()(
   persist(
     (set, get) => ({
+      isSearching: false,
+      searchError: null,
       currentArticleId: null,
       detectedKeywords: [],
       matchedArticles: [],
       keywords: [...BUILT_IN_KEYWORDS],
+      scrollToArticleId: null,
+
+      setScrollToArticleId: (id) => set({ scrollToArticleId: id }),
 
       setActiveArticle: async (articleId) => {
-        if (!articleId) {
-          set(EMPTY_RESULT);
-          return;
-        }
-        if (articleId === get().currentArticleId) return;
-
+        const identity = ++requestIdentity;
+        const session = captureCompanySession();
+        const current = () => identity === requestIdentity && isCompanySessionCurrent(session);
+        set({ ...EMPTY_RESULT, currentArticleId: articleId, isSearching: !!articleId, searchError: null });
+        if (!articleId) return;
         try {
           const { useRegulationStore } = await import('./regulationStore');
-          const { articles, regulationFiles } = useRegulationStore.getState();
-          const article = articles.find(a => a.id === articleId);
-          if (!article) {
-            set(EMPTY_RESULT);
-            return;
-          }
-          const regulationMap = new Map(regulationFiles.map(f => [f.id, f.regulationName]));
-          const activeKeywords = get().keywords;
-          const { detected, matched } = findMatches(article, activeKeywords, articles, regulationMap);
-          set({ currentArticleId: articleId, detectedKeywords: detected, matchedArticles: matched });
-        } catch (err) {
-          console.error('法条引力检索失败:', err);
-          set({ currentArticleId: articleId, detectedKeywords: [], matchedArticles: [] });
+          if (!current()) return;
+          const article = useRegulationStore.getState().articles.find(a => a.id === articleId);
+          if (!article) { set({ isSearching: false }); return; }
+          const detected = get().keywords.filter(kw => article.content.includes(kw)).slice(0, 8);
+          set({ detectedKeywords: detected });
+          const api = getCompanyScopedAPI(typeof window !== 'undefined' ? window.electronAPI : null, session);
+          if (!api) throw new Error('检索服务不可用');
+          const pages = await Promise.all(detected.map(kw => api.searchArticles(kw, { limit: 200 })));
+          if (!current()) return;
+          const merged = new Map<string, MatchedArticle>();
+          pages.forEach((page, index) => {
+            if (!page?.success) throw new Error(page?.error || '关联检索失败');
+            for (const item of page.data.items) {
+              if (item.article.id === articleId || !item.article.content.includes(detected[index])) continue;
+              const entry = merged.get(item.article.id) || { article: item.article, regulationName: item.regulationName, matchedKeywords: [] };
+              if (!entry.matchedKeywords.includes(detected[index])) entry.matchedKeywords.push(detected[index]);
+              merged.set(item.article.id, entry);
+            }
+          });
+          const matched = [...merged.values()].sort((a, b) => b.matchedKeywords.length - a.matchedKeywords.length || a.article.regulationFileId.localeCompare(b.article.regulationFileId) || a.article.id.localeCompare(b.article.id)).slice(0, 100);
+          set({ matchedArticles: matched, isSearching: false });
+        } catch (error: any) {
+          if (current()) set({ matchedArticles: [], isSearching: false, searchError: error.message || '关联检索失败' });
         }
       },
 
@@ -108,10 +95,12 @@ export const useGraphStore = create<GravityState>()(
           if (s.keywords.includes(trimmed)) return s;
           return { keywords: [...s.keywords, trimmed] };
         });
+        void get().setActiveArticle(get().currentArticleId);
       },
 
       removeKeyword: (keyword) => {
         set(s => ({ keywords: s.keywords.filter(k => k !== keyword) }));
+        void get().setActiveArticle(get().currentArticleId);
       },
 
       editKeyword: (oldKeyword, newKeyword) => {
@@ -122,10 +111,12 @@ export const useGraphStore = create<GravityState>()(
           if (s.keywords.includes(trimmed) && trimmed !== oldKeyword) return s;
           return { keywords: s.keywords.map(k => k === oldKeyword ? trimmed : k) };
         });
+        void get().setActiveArticle(get().currentArticleId);
       },
 
       resetKeywords: () => {
         set({ keywords: [...BUILT_IN_KEYWORDS] });
+        void get().setActiveArticle(get().currentArticleId);
       },
     }),
     {
@@ -134,3 +125,15 @@ export const useGraphStore = create<GravityState>()(
     }
   )
 );
+
+export const resetGraphStore = () => {
+  ++requestIdentity;
+  useGraphStore.setState({
+  isSearching: false,
+  searchError: null,
+  currentArticleId: null,
+  detectedKeywords: [],
+  matchedArticles: [],
+  scrollToArticleId: null,
+});
+};
