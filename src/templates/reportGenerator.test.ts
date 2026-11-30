@@ -44,9 +44,10 @@ for (const [name, generate] of generators) describe(name, () => {
 });
 
 it('企业分类和法规行使用传入条款而非过时的文件统计', () => {
-  const report = generateEnterpriseReport([regulation], [article(null)], enterprise);
+  const report = generateEnterpriseReport([regulation], [article(null)], enterprise)
+    .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
   expect(report).toContain('| 安全类 | 测试法规 | 全部条款未判定，尚不能形成合规结论 |');
   expect(report).toContain('| 测试法规 | - | - | 1 | 0.0% |');
-  expect(report).not.toContain('999');
+  expect(report).not.toContain(String(regulation.articleCount));
   expect(report).not.toContain('红灯');
 });

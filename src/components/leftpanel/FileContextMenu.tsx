@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Presence } from '../ui/Presence';
 
 interface ContextMenuState {
   x: number;
@@ -25,16 +27,30 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
   onDelete,
   onClose,
 }) => {
-  if (!menu) return null;
+  const firstAction = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const trigger = document.activeElement;
+    firstAction.current?.focus({ preventScroll: true });
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [menu?.fileId, menu?.x, menu?.y]);
 
-  return (
-    <>
-      <div className="fixed inset-0 z-40" onClick={onClose} />
-      <div
-        className="fixed z-50 bg-bg-darkest border border-border rounded-xl shadow-claude-lg py-1.5 min-w-[170px]"
-        style={{ left: menu.x, top: menu.y }}
+  return createPortal(
+    <Presence show={Boolean(menu)} className="fixed inset-0 z-50"
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.stopPropagation(); onClose(); }
+      }}
+    >
+      {menu && <div
+        aria-label="法规操作"
+        className="absolute max-h-[calc(100dvh-1rem)] min-w-[170px] overflow-y-auto rounded-xl border border-border bg-bg-darkest py-1.5 shadow-claude-lg"
+        style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 178)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 196)) }}
       >
         <button
+          ref={firstAction}
           onClick={() => onOpen(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
         >
@@ -65,8 +81,9 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
         >
           删除
         </button>
-      </div>
-    </>
+      </div>}
+    </Presence>,
+    document.body,
   );
 };
 

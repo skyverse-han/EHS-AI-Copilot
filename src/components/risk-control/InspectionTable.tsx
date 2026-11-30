@@ -76,14 +76,14 @@ const InspectionTable: React.FC<InspectionTableProps> = ({ onNext, onPrev }) => 
         <button
           onClick={handleExportExcel}
           disabled={exportBusy}
-          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
           导出企业隐患排查表 XLSX
         </button>
         <button
           onClick={handleExportPdf}
           disabled={pdfBusy}
-          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
           导出PDF报告
         </button>
@@ -97,13 +97,13 @@ const InspectionTable: React.FC<InspectionTableProps> = ({ onNext, onPrev }) => 
       <div className="flex justify-between mt-8 pt-6 border-t border-border">
         <button
           onClick={onPrev}
-          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
+          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
           上一步
         </button>
         <button
           onClick={onNext}
-          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 transition-colors"
+          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control"
         >
           完成
         </button>
@@ -193,11 +193,11 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
           {sourceMeasures.rows.map(measure => <option key={measure.id} value={measure.id}>{measure.content}</option>)}
         </select>
       </label>
-      {sourceMeasures.loading && <p role="status" className="text-text-muted mb-3">正在加载来源管控措施…</p>}
+      {sourceMeasures.loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载来源管控措施…</p>}
       {sourceMeasures.error && (
-        <p className="text-red-500 mb-3">
+        <p className="motion-feedback text-danger mb-3">
           <span role="alert">{sourceMeasures.error}</span>{' '}
-          <button type="button" className="underline" onClick={() => void sourceMeasures.refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void sourceMeasures.refresh()}>重试</button>
         </p>
       )}
       <RiskFollowupCandidatePanel
@@ -213,17 +213,17 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         refresh={refresh}
         onAdopt={candidate => { if (candidate.kind === 'inspection') setActiveFrequency(candidate.frequency); }}
       />
-      {loading && <p role="status" className="text-text-muted mb-3">正在加载排查项…</p>}
+      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载排查项…</p>}
       {error && (
-        <p className="text-red-500 mb-3">
+        <p className="motion-feedback text-danger mb-3">
           <span role="alert">{error}</span>{' '}
-          <button type="button" className="underline" onClick={() => void refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>重试</button>
         </p>
       )}
-      {mutation.error && <p role="alert" className="text-red-500 mb-3">{mutation.error}</p>}
+      {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
 
       {/* 统计卡片 */}
-      <div className="grid grid-cols-6 gap-3 mb-6">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5.5rem),1fr))] gap-3 mb-6">
         <div className="p-3 bg-bg-dark rounded-lg text-center">
           <div className="text-xl font-bold text-text-heading">{inspectionStats.total}</div>
           <div className="text-xs text-text-muted">总排查项</div>
@@ -241,6 +241,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         {FREQUENCY_LEVELS.map(freq => (
           <button
             key={freq.value}
+            aria-pressed={activeFrequency === freq.value}
             onClick={() => setActiveFrequency(freq.value)}
             className={`px-4 py-2 rounded-lg text-sm transition-colors ${
               activeFrequency === freq.value
@@ -264,7 +265,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         </div>
 
         {/* 当前频次的排查项 */}
-        <div className="space-y-3">
+        <div className="motion-content space-y-3" key={activeFrequency}>
           <h3 className="text-lg font-semibold text-text-heading">
             {getFrequencyConfig(activeFrequency).label}
             <span className="text-sm font-normal text-text-muted ml-2">
@@ -343,7 +344,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         {/* 添加新排查项 */}
         <div className="mt-6 p-4 bg-bg-dark rounded-lg">
           <h4 className="text-sm font-medium text-text-heading mb-3">添加排查项</h4>
-          <div className="grid grid-cols-2 gap-3 mb-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 mb-3">
             <select
               value={newItem.frequency}
               onChange={(e) => setNewItem(prev => ({ ...prev, frequency: e.target.value }))}
@@ -390,7 +391,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
             <button
               onClick={handleAddItem}
               disabled={mutation.busy || !newItem.content.trim() || !newItem.standard.trim()}
-              className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
               添加
             </button>

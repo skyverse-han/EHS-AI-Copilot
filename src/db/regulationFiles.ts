@@ -1,5 +1,5 @@
 import { getDB } from './database';
-import { RegulationFile } from '../types';
+import { RegulationFile, RegulationFileMetadataUpdate } from '../types';
 import { calculateComplianceStats } from '../domain/compliance';
 import { removeArticlesFromSearchIndex, refreshSearchIndexForRegulation } from './search';
 
@@ -71,23 +71,23 @@ export function insertRegulationFile(file: RegulationFile): void {
   );
 }
 
-export function updateRegulationFile(file: RegulationFile): void {
+export function updateRegulationFile(update: RegulationFileMetadataUpdate): void {
   const db = getDB();
-  db.prepare(`
-    UPDATE regulation_files SET
-      regulation_name = ?, publish_org = ?, publish_date = ?, effective_date = ?, source_url = ?,
-      article_count = ?, category_id = ?, category_confidence = ?, category_manually_set = ?,
-      compliance_rate = ?, compliant_count = ?, non_compliant_count = ?,
-      not_applicable_count = ?, unjudged_count = ?, auto_judged_count = ?, manual_judged_count = ?
-    WHERE id = ?
-  `).run(
-    file.regulationName, file.publishOrg, file.publishDate, file.effectiveDate, file.sourceUrl || null,
-    file.articleCount, file.categoryId, file.categoryConfidence, file.categoryManuallySet ? 1 : 0,
-    file.complianceRate, file.compliantCount, file.nonCompliantCount,
-    file.notApplicableCount || 0, file.unjudgedCount, file.autoJudgedCount, file.manualJudgedCount,
-    file.id
-  );
-  refreshSearchIndexForRegulation(file.id);
+  db.transaction(() => {
+    const result = db.prepare(`
+      UPDATE regulation_files SET
+        regulation_name = COALESCE(?, regulation_name),
+        publish_org = COALESCE(?, publish_org),
+        publish_date = COALESCE(?, publish_date),
+        effective_date = COALESCE(?, effective_date)
+      WHERE id = ?
+    `).run(
+      update.regulationName ?? null, update.publishOrg ?? null,
+      update.publishDate ?? null, update.effectiveDate ?? null, update.id,
+    );
+    if (!result.changes) throw Object.assign(new Error('未找到要编辑的法规文件。'), { code: 'FILE_NOT_FOUND' });
+    if (update.regulationName !== undefined) refreshSearchIndexForRegulation(update.id);
+  })();
 }
 
 function assertNotVersionMember(id: string): void {

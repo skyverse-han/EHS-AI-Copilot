@@ -1,5 +1,6 @@
 import React from 'react';
 import { LoadingSpinner } from '@/components/ui';
+import { Presence } from '../ui/Presence';
 import type { UploadProgress } from '@/hooks/useFileUpload';
 
 interface RegulationToolbarProps {
@@ -37,7 +38,7 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
 }) => {
   return (
     <>
-      <label className={`flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border text-sm font-medium cursor-pointer transition-all group ${
+      <button type="button" disabled={isUploading} onClick={() => fileInputRef.current?.click()} className={`motion-control flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-xl border text-sm font-medium group ${
         isUploading
           ? 'border-accent-primary/40 bg-accent-primary/5 text-accent-primary'
           : 'border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary hover:border-accent-primary/40'
@@ -50,7 +51,8 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
           </svg>
         )}
         {isUploading ? '上传中...' : '上传法规文件'}
-        <input
+      </button>
+      <input
           ref={fileInputRef}
           type="file"
           accept=".pdf,.docx"
@@ -58,17 +60,16 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
           onChange={(e) => onFileSelect(e.target.files)}
           disabled={isUploading}
           className="hidden"
-        />
-      </label>
+      />
 
       {/* 上传进度显示 */}
       {uploadProgress.length > 0 && (
         <div className="space-y-1.5">
           {uploadProgress.map(p => (
-            <div key={p.fileName} className="bg-bg-dark rounded-lg p-2 border border-border">
+            <div key={p.jobId} className="bg-bg-dark rounded-lg p-2 border border-border">
               <div className="flex items-center justify-between text-xs mb-1">
                 <span className="text-text-primary truncate flex-1">{p.fileName}</span>
-                <span className={`text-text-muted ml-2 ${p.status === 'error' ? 'text-danger' : ''}`}>
+                <span key={p.status} className={`motion-feedback ml-2 min-w-0 truncate ${p.status === 'error' ? 'text-danger' : 'text-text-muted'}`}>
                   {p.status === 'queued' && '排队中'}
                   {p.status === 'parsing' && (p.stage || '解析中')}
                   {p.status === 'needs_review' && '待核对'}
@@ -76,13 +77,14 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
                   {p.status === 'error' && '失败'}
                   {p.status === 'cancelled' && '已取消'}
                 </span>
+                <span key={p.progress} className="motion-number ml-2 shrink-0 text-text-muted">{p.progress}%</span>
               </div>
-              <div className="h-1 bg-bg-darkest rounded-full overflow-hidden">
+              <div className="h-1 bg-bg-darkest rounded-full overflow-hidden" role="progressbar" aria-label={`${p.fileName} 导入进度`} aria-valuenow={p.progress}>
                 <div
-                  className={`h-full rounded-full transition-all ${
+                  className={`motion-meter h-full rounded-full ${
                     p.status === 'error' ? 'bg-danger' : p.status === 'needs_review' ? 'bg-warning' : 'bg-accent-primary'
                   }`}
-                  style={{ width: `${p.progress}%` }}
+                  style={{ transform: `scaleX(${p.progress / 100})` }}
                 />
               </div>
             </div>
@@ -120,16 +122,16 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
       </div>
 
       {/* 导入结果 */}
-      {showImportResult && importResult && (
-        <div className="bg-bg-dark rounded-lg p-2.5 border border-border text-xs space-y-1">
+      <Presence show={showImportResult && Boolean(importResult)} className="bg-bg-dark rounded-lg p-2.5 border border-border text-xs space-y-1">
+        {importResult && <>
           <div className="flex items-center justify-between">
             <span className="font-medium text-text-primary">导入结果</span>
-            <button onClick={() => setShowImportResult(false)} className="text-text-muted hover:text-text-primary">✕</button>
+            <button onClick={() => setShowImportResult(false)} aria-label="关闭导入结果" className="text-text-muted hover:text-text-primary">✕</button>
           </div>
           <div className="text-text-secondary">
-            成功: <span className="text-success">{importResult.successCount}</span>
-            跳过: <span className="text-warning">{importResult.skipCount}</span>
-            失败: <span className="text-danger">{importResult.failCount}</span>
+            成功 <span className="motion-number text-success">{importResult.successCount}</span> ·
+            跳过 <span className="motion-number text-warning">{importResult.skipCount}</span> ·
+            失败 <span className="motion-number text-danger">{importResult.failCount}</span>
           </div>
           {importResult.errors?.length > 0 && (
             <div className="max-h-24 overflow-y-auto text-danger space-y-0.5">
@@ -144,8 +146,8 @@ const RegulationToolbar: React.FC<RegulationToolbarProps> = ({
               跳过: {importResult.regulations.filter((r: any) => r.skipped).map((r: any) => r.regulationName).join(', ')}
             </div>
           )}
-        </div>
-      )}
+        </>}
+      </Presence>
 
       {/* 导出按钮 */}
       <div className="flex gap-1.5">

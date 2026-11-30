@@ -1,5 +1,6 @@
 import React from 'react';
 import { CompanyInfo } from '@/store/companyStore';
+import { Presence } from '../ui/Presence';
 
 interface CompanySwitcherProps {
   activeCompany: CompanyInfo | null;
@@ -22,7 +23,7 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
 }) => {
   return (
     <div className="relative mb-2">
-      <button onClick={onToggleMenu}
+      <button onClick={onToggleMenu} aria-expanded={showMenu}
         className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-bg-dark border border-border hover:bg-bg-hover transition-colors">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0" style={{ background: 'var(--brand-gradient)' }}>
@@ -35,10 +36,9 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
         </svg>
       </button>
 
-      {showMenu && (
-        <>
-          <div className="fixed inset-0 z-40" onClick={onToggleMenu} />
-          <div className="absolute bottom-full left-0 right-0 mb-1 z-50 bg-bg-darkest border border-border rounded-xl shadow-lg py-1.5 max-h-48 overflow-y-auto">
+      {showMenu && <div className="fixed inset-0 z-40" onClick={onToggleMenu} />}
+      <Presence show={showMenu} className="absolute bottom-full left-0 right-0 mb-1 z-50 bg-bg-darkest border border-border rounded-xl shadow-lg py-1.5 max-h-48 overflow-y-auto"
+        onKeyDown={event => { if (event.key === 'Escape') onToggleMenu(); }}>
             {companies.map(c => {
               const isActive = c.id === activeCompany?.id;
               return (
@@ -76,9 +76,7 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
               </svg>
               新增公司
             </button>
-          </div>
-        </>
-      )}
+      </Presence>
     </div>
   );
 };

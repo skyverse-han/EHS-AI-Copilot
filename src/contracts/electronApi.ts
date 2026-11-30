@@ -3,7 +3,7 @@ import type * as Remediation from './remediation';
 import type { OcrPageInput } from './ocr';
 import type * as Versions from './regulationVersions';
 import type { RegulationScopeInput, RegulationScopePreview } from './regulationScope';
-import type { Stage2Output, TrainingJob } from '../types';
+import type { RegulationFileMetadataUpdate, Stage2Output, TrainingJob } from '../types';
 import type { CreateTrainingJobInput, ExportTrainingPackageInput, SaveTrainingChapterInput, UpdateTrainingJobInput } from './trainingC3';
 import type { AdoptRiskCandidateInput, AdoptRiskCandidateResult, GenerateRiskCandidatesResult } from './riskCandidates';
 import type {
@@ -231,7 +231,7 @@ export interface ElectronAPI {
   updateFileCategory: (...args: any[]) => Promise<IPCResult>;
   updatePersonnelCertificate: (...args: any[]) => Promise<IPCResult>;
   updateReasoningLogAction: (...args: any[]) => Promise<IPCResult>;
-  updateRegulationFile: (...args: any[]) => Promise<IPCResult>;
+  updateRegulationFile: (update: RegulationFileMetadataUpdate) => Promise<IPCResult<void>>;
   updateTrainingJob: (id: string, updates: UpdateTrainingJobInput) => Promise<IPCResult<TrainingJob>>;
   updateWorkPermit: (id: string, updates: WorkPermitUpdate) => Promise<IPCResult<WorkPermit>>;
   updateWorkPermitPersonnel: (...args: any[]) => Promise<IPCResult>;

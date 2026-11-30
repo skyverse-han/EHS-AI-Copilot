@@ -41,7 +41,8 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => onSelectCategory(null)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+              aria-pressed={!selectedCategoryId}
+              className={`motion-control px-2 py-1 rounded-lg text-[11px] font-medium ${
                 !selectedCategoryId
                   ? 'bg-accent-primary text-white'
                   : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
@@ -55,14 +56,15 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
                 <button
                   key={cat.id}
                   onClick={() => onSelectCategory(selectedCategoryId === cat.id ? null : cat.id)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                  aria-pressed={selectedCategoryId === cat.id}
+                  className={`motion-control px-2 py-1 rounded-lg text-[11px] font-medium ${
                     selectedCategoryId === cat.id
                       ? 'bg-accent-primary text-white'
                       : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
                   }`}
                 >
                   {cat.name}
-                  {count > 0 && <span className="ml-1 opacity-60">({count})</span>}
+                  {count > 0 && <span key={count} className="motion-number ml-1 opacity-60">({count})</span>}
                 </button>
               );
             })}
@@ -77,14 +79,15 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
                   <button
                     key={cat.id}
                     onClick={() => onSelectCategory(selectedCategoryId === cat.id ? selectedCategoryId : cat.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
+                    aria-pressed={selectedCategoryId === cat.id}
+                    className={`motion-control px-2 py-1 rounded-lg text-[10px] font-medium ${
                       selectedCategoryId === cat.id
                         ? 'bg-accent-primary/80 text-white'
                         : 'bg-bg-dark/50 text-text-muted hover:text-text-secondary hover:bg-bg-hover'
                     }`}
                   >
                     {cat.name}
-                    {count > 0 && <span className="ml-1 opacity-60">({count})</span>}
+                    {count > 0 && <span key={count} className="motion-number ml-1 opacity-60">({count})</span>}
                   </button>
                 );
               })}

@@ -93,13 +93,13 @@ const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
   }, [reasoningResult, actionBusy, service, beginResultAction, skipResult, finishResultAction, failReasoning]);
 
   if (adopted && reasoningResult && !showDetails) {
-    return <AdoptedResultView result={reasoningResult} onViewDetails={toggleDetails} onReReason={handleReasoning} disabled={actionBusy} error={error} />;
+    return <div className="motion-content"><AdoptedResultView result={reasoningResult} onViewDetails={toggleDetails} onReReason={handleReasoning} disabled={actionBusy} error={error} /></div>;
   }
-  return <div className="p-5"><div className="rounded-xl border border-border bg-bg-dark p-4">
+  return <div className="p-3 sm:p-5"><div aria-busy={loading || actionBusy} className="rounded-xl border border-border bg-bg-dark p-3 sm:p-4">
     <ReasoningHeader loading={loading} disabled={actionBusy} onReasoning={handleReasoning} />
-    {error && <ErrorView error={error} />}
-    {reasoningResult && <ReasoningResultView result={reasoningResult} onAdopt={handleAdopt} onReReason={handleReasoning} onSkip={handleSkip} actionBusy={actionBusy} />}
-    {!reasoningResult && !error && !loading && <EmptyState />}
+    {error && <div className="motion-feedback" role="alert"><ErrorView error={error} /></div>}
+    {reasoningResult && <div className="motion-content" key={reasoningResult.logId}><ReasoningResultView result={reasoningResult} onAdopt={handleAdopt} onReReason={handleReasoning} onSkip={handleSkip} actionBusy={actionBusy} /></div>}
+    {!reasoningResult && !error && !loading && <div className="motion-feedback"><EmptyState /></div>}
   </div></div>;
 };
 

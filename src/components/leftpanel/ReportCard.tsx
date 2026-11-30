@@ -3,19 +3,19 @@ import { ReportItem } from '@/types';
 
 interface ReportCardProps {
   report: ReportItem;
+  active: boolean;
   onOpen: () => void;
   onExport: () => void;
   onDelete: () => void;
 }
 
-const ReportCard: React.FC<ReportCardProps> = ({ report, onOpen, onExport, onDelete }) => {
+const ReportCard: React.FC<ReportCardProps> = ({ report, active, onOpen, onExport, onDelete }) => {
   return (
     <div
-      onClick={onOpen}
-      className="mb-1 p-3 rounded-xl cursor-pointer transition-all hover:bg-bg-hover"
+      className={`mb-1 p-3 rounded-xl border transition-colors ${active ? 'border-accent-primary/30 bg-bg-active' : 'border-transparent hover:bg-bg-hover'}`}
     >
       <div className="flex items-center justify-between">
-        <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={report.title}>{report.title}</div>
+        <button aria-current={active || undefined} onClick={onOpen} className="min-w-0 rounded text-left font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={report.title}>{report.title}</button>
         <div className="flex space-x-1 flex-shrink-0 ml-2">
           <button
             onClick={(e) => { e.stopPropagation(); onExport(); }}

@@ -55,6 +55,9 @@ interface RegulationFile {
   manualJudgedCount: number;     // 人工判定条款数
 }
 
+type RegulationFileMetadataUpdate = Pick<RegulationFile, 'id'>
+  & Partial<Pick<RegulationFile, 'regulationName' | 'publishOrg' | 'publishDate' | 'effectiveDate'>>;
+
 // 法规条款
 interface RegulationArticle {
   id: string;                    // UUID
@@ -381,6 +384,7 @@ interface TrainingJob {
 export type {
   Category,
   RegulationFile,
+  RegulationFileMetadataUpdate,
   RegulationArticle,
   ReasoningLog,
   EnterpriseInfo,

@@ -1,3 +1,4 @@
+import { Presence } from '../ui/Presence';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import { EquipmentAsset, FactoryZone } from '../../types';
@@ -251,19 +252,19 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
         </h3>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowImportDialog(true)}
+            aria-expanded={showImportDialog} onClick={() => setShowImportDialog(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
             导入
           </button>
           <button
-            onClick={() => setShowExternalSync(true)}
+            aria-expanded={showExternalSync} onClick={() => setShowExternalSync(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
             外部同步
           </button>
           <button
-            onClick={() => setShowAddForm(true)}
+            aria-expanded={showAddForm} onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-xs bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg transition-colors"
           >
             + 添加设备
@@ -296,266 +297,260 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
       </div>
 
       {/* 导入对话框 */}
-      {showImportDialog && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">导入设备数据</h4>
-          <p className="text-xs text-text-muted mb-3">
-            支持 JSON、CSV、Excel 格式的设备数据文件
-          </p>
+      <Presence show={showImportDialog} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">导入设备数据</h4>
+        <p className="text-xs text-text-muted mb-3">
+          支持 JSON、CSV、Excel 格式的设备数据文件
+        </p>
+        <div className="flex gap-2">
+          <button
+            onClick={handleImportFile}
+            className="flex-1 py-3 bg-accent-primary text-white rounded-lg text-sm font-medium"
+          >
+            选择文件导入
+          </button>
+          <button
+            onClick={() => setShowImportDialog(false)}
+            className="px-4 py-3 bg-bg-dark text-text-secondary rounded-lg text-sm"
+          >
+            取消
+          </button>
+        </div>
+      </Presence>
+
+      {/* 外部系统同步对话框 */}
+      <Presence show={showExternalSync} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">外部系统同步</h4>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs text-text-muted mb-1">系统名称</label>
+            <input
+              type="text"
+              value={externalConfig.name}
+              onChange={e => setExternalConfig(prev => ({ ...prev, name: e.target.value }))}
+              placeholder="设备管理系统"
+              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-text-muted mb-1">连接类型</label>
+            <select
+              value={externalConfig.type}
+              onChange={e => setExternalConfig(prev => ({ ...prev, type: e.target.value as any }))}
+              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            >
+              <option value="api">API 接口</option>
+              <option value="file">数据文件</option>
+              <option value="database">数据库</option>
+            </select>
+          </div>
+
+          {externalConfig.type === 'api' && (
+            <>
+              <div>
+                <label className="block text-xs text-text-muted mb-1">API 端点</label>
+                <input
+                  type="text"
+                  value={externalConfig.endpoint}
+                  onChange={e => setExternalConfig(prev => ({ ...prev, endpoint: e.target.value }))}
+                  placeholder="https://api.example.com/equipment"
+                  className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-text-muted mb-1">API Key</label>
+                <input
+                  type="password"
+                  value={externalConfig.apiKey}
+                  onChange={e => setExternalConfig(prev => ({ ...prev, apiKey: e.target.value }))}
+                  placeholder="可选"
+                  className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+                />
+              </div>
+            </>
+          )}
+
+          {externalConfig.type === 'file' && (
+            <div>
+              <label className="block text-xs text-text-muted mb-1">文件路径</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={externalConfig.filePath}
+                  readOnly
+                  className="flex-1 px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+                  placeholder="选择文件..."
+                />
+                <button
+                  onClick={handleSelectFile}
+                  className="px-3 py-2 bg-bg-dark border border-border text-text-secondary rounded-lg text-sm"
+                >
+                  浏览
+                </button>
+              </div>
+            </div>
+          )}
+
+          {externalConfig.type === 'database' && (
+            <div>
+              <label className="block text-xs text-text-muted mb-1">连接字符串</label>
+              <input
+                type="text"
+                value={externalConfig.connectionString}
+                onChange={e => setExternalConfig(prev => ({ ...prev, connectionString: e.target.value }))}
+                placeholder="mysql://user:pass@host:port/database"
+                className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+              />
+            </div>
+          )}
+
+          {syncResult && (
+            <div className={`p-3 rounded-lg text-xs ${syncResult.success ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
+              <p>导入: {syncResult.imported} | 更新: {syncResult.updated} | 失败: {syncResult.failed}</p>
+              {syncResult.errors.length > 0 && (
+                <ul className="mt-1 list-disc list-inside">
+                  {syncResult.errors.slice(0, 3).map((err: string, i: number) => (
+                    <li key={i}>{err}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="flex gap-2">
             <button
-              onClick={handleImportFile}
-              className="flex-1 py-3 bg-accent-primary text-white rounded-lg text-sm font-medium"
+              onClick={handleSyncExternal}
+              className="flex-1 py-2 bg-accent-primary text-white rounded-lg text-sm font-medium"
             >
-              选择文件导入
+              开始同步
             </button>
             <button
-              onClick={() => setShowImportDialog(false)}
-              className="px-4 py-3 bg-bg-dark text-text-secondary rounded-lg text-sm"
+              onClick={() => {
+                setShowExternalSync(false);
+                setSyncResult(null);
+              }}
+              className="px-4 py-2 bg-bg-dark text-text-secondary rounded-lg text-sm"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+      </Presence>
+
+      {/* 添加/编辑设备表单 */}
+      <Presence show={Boolean(showAddForm || editingEquipment)} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">
+          {editingEquipment ? '编辑设备' : '添加设备'}
+        </h4>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder="设备名称 *"
+              value={newEquipment.equipmentName}
+              onChange={e => setNewEquipment(prev => ({ ...prev, equipmentName: e.target.value }))}
+              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            />
+            <input
+              type="text"
+              placeholder="设备编号"
+              value={newEquipment.equipmentCode}
+              onChange={e => setNewEquipment(prev => ({ ...prev, equipmentCode: e.target.value }))}
+              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder="设备类型"
+              value={newEquipment.equipmentType}
+              onChange={e => setNewEquipment(prev => ({ ...prev, equipmentType: e.target.value }))}
+              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            />
+            <select
+              value={newEquipment.locationZoneId}
+              onChange={e => setNewEquipment(prev => ({ ...prev, locationZoneId: e.target.value }))}
+              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            >
+              <option value="">选择区域</option>
+              {factoryZones.map(zone => (
+                <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
+              ))}
+            </select>
+          </div>
+
+          <select
+            value={newEquipment.status}
+            onChange={e => setNewEquipment(prev => ({ ...prev, status: e.target.value as EquipmentAsset['status'] }))}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          >
+            <option value="normal">正常</option>
+            <option value="maintenance">维护中</option>
+            <option value="out_of_service">停用</option>
+          </select>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">上次维护日期</label>
+              <input
+                type="date"
+                value={newEquipment.lastMaintenanceDate}
+                onChange={e => setNewEquipment(prev => ({ ...prev, lastMaintenanceDate: e.target.value }))}
+                className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">下次维护日期</label>
+              <input
+                type="date"
+                value={newEquipment.nextMaintenanceDate}
+                onChange={e => setNewEquipment(prev => ({ ...prev, nextMaintenanceDate: e.target.value }))}
+                className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+              />
+            </div>
+          </div>
+
+          <textarea
+            placeholder="描述"
+            value={newEquipment.description}
+            onChange={e => setNewEquipment(prev => ({ ...prev, description: e.target.value }))}
+            rows={2}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => {
+                setShowAddForm(false);
+                setEditingEquipment(null);
+                setNewEquipment({
+                  equipmentName: '',
+                  equipmentCode: '',
+                  equipmentType: '',
+                  locationZoneId: '',
+                  status: 'normal',
+                  lastMaintenanceDate: '',
+                  nextMaintenanceDate: '',
+                  description: '',
+                });
+              }}
+              className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
             >
               取消
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* 外部系统同步对话框 */}
-      {showExternalSync && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">外部系统同步</h4>
-
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs text-text-muted mb-1">系统名称</label>
-              <input
-                type="text"
-                value={externalConfig.name}
-                onChange={e => setExternalConfig(prev => ({ ...prev, name: e.target.value }))}
-                placeholder="设备管理系统"
-                className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-text-muted mb-1">连接类型</label>
-              <select
-                value={externalConfig.type}
-                onChange={e => setExternalConfig(prev => ({ ...prev, type: e.target.value as any }))}
-                className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              >
-                <option value="api">API 接口</option>
-                <option value="file">数据文件</option>
-                <option value="database">数据库</option>
-              </select>
-            </div>
-
-            {externalConfig.type === 'api' && (
-              <>
-                <div>
-                  <label className="block text-xs text-text-muted mb-1">API 端点</label>
-                  <input
-                    type="text"
-                    value={externalConfig.endpoint}
-                    onChange={e => setExternalConfig(prev => ({ ...prev, endpoint: e.target.value }))}
-                    placeholder="https://api.example.com/equipment"
-                    className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-text-muted mb-1">API Key</label>
-                  <input
-                    type="password"
-                    value={externalConfig.apiKey}
-                    onChange={e => setExternalConfig(prev => ({ ...prev, apiKey: e.target.value }))}
-                    placeholder="可选"
-                    className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                  />
-                </div>
-              </>
-            )}
-
-            {externalConfig.type === 'file' && (
-              <div>
-                <label className="block text-xs text-text-muted mb-1">文件路径</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={externalConfig.filePath}
-                    readOnly
-                    className="flex-1 px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                    placeholder="选择文件..."
-                  />
-                  <button
-                    onClick={handleSelectFile}
-                    className="px-3 py-2 bg-bg-dark border border-border text-text-secondary rounded-lg text-sm"
-                  >
-                    浏览
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {externalConfig.type === 'database' && (
-              <div>
-                <label className="block text-xs text-text-muted mb-1">连接字符串</label>
-                <input
-                  type="text"
-                  value={externalConfig.connectionString}
-                  onChange={e => setExternalConfig(prev => ({ ...prev, connectionString: e.target.value }))}
-                  placeholder="mysql://user:pass@host:port/database"
-                  className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                />
-              </div>
-            )}
-
-            {syncResult && (
-              <div className={`p-3 rounded-lg text-xs ${syncResult.success ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
-                <p>导入: {syncResult.imported} | 更新: {syncResult.updated} | 失败: {syncResult.failed}</p>
-                {syncResult.errors.length > 0 && (
-                  <ul className="mt-1 list-disc list-inside">
-                    {syncResult.errors.slice(0, 3).map((err: string, i: number) => (
-                      <li key={i}>{err}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-
-            <div className="flex gap-2">
-              <button
-                onClick={handleSyncExternal}
-                className="flex-1 py-2 bg-accent-primary text-white rounded-lg text-sm font-medium"
-              >
-                开始同步
-              </button>
-              <button
-                onClick={() => {
-                  setShowExternalSync(false);
-                  setSyncResult(null);
-                }}
-                className="px-4 py-2 bg-bg-dark text-text-secondary rounded-lg text-sm"
-              >
-                关闭
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 添加/编辑设备表单 */}
-      {(showAddForm || editingEquipment) && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">
-            {editingEquipment ? '编辑设备' : '添加设备'}
-          </h4>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="text"
-                placeholder="设备名称 *"
-                value={newEquipment.equipmentName}
-                onChange={e => setNewEquipment(prev => ({ ...prev, equipmentName: e.target.value }))}
-                className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              />
-              <input
-                type="text"
-                placeholder="设备编号"
-                value={newEquipment.equipmentCode}
-                onChange={e => setNewEquipment(prev => ({ ...prev, equipmentCode: e.target.value }))}
-                className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="text"
-                placeholder="设备类型"
-                value={newEquipment.equipmentType}
-                onChange={e => setNewEquipment(prev => ({ ...prev, equipmentType: e.target.value }))}
-                className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              />
-              <select
-                value={newEquipment.locationZoneId}
-                onChange={e => setNewEquipment(prev => ({ ...prev, locationZoneId: e.target.value }))}
-                className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-              >
-                <option value="">选择区域</option>
-                {factoryZones.map(zone => (
-                  <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
-                ))}
-              </select>
-            </div>
-
-            <select
-              value={newEquipment.status}
-              onChange={e => setNewEquipment(prev => ({ ...prev, status: e.target.value as EquipmentAsset['status'] }))}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+            <button
+              onClick={editingEquipment ? handleUpdateEquipment : handleAddEquipment}
+              disabled={!newEquipment.equipmentName}
+              className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
             >
-              <option value="normal">正常</option>
-              <option value="maintenance">维护中</option>
-              <option value="out_of_service">停用</option>
-            </select>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-text-muted mb-1">上次维护日期</label>
-                <input
-                  type="date"
-                  value={newEquipment.lastMaintenanceDate}
-                  onChange={e => setNewEquipment(prev => ({ ...prev, lastMaintenanceDate: e.target.value }))}
-                  className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-text-muted mb-1">下次维护日期</label>
-                <input
-                  type="date"
-                  value={newEquipment.nextMaintenanceDate}
-                  onChange={e => setNewEquipment(prev => ({ ...prev, nextMaintenanceDate: e.target.value }))}
-                  className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                />
-              </div>
-            </div>
-
-            <textarea
-              placeholder="描述"
-              value={newEquipment.description}
-              onChange={e => setNewEquipment(prev => ({ ...prev, description: e.target.value }))}
-              rows={2}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            />
-
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => {
-                  setShowAddForm(false);
-                  setEditingEquipment(null);
-                  setNewEquipment({
-                    equipmentName: '',
-                    equipmentCode: '',
-                    equipmentType: '',
-                    locationZoneId: '',
-                    status: 'normal',
-                    lastMaintenanceDate: '',
-                    nextMaintenanceDate: '',
-                    description: '',
-                  });
-                }}
-                className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
-              >
-                取消
-              </button>
-              <button
-                onClick={editingEquipment ? handleUpdateEquipment : handleAddEquipment}
-                disabled={!newEquipment.equipmentName}
-                className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
-              >
-                {editingEquipment ? '更新' : '添加'}
-              </button>
-            </div>
+              {editingEquipment ? '更新' : '添加'}
+            </button>
           </div>
         </div>
-      )}
+      </Presence>
 
       {/* 设备列表 */}
       {filteredEquipment.length === 0 ? (
