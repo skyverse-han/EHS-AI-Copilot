@@ -1,14 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { RegulationFile, Category } from '../types';
+import React, { useState, useLayoutEffect, useRef } from 'react';
+import type { RegulationFile, RegulationFileMetadataUpdate } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
 import { toast } from './ui';
+import { ModalSurface } from './ui/ModalSurface';
 import { captureCompanySession, isCompanySessionCurrent, StaleCompanySessionError } from '@/renderer/api/companySession';
 
 interface FileInfoEditDialogProps {
-  file: RegulationFile;
+  file: RegulationFile | null;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (updatedFile: RegulationFile) => void;
+  onSave: () => void;
 }
 
 const parseChineseDate = (dateStr: string): string => {
@@ -21,90 +22,90 @@ const parseChineseDate = (dateStr: string): string => {
   return dateStr;
 };
 
+const fieldsFor = (file: RegulationFile | null) => ({
+  regulationName: file?.regulationName ?? '',
+  publishOrg: file?.publishOrg ?? '',
+  publishDate: parseChineseDate(file?.publishDate ?? ''),
+  effectiveDate: parseChineseDate(file?.effectiveDate ?? ''),
+  categoryId: file?.categoryId ?? '',
+});
+
+const metadataKeys = ['regulationName', 'publishOrg', 'publishDate', 'effectiveDate'] as const;
+
 const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, onClose, onSave }) => {
   const categories = useRegulationStore(s => s.categories);
   const updateRegulationFile = useRegulationStore(s => s.updateRegulationFile);
   const updateFileCategory = useRegulationStore(s => s.updateFileCategory);
-  const [formData, setFormData] = useState({
-    regulationName: file.regulationName,
-    publishOrg: file.publishOrg || '',
-    publishDate: parseChineseDate(file.publishDate || ''),
-    effectiveDate: parseChineseDate(file.effectiveDate || ''),
-    categoryId: file.categoryId || '',
-  });
+  const [formData, setFormData] = useState(() => fieldsFor(file));
   const [isSaving, setIsSaving] = useState(false);
+  const editSnapshot = useRef<{ id: string; fields: ReturnType<typeof fieldsFor>; session: ReturnType<typeof captureCompanySession> } | null>(null);
+  const request = useRef(0);
 
-  useEffect(() => {
-    if (isOpen) {
-      setFormData({
-        regulationName: file.regulationName,
-        publishOrg: file.publishOrg || '',
-        publishDate: parseChineseDate(file.publishDate || ''),
-        effectiveDate: parseChineseDate(file.effectiveDate || ''),
-        categoryId: file.categoryId || '',
-      });
-    }
-  }, [isOpen, file]);
-
-  if (!isOpen) return null;
+  useLayoutEffect(() => {
+    if (!isOpen || !file) return;
+    const fields = fieldsFor(file);
+    editSnapshot.current = { id: file.id, fields, session: captureCompanySession() };
+    setFormData(fields);
+    setIsSaving(false);
+    return () => { request.current += 1; };
+  }, [isOpen, file?.id]);
 
   // 获取一级分类
   const parentCategories = categories.filter(c => c.level === 1);
   // 获取二级分类
   const childCategories = categories.filter(c => c.level === 2);
 
-  const handleSave = useCallback(async () => {
-    const token = captureCompanySession();
-    if (!token.companyId) return;
+  const handleSave = async () => {
+    const edit = editSnapshot.current;
+    if (!edit?.session.companyId || !isCompanySessionCurrent(edit.session) || isSaving) return;
+    const id = ++request.current;
+    const isCurrent = () => id === request.current && isCompanySessionCurrent(edit.session);
     setIsSaving(true);
     try {
-      const updatedFile: RegulationFile = {
-        ...file,
-        regulationName: formData.regulationName,
-        publishOrg: formData.publishOrg,
-        publishDate: formData.publishDate,
-        effectiveDate: formData.effectiveDate,
-      };
-      await updateRegulationFile(updatedFile);
-      if (!isCompanySessionCurrent(token)) return;
-
-      if (formData.categoryId !== (file.categoryId || '')) {
-        if (formData.categoryId) {
-          await updateFileCategory(file.id, formData.categoryId);
-          if (!isCompanySessionCurrent(token)) return;
-        }
+      const update: RegulationFileMetadataUpdate = { id: edit.id };
+      for (const key of metadataKeys) {
+        if (formData[key] !== edit.fields[key]) update[key] = formData[key];
+      }
+      if (metadataKeys.some(key => update[key] !== undefined)) {
+        await updateRegulationFile(update);
+        if (!isCurrent()) return;
       }
 
-      if (!isCompanySessionCurrent(token)) return;
-      onSave(updatedFile);
-      onClose();
+      if (formData.categoryId && formData.categoryId !== edit.fields.categoryId) {
+        await updateFileCategory(edit.id, formData.categoryId);
+        if (!isCurrent()) return;
+      }
+
+      onSave();
     } catch (error) {
-      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
+      if (error instanceof StaleCompanySessionError || !isCurrent()) return;
       console.error('保存文件信息失败:', error);
       toast(`保存文件信息失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
     } finally {
-      if (isCompanySessionCurrent(token)) setIsSaving(false);
+      if (isCurrent()) setIsSaving(false);
     }
-  }, [file, formData, updateRegulationFile, updateFileCategory, onSave, onClose]);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} onClick={onClose}>
-      <div
-        className="bg-bg-darkest border border-border rounded-2xl w-full max-w-md mx-4"
-        style={{ boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}
-        onClick={e => e.stopPropagation()}
-      >
+    <ModalSurface
+      show={isOpen && Boolean(file)}
+      onCancel={() => { if (!isSaving) onClose(); }}
+      labelledBy="file-info-edit-title"
+      className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-bg-darkest shadow-claude-lg"
+    >
         <div className="p-5 border-b border-border flex items-center justify-between">
-          <h3 className="text-base font-semibold text-text-heading">编辑文件信息</h3>
-          <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
+          <h3 id="file-info-edit-title" className="text-base font-semibold text-text-heading">编辑文件信息</h3>
+          <button onClick={onClose} aria-label="关闭文件信息" disabled={isSaving} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
 
         <div className="p-5 space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-2 font-medium">法规名称</label>
+            <label htmlFor="file-regulation-name" className="block text-sm text-text-secondary mb-2 font-medium">法规名称</label>
             <input
+              id="file-regulation-name"
+              data-dialog-autofocus
               type="text"
               value={formData.regulationName}
               onChange={e => setFormData(prev => ({ ...prev, regulationName: e.target.value }))}
@@ -122,7 +123,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
             <div>
               <label htmlFor="file-publish-date" className="block text-sm text-text-secondary mb-2 font-medium">发布日期</label>
               <input
@@ -181,8 +182,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
             {isSaving ? '保存中...' : '保存'}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalSurface>
   );
 };
 

@@ -7,6 +7,11 @@
    ============================================================ */
 
 :root {
+  --motion-press: 100ms;
+  --motion-enter: 180ms;
+  --motion-exit: 120ms;
+  --motion-ease: cubic-bezier(0.2, 0.65, 0.3, 1);
+
   /* Brand accent gradient — Anthropic Orange */
   --brand-amber: #d97757;
   --brand-pink: #c75c3f;
@@ -121,15 +126,6 @@ body {
   color: var(--text-primary);
   font-size: 14px;
   line-height: 1.5;
-  transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-/* Smooth theme transitions for themed elements */
-div, span, p, h1, h2, h3, h4, h5, h6, a, li, ul, ol,
-button, input, select, textarea, label, section, article, aside, nav, header, footer, main {
-  transition-property: background-color, color, border-color;
-  transition-duration: 0.3s;
-  transition-timing-function: ease;
 }
 
 code {
@@ -163,17 +159,135 @@ code {
    Utility Classes
    ============================================================ */
 
-/* Expand/collapse animation */
+/* 内容替换不改变固定层的定位。进度只移动填充层。 */
+.motion-content,
 .animate-in {
-  animation: fadeIn 0.2s ease-out;
+  animation: motion-fade var(--motion-enter) var(--motion-ease);
+}
+.motion-feedback {
+  animation: motion-fade var(--motion-press) var(--motion-ease);
+}
+.motion-surface:not([data-presence], [data-presence] > .motion-surface) {
+  animation: motion-fade var(--motion-enter) var(--motion-ease);
+}
+.motion-meter {
+  transform-origin: left center;
+  transition: transform var(--motion-enter) var(--motion-ease);
+}
+.motion-number {
+  font-variant-numeric: tabular-nums;
+}
+.motion-control {
+  transition: background-color var(--motion-press) ease, color var(--motion-press) ease,
+    border-color var(--motion-press) ease, opacity var(--motion-press) ease,
+    scale var(--motion-press) var(--motion-ease);
+}
+.motion-control:active:not(:disabled) {
+  scale: 0.97;
+}
+.motion-control:focus-visible,
+.motion-field:focus-visible,
+.workspace-resize:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+.motion-field {
+  transition: border-color var(--motion-press) ease;
+}
+.transition-all {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform, translate, rotate, scale;
+}
+:where(.transition, .transition-all, .transition-colors, .transition-opacity, .transition-transform, .transition-shadow):not([class*="duration-"]) {
+  transition-duration: var(--motion-press);
+}
+:where(.transition, .transition-all, .transition-colors, .transition-opacity, .transition-transform, .transition-shadow):not([class*="ease-"]) {
+  transition-timing-function: var(--motion-ease);
+}
+.motion-switch-thumb {
+  transition: transform var(--motion-enter) var(--motion-ease);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
+@keyframes motion-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+[data-presence] {
+  opacity: 1;
+  transition: opacity var(--motion-enter) var(--motion-ease);
+}
+[data-presence="exiting"] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-exit);
+}
+[data-presence="exiting"] * {
+  pointer-events: none !important;
+}
+[data-presence].motion-surface {
+  transition-property: opacity, translate;
+}
+[data-presence] > .motion-surface {
+  transition: translate var(--motion-enter) var(--motion-ease);
+}
+[data-presence="exiting"].motion-surface {
+  translate: 0 -3px;
+}
+[data-presence="exiting"] > .motion-surface {
+  translate: 0 5px;
+  transition-duration: var(--motion-exit);
+}
+@starting-style {
+  [data-presence="visible"] { opacity: 0; }
+  [data-presence="visible"].motion-surface { translate: 0 -3px; }
+  [data-presence="visible"] > .motion-surface { translate: 0 5px; }
+}
+
+/* 桌面三栏由 PanelGroup 记忆尺寸。窄屏共用面板树，仅切换可见性。 */
+.workspace-compact-navigation {
+  display: none;
+}
+.workspace-panel[aria-hidden="true"] {
+  visibility: hidden;
+}
+.workspace-resize {
+  width: 4px;
+  height: 100%;
+}
+.workspace-resize:hover,
+.workspace-resize[data-resize-handle-active] {
+  background-color: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+
+@media (max-width: 1099px) {
+  .workspace-compact-navigation {
+    display: flex;
   }
-  to {
-    opacity: 1;
+  .workspace-splitter {
+    display: none;
+  }
+  .workspace-side {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background-color: var(--bg-darkest);
+  }
+  .workspace-center {
+    flex: 1 1 0% !important;
+  }
+  .workspace-panel[data-compact-active="true"] {
+    animation: motion-fade var(--motion-enter) var(--motion-ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .motion-control:active:not(:disabled) {
+    scale: none;
   }
 }
 

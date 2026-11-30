@@ -1,3 +1,4 @@
+import { Presence } from '../ui/Presence';
 import React, { useState } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import type { PersonnelRole } from '../../types';
@@ -119,7 +120,7 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
     <fieldset disabled={disabled} className="space-y-4">
       <p className="text-xs text-text-muted">软件要求证书类型匹配“{currentPermit?.workTypeName}”，覆盖已保存的计划 {currentPermit && new Date(currentPermit.workStartTime).toLocaleString()} 至 {currentPermit && new Date(currentPermit.workEndTime).toLocaleString()}（包含到期日）。仅检查录入资料，不认证证书真实性。</p>
       <p className="text-xs text-text-muted">XLSX 工作表“人员与资质”：姓名、工号、电话、角色、证书类型、证书编号、发证日期、到期日期、发证机关。日期 YYYY-MM-DD，一人多证多行；相同工号或姓名+电话+角色合并，相同证书幂等导入，冲突整批拒绝。</p>
-      {message && <p role={message.error ? 'alert' : 'status'} className={message.error ? 'text-sm text-red-400' : 'text-sm text-text-secondary'}>{message.text}</p>}
+      {message && <p role={message.error ? 'alert' : 'status'} className={`motion-feedback text-sm ${message.error ? 'text-danger' : 'text-text-secondary'}`}>{message.text}</p>}
       <div className="flex gap-2">
         {isEditing && <button onClick={() => run(handleImport)} className="p-2 bg-bg-card rounded text-text-primary">导入 XLSX</button>}
         <button onClick={() => run(handleExport)} className="p-2 bg-bg-card rounded text-text-primary">导出 XLSX</button>
@@ -170,58 +171,56 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
       )}
 
       {/* 添加人员表单 */}
-      {isEditing && showAddPerson && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">{editingPerson ? '编辑人员' : '添加人员'}</h4>
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            <input
-              type="text"
-              placeholder="姓名 *"
-              value={newPerson.name}
-              onChange={e => setNewPerson(prev => ({ ...prev, name: e.target.value }))}
-              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            />
-            <input
-              type="text"
-              placeholder="工号"
-              value={newPerson.employeeId}
-              onChange={e => setNewPerson(prev => ({ ...prev, employeeId: e.target.value }))}
-              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            />
-            <input
-              type="text"
-              placeholder="联系电话"
-              value={newPerson.phone}
-              onChange={e => setNewPerson(prev => ({ ...prev, phone: e.target.value }))}
-              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            />
-            <select
-              value={newPerson.role}
-              onChange={e => setNewPerson(prev => ({ ...prev, role: e.target.value as PersonnelRole }))}
-              className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            >
-              <option value="负责人">负责人</option>
-              <option value="监护人">监护人</option>
-              <option value="作业人员">作业人员</option>
-            </select>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={() => setShowAddPerson(false)}
-              className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
-            >
-              取消
-            </button>
-            <button
-              onClick={() => run(handleAddPerson)}
-              disabled={!newPerson.name.trim()}
-              className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
-            >
-              {editingPerson ? '保存' : '添加'}
-            </button>
-          </div>
+      <Presence show={isEditing && showAddPerson} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">{editingPerson ? '编辑人员' : '添加人员'}</h4>
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <input
+            type="text"
+            placeholder="姓名 *"
+            value={newPerson.name}
+            onChange={e => setNewPerson(prev => ({ ...prev, name: e.target.value }))}
+            className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+          <input
+            type="text"
+            placeholder="工号"
+            value={newPerson.employeeId}
+            onChange={e => setNewPerson(prev => ({ ...prev, employeeId: e.target.value }))}
+            className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+          <input
+            type="text"
+            placeholder="联系电话"
+            value={newPerson.phone}
+            onChange={e => setNewPerson(prev => ({ ...prev, phone: e.target.value }))}
+            className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+          <select
+            value={newPerson.role}
+            onChange={e => setNewPerson(prev => ({ ...prev, role: e.target.value as PersonnelRole }))}
+            className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          >
+            <option value="负责人">负责人</option>
+            <option value="监护人">监护人</option>
+            <option value="作业人员">作业人员</option>
+          </select>
         </div>
-      )}
+        <div className="flex justify-end gap-2">
+          <button
+            onClick={() => setShowAddPerson(false)}
+            className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
+          >
+            取消
+          </button>
+          <button
+            onClick={() => run(handleAddPerson)}
+            disabled={!newPerson.name.trim()}
+            className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
+          >
+            {editingPerson ? '保存' : '添加'}
+          </button>
+        </div>
+      </Presence>
 
       {/* 人员列表 */}
       {personnel.length === 0 ? (
@@ -272,62 +271,60 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
                 </div>
 
                 {/* 添加证书表单 */}
-                {isEditing && showAddCert === person.id && (
-                  <div className="p-3 bg-bg-darkest rounded-lg mb-2">
-                    <div className="grid grid-cols-2 gap-2 mb-2">
-                      <input
-                        type="text"
-                        placeholder="证书类型 *"
-                        value={newCert.certificateType}
-                        onChange={e => setNewCert(prev => ({ ...prev, certificateType: e.target.value }))}
-                        className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
-                      />
-                      <input
-                        type="text"
-                        placeholder="证书编号"
-                        value={newCert.certificateNumber}
-                        onChange={e => setNewCert(prev => ({ ...prev, certificateNumber: e.target.value }))}
-                        className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
-                      />
-                      <input
-                        type="date"
-                        aria-label="发证日期"
-                        value={newCert.issueDate}
-                        onChange={e => setNewCert(prev => ({ ...prev, issueDate: e.target.value }))}
-                        className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
-                      />
-                      <input
-                        type="date"
-                        aria-label="到期日期"
-                        value={newCert.expiryDate}
-                        onChange={e => setNewCert(prev => ({ ...prev, expiryDate: e.target.value }))}
-                        className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
-                      />
-                    </div>
+                <Presence show={isEditing && showAddCert === person.id} className="p-3 bg-bg-darkest rounded-lg mb-2">
+                  <div className="grid grid-cols-2 gap-2 mb-2">
                     <input
                       type="text"
-                      placeholder="发证机关"
-                      value={newCert.issuingAuthority}
-                      onChange={e => setNewCert(prev => ({ ...prev, issuingAuthority: e.target.value }))}
-                      className="w-full px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs mb-2"
+                      placeholder="证书类型 *"
+                      value={newCert.certificateType}
+                      onChange={e => setNewCert(prev => ({ ...prev, certificateType: e.target.value }))}
+                      className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
                     />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        onClick={() => setShowAddCert(null)}
-                        className="px-2 py-1 text-xs text-text-secondary"
-                      >
-                        取消
-                      </button>
-                      <button
-                        onClick={() => run(() => handleAddCertificate(person.id))}
-                        disabled={!newCert.certificateType.trim()}
-                        className="px-2 py-1 text-xs bg-accent-primary text-white rounded disabled:opacity-50"
-                      >
-                        {editingCert ? '保存' : '添加'}
-                      </button>
-                    </div>
+                    <input
+                      type="text"
+                      placeholder="证书编号"
+                      value={newCert.certificateNumber}
+                      onChange={e => setNewCert(prev => ({ ...prev, certificateNumber: e.target.value }))}
+                      className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
+                    />
+                    <input
+                      type="date"
+                      aria-label="发证日期"
+                      value={newCert.issueDate}
+                      onChange={e => setNewCert(prev => ({ ...prev, issueDate: e.target.value }))}
+                      className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
+                    />
+                    <input
+                      type="date"
+                      aria-label="到期日期"
+                      value={newCert.expiryDate}
+                      onChange={e => setNewCert(prev => ({ ...prev, expiryDate: e.target.value }))}
+                      className="px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs"
+                    />
                   </div>
-                )}
+                  <input
+                    type="text"
+                    placeholder="发证机关"
+                    value={newCert.issuingAuthority}
+                    onChange={e => setNewCert(prev => ({ ...prev, issuingAuthority: e.target.value }))}
+                    className="w-full px-2 py-1.5 bg-bg-card border border-border rounded text-text-primary text-xs mb-2"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={() => setShowAddCert(null)}
+                      className="px-2 py-1 text-xs text-text-secondary"
+                    >
+                      取消
+                    </button>
+                    <button
+                      onClick={() => run(() => handleAddCertificate(person.id))}
+                      disabled={!newCert.certificateType.trim()}
+                      className="px-2 py-1 text-xs bg-accent-primary text-white rounded disabled:opacity-50"
+                    >
+                      {editingCert ? '保存' : '添加'}
+                    </button>
+                  </div>
+                </Presence>
 
                 {/* 证书列表 */}
                 {person.certificates && person.certificates.length > 0 ? (

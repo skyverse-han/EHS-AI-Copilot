@@ -82,11 +82,11 @@ function RiskSelection({ activity, children, empty }: RiskSelectionProps & { act
           {risks.map(risk => <option key={risk.id} value={risk.id}>{risk.hazardSource}</option>)}
         </select>
       </label>
-      {state === 'loading' && <p role="status" className="text-text-muted">正在加载风险条目…</p>}
+      {state === 'loading' && <p role="status" className="motion-feedback text-text-muted">正在加载风险条目…</p>}
       {state === 'failed' && (
         <p className="text-red-500">
           <span role="alert">加载风险条目失败。</span>{' '}
-          <button type="button" className="underline" onClick={() => { setState('loading'); setAttempt(value => value + 1); }}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => { setState('loading'); setAttempt(value => value + 1); }}>重试</button>
         </p>
       )}
       {state === 'ready' && !risks.length && <p className="text-text-muted">此活动暂无已保存的风险条目。</p>}

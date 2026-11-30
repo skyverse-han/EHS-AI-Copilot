@@ -10,6 +10,7 @@ import { captureCompanySession, getCurrentCompanySession, isCompanySessionCurren
 const WorkPermitLeftPanel: React.FC = () => {
   const {
     permits,
+    currentPermit,
     workTypes,
     filters,
     isLoading,
@@ -71,7 +72,7 @@ const WorkPermitLeftPanel: React.FC = () => {
           <ModuleSwitcher />
           <button
             onClick={() => setShowSettings(true)}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
             title="设置"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -83,8 +84,9 @@ const WorkPermitLeftPanel: React.FC = () => {
         {/* Tab switcher */}
         <div className="flex bg-bg-dark rounded-xl p-0.5 mb-3">
           <button
+            aria-pressed={activeTab === 'list'}
             onClick={() => setActiveTab('list')}
-            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium motion-control ${
               activeTab === 'list'
                 ? 'bg-bg-card text-text-heading shadow-sm'
                 : 'text-text-muted hover:text-text-secondary'
@@ -93,8 +95,9 @@ const WorkPermitLeftPanel: React.FC = () => {
             作业申请
           </button>
           <button
+            aria-pressed={activeTab === 'types'}
             onClick={() => setActiveTab('types')}
-            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-medium motion-control ${
               activeTab === 'types'
                 ? 'bg-bg-card text-text-heading shadow-sm'
                 : 'text-text-muted hover:text-text-secondary'
@@ -106,8 +109,9 @@ const WorkPermitLeftPanel: React.FC = () => {
 
         {/* 筛选器 */}
         {activeTab === 'list' && (
-          <div className="space-y-2 mb-3">
+          <div className="motion-content space-y-2 mb-3">
             <select
+              aria-label="作业申请状态"
               value={filters.status || ''}
               onChange={e => handleFilterChange('status', e.target.value)}
               className="w-full px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-text-primary text-xs"
@@ -127,12 +131,13 @@ const WorkPermitLeftPanel: React.FC = () => {
       </div>
 
       {/* 内容区 */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4">
+        <div key={activeTab} className="motion-content min-h-full">
         {activeTab === 'list' ? (
           // 作业申请列表
           isLoading ? (
             <div className="flex items-center justify-center h-full">
-              <div className="text-text-muted text-sm">加载中...</div>
+              <div role="status" className="motion-feedback text-text-muted text-sm">加载中...</div>
             </div>
           ) : permits.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center">
@@ -150,10 +155,12 @@ const WorkPermitLeftPanel: React.FC = () => {
           ) : (
             <div className="space-y-2">
               {permits.map(permit => (
-                <div
+                <button
+                  type="button"
                   key={permit.id}
+                  aria-pressed={currentPermit?.id === permit.id}
                   onClick={() => { void loadPermitById(permit.id); }}
-                  className="p-3 bg-bg-card rounded-xl cursor-pointer hover:bg-bg-hover transition-colors border border-transparent hover:border-border"
+                  className="motion-control p-3 w-full text-left bg-bg-card rounded-xl border border-transparent hover:bg-bg-hover hover:border-border aria-pressed:bg-accent-primary/10 aria-pressed:border-accent-primary/30"
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-medium text-text-heading truncate">
@@ -168,7 +175,7 @@ const WorkPermitLeftPanel: React.FC = () => {
                     <span>·</span>
                     <span>{permit.applicantName}</span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )
@@ -212,13 +219,14 @@ const WorkPermitLeftPanel: React.FC = () => {
             ))}
           </div>
         )}
+        </div>
       </div>
 
       {/* 新建按钮 */}
       {activeTab === 'list' && (
         <div className="px-4 pb-4">
           {(createError || error) && (
-            <div className="mb-2 p-2 bg-red-500/10 text-red-400 text-xs rounded-lg">
+            <div role="alert" className="motion-feedback mb-2 p-2 bg-danger/10 text-danger text-xs rounded-lg">
               {createError || error}
               <button
                 onClick={() => { setCreateError(null); clearError(); }}
@@ -231,7 +239,7 @@ const WorkPermitLeftPanel: React.FC = () => {
           <button
             onClick={handleCreateNew}
             disabled={isLoading || isCreating}
-            className="w-full py-2 bg-accent-primary hover:bg-accent-primary/90 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-2 bg-accent-primary hover:bg-accent-primary/90 text-white rounded-xl text-sm font-medium motion-control disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isCreating ? '创建中...' : '+ 新建作业申请'}
           </button>

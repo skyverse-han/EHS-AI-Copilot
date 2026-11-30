@@ -65,8 +65,8 @@ const CompanySetupWizard: React.FC = () => {
   }, [name, industry, contactPerson, contactEmail, basePath, isValid, loading, createCompany]);
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg-dark)' }}>
-      <div className="w-full max-w-lg mx-4" style={{ backgroundColor: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border)', padding: '2rem' }}>
+    <div className="min-h-dvh flex flex-col bg-bg-dark p-3 sm:p-6">
+      <div className="motion-content m-auto w-full max-w-lg rounded-2xl border border-border bg-bg-card p-4 sm:p-8">
         {/* Header */}
         <div className="text-center mb-8">
           <div className="w-16 h-16 mx-auto mb-4 rounded-2xl flex items-center justify-center" style={{ background: 'var(--brand-gradient)' }}>
@@ -94,7 +94,7 @@ const CompanySetupWizard: React.FC = () => {
               value={name}
               onChange={e => { setName(e.target.value); setError(null); }}
               placeholder="如：XX科技有限公司"
-              className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none transition-colors"
+              className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
               style={{
                 backgroundColor: 'var(--bg-dark)',
                 border: `1px solid ${error ? 'var(--danger)' : 'var(--border)'}`,
@@ -114,7 +114,7 @@ const CompanySetupWizard: React.FC = () => {
               aria-label="所属行业"
               value={industry}
               onChange={e => setIndustry(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none transition-colors"
+              className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
               style={{
                 backgroundColor: 'var(--bg-dark)',
                 border: '1px solid var(--border)',
@@ -136,17 +136,17 @@ const CompanySetupWizard: React.FC = () => {
           </div>
 
           {/* Contact info */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系人</label>
               <input type="text" value={contactPerson} onChange={e => setContactPerson(e.target.value)} placeholder="姓名"
-                className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系邮箱</label>
               <input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)} placeholder="email@example.com"
-                className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
             </div>
           </div>
@@ -162,11 +162,11 @@ const CompanySetupWizard: React.FC = () => {
                 value={basePath}
                 onChange={e => setBasePath(e.target.value)}
                 placeholder="留空使用默认路径，或点击浏览选择"
-                className="flex-1 px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="min-w-0 flex-1 px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
               />
               <button type="button" onClick={handleSelectPath}
-                className="px-4 py-2.5 rounded-xl text-sm border transition-colors"
+                className="px-4 py-2.5 rounded-xl text-sm border motion-control"
                 style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
                 浏览
               </button>
@@ -185,7 +185,7 @@ const CompanySetupWizard: React.FC = () => {
 
           {/* Error message */}
           {error && (
-            <div className="rounded-xl p-3" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
+            <div role="alert" className="motion-feedback rounded-xl p-3" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
               <p className="text-xs" style={{ color: 'var(--danger)' }}>{error}</p>
             </div>
           )}
@@ -194,7 +194,7 @@ const CompanySetupWizard: React.FC = () => {
           <button
             type="submit"
             disabled={!isValid || loading}
-            className="w-full py-3 rounded-xl text-sm font-medium text-white transition-all"
+            className="w-full py-3 rounded-xl text-sm font-medium text-white motion-control"
             style={{
               background: isValid ? 'var(--brand-gradient)' : 'var(--bg-hover)',
               cursor: isValid ? 'pointer' : 'not-allowed',
@@ -237,7 +237,7 @@ const CompanySetupWizard: React.FC = () => {
                 setError(err.message || '浏览导入失败');
               }
             }}
-            className="w-full py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded-xl text-sm font-medium motion-control flex items-center justify-center gap-2"
             style={{
               backgroundColor: 'transparent',
               border: '1px dashed var(--border)',
@@ -259,7 +259,7 @@ const CompanySetupWizard: React.FC = () => {
               const restored = await restoreCompanyFromBackup(message => setError(message));
               if (!restored) setRestoringBackup(false);
             }}
-            className="w-full mt-2 py-2.5 rounded-xl text-sm font-medium transition-colors"
+            className="w-full mt-2 py-2.5 rounded-xl text-sm font-medium motion-control"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', opacity: restoringBackup ? 0.6 : 1 }}
           >
             {restoringBackup ? '正在恢复企业…' : '从 ZIP 备份恢复企业'}

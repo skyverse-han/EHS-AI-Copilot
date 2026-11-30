@@ -44,7 +44,7 @@ const WorkPermitCenterPanel: React.FC = () => {
             </svg>
           </div>
           <h2 className="text-lg font-semibold text-text-heading mb-2">危险作业许可管理</h2>
-          <p className="text-sm text-text-muted max-w-md mx-auto leading-relaxed">
+          <p role={error ? 'alert' : 'status'} className="motion-feedback text-sm text-text-muted max-w-md mx-auto leading-relaxed" key={error || String(isDetailLoading)}>
             {error || (isDetailLoading ? '正在读取作业申请…' : '从左侧选择一个作业申请查看详情，或创建新的作业申请。')}
           </p>
         </div>
@@ -112,15 +112,15 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
   };
 
   return (
-    <div className="h-full bg-bg-dark flex flex-col">
+    <div className="motion-content h-full min-h-0 overflow-y-auto bg-bg-dark flex flex-col">
       {/* 头部 */}
-      <div className="px-6 py-4 border-b border-border">
-        <div className="flex items-center justify-between mb-2">
+      <div className="shrink-0 px-4 py-3 sm:px-6 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-3">
             <h2 className="text-lg font-semibold text-text-heading">
               {currentPermit.permitNumber}
             </h2>
-            <WorkPermitStatusBadge status={currentPermit.status} />
+            <span key={currentPermit.status} className="motion-feedback inline-flex"><WorkPermitStatusBadge status={currentPermit.status} /></span>
           </div>
           <div className="flex items-center gap-2">
             {editable && (
@@ -128,7 +128,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 {!editing ? (
                   <button
                     disabled={disabled} onClick={() => setIsEditing(true)}
-                    className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
+                    className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                   >
                     编辑
                   </button>
@@ -136,13 +136,13 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                   <>
                     <button
                       disabled={disabled} onClick={handleCancel}
-                      className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
+                      className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                     >
                       取消
                     </button>
                     <button
                       disabled={disabled} onClick={() => run(handleSave)}
-                      className="px-3 py-1.5 text-sm bg-bg-card text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
+                      className="px-3 py-1.5 text-sm bg-bg-card text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                     >
                       保存
                     </button>
@@ -153,7 +153,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             {editable && (
               <button
                 disabled={disabled || missingOperator} onClick={() => run(handleSubmit)}
-                className="px-3 py-1.5 text-sm bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg transition-colors disabled:opacity-50"
+                className="px-3 py-1.5 text-sm bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg motion-control disabled:opacity-50"
               >
                 提交审核
               </button>
@@ -161,13 +161,14 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
           </div>
         </div>
 
-        {localError && <p role="alert" className="text-red-400 text-sm">{localError}</p>}
+        {localError && <p role="alert" className="motion-feedback text-danger text-sm">{localError}</p>}
+        {busy && <p role="status" className="motion-feedback text-sm text-text-secondary">正在处理作业申请…</p>}
         {actions.length > 0 && (
           <fieldset disabled={disabled} className="flex flex-wrap gap-2 mt-3">
             <input aria-label="操作人" placeholder="操作人姓名（本机记录）" value={actor} onChange={e => setActor(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary" />
             <input aria-label="操作说明" placeholder="填写操作说明" value={note} onChange={e => setNote(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary flex-1" />
             {actions.map(action => (
-              <button key={action} disabled={missingOperator} onClick={() => run(() => transition(action))} className="px-3 py-2 rounded bg-bg-card text-text-primary disabled:opacity-50">
+              <button key={action} disabled={missingOperator} onClick={() => run(() => transition(action))} className="motion-control min-h-10 px-3 py-2 rounded bg-bg-card text-text-primary hover:bg-bg-hover disabled:opacity-50">
                 {actionLabels[action]}
               </button>
             ))}
@@ -176,8 +177,8 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
         {/* Section tabs */}
         <div className="flex gap-4 mt-3">
           <button
-            disabled={disabled} onClick={() => setActiveSection('basic')}
-            className={`text-sm pb-2 border-b-2 transition-colors ${
+            aria-pressed={activeSection === 'basic'} disabled={disabled} onClick={() => setActiveSection('basic')}
+            className={`text-sm pb-2 border-b-2 motion-control ${
               activeSection === 'basic'
                 ? 'text-text-heading border-accent-primary'
                 : 'text-text-muted border-transparent hover:text-text-secondary'
@@ -186,8 +187,8 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             基本信息
           </button>
           <button
-            disabled={disabled} onClick={() => setActiveSection('personnel')}
-            className={`text-sm pb-2 border-b-2 transition-colors ${
+            aria-pressed={activeSection === 'personnel'} disabled={disabled} onClick={() => setActiveSection('personnel')}
+            className={`text-sm pb-2 border-b-2 motion-control ${
               activeSection === 'personnel'
                 ? 'text-text-heading border-accent-primary'
                 : 'text-text-muted border-transparent hover:text-text-secondary'
@@ -196,8 +197,8 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             作业人员
           </button>
           <button
-            disabled={disabled} onClick={() => setActiveSection('review')}
-            className={`text-sm pb-2 border-b-2 transition-colors ${
+            aria-pressed={activeSection === 'review'} disabled={disabled} onClick={() => setActiveSection('review')}
+            className={`text-sm pb-2 border-b-2 motion-control ${
               activeSection === 'review'
                 ? 'text-text-heading border-accent-primary'
                 : 'text-text-muted border-transparent hover:text-text-secondary'
@@ -209,9 +210,9 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
       </div>
 
       {/* 内容区 */}
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex-1 shrink-0 px-4 py-3 sm:px-6 [container-type:inline-size]">
         {activeSection === 'basic' && (
-          <fieldset disabled={disabled} className="space-y-6">
+          <fieldset disabled={disabled} className="motion-content space-y-6">
             {/* 作业类型 */}
             <div>
               <label className="block text-sm font-medium text-text-heading mb-2">
@@ -233,7 +234,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             </div>
 
             {/* 作业时间 */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 [@container(min-width:24rem)]:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
                   开始时间
@@ -309,7 +310,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             </div>
 
             {/* 申请人信息 */}
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid gap-4 [@container(min-width:27rem)]:grid-cols-3">
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
                   申请人
@@ -363,11 +364,13 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
         )}
 
         {activeSection === 'personnel' && (
-          <PersonnelManager key={String(editable)} permitId={currentPermit.id} isEditing={editable} disabled={disabled} />
+          <div className="motion-content">
+            <PersonnelManager key={String(editable)} permitId={currentPermit.id} isEditing={editable} disabled={disabled} />
+          </div>
         )}
 
         {activeSection === 'review' && (
-          <div className="space-y-4">
+          <div className="motion-content space-y-4">
             <h3 className="text-text-heading">操作历史</h3>
             {currentPermit.events?.length ? currentPermit.events.map(event => (
               <div key={event.id} className="p-3 bg-bg-card rounded text-sm text-text-secondary">

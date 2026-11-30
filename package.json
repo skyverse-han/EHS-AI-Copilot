@@ -1,6 +1,6 @@
 {
   "name": "compliancevault",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "AI 法规合规智能体检系统",
   "main": "dist/main.js",
   "scripts": {
@@ -15,6 +15,7 @@
     "test:run": "vitest run --config vitest.config.ts",
     "test:ui": "vitest --ui --config vitest.config.ts",
     "test:e2e": "node scripts/e2e-smoke.mjs",
+    "test:e2e:motion": "node scripts/e2e-motion.mjs",
     "test:e2e:ab": "node scripts/e2e-ab.mjs",
     "test:e2e:c1": "node scripts/e2e-c1.mjs",
     "test:e2e:c2a": "node scripts/e2e-c2a.mjs",

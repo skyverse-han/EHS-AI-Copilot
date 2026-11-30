@@ -1,4 +1,5 @@
 import type { SearchArticlesOptions } from '../contracts/documents';
+import type { RegulationFileMetadataUpdate } from '../types';
 import { REMEDIATION_IPC_CHANNELS } from '../contracts/remediation';
 import { OCR_CHANNELS, type OcrPageInput } from '../contracts/ocr';
 import { REGULATION_VERSION_CHANNELS, type LinkRegulationVersionsInput, type UpdateRegulationVersionMetadataInput, type SetRegulationVersionReviewInput } from '../contracts/regulationVersions';
@@ -110,7 +111,7 @@ const electronAPI: ElectronAPI = {
   addRegulationFile: (file: any, articles: any[]) => ipcRenderer.invoke('add-regulation-file', file, articles),
   deleteRegulationFile: (id: string) => ipcRenderer.invoke('delete-regulation-file', id),
   batchDeleteFiles: (ids: string[]) => ipcRenderer.invoke('batch-delete-files', ids),
-  updateRegulationFile: (file: any) => ipcRenderer.invoke('update-regulation-file', file),
+  updateRegulationFile: (update: RegulationFileMetadataUpdate) => ipcRenderer.invoke('update-regulation-file', update),
 
   // 条款
   getArticles: (regulationFileId: string) => ipcRenderer.invoke('get-articles', regulationFileId),

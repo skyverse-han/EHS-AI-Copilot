@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useLayoutEffect, useCallback } from 'react';
+import { ModalSurface } from './ui/ModalSurface';
 
 interface NonComplianceModalProps {
-  articleId: string;
+  articleId: string | null;
+  isOpen: boolean;
   initialDetail?: {
     description: string;
     remediationPlan: string;
@@ -12,21 +14,20 @@ interface NonComplianceModalProps {
   onClose: () => void;
 }
 
-const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, initialDetail, onSubmit, onClose }) => {
+const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, isOpen, initialDetail, onSubmit, onClose }) => {
   const [description, setDescription] = useState('');
   const [remediationPlan, setRemediationPlan] = useState('');
   const [responsiblePerson, setResponsiblePerson] = useState('');
   const [deadline, setDeadline] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (initialDetail) {
-      setDescription(initialDetail.description || '');
-      setRemediationPlan(initialDetail.remediationPlan || '');
-      setResponsiblePerson(initialDetail.responsiblePerson || '');
-      setDeadline(initialDetail.deadline || '');
-    }
-  }, [initialDetail]);
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    setDescription(initialDetail?.description || '');
+    setRemediationPlan(initialDetail?.remediationPlan || '');
+    setResponsiblePerson(initialDetail?.responsiblePerson || '');
+    setDeadline(initialDetail?.deadline || '');
+  }, [articleId, isOpen]);
 
   const canSubmit = description.trim().length > 0;
 
@@ -41,17 +42,23 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
   }, [canSubmit, isSubmitting, description, remediationPlan, responsiblePerson, deadline, onSubmit]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-bg-darkest border border-border rounded-2xl w-full max-w-lg mx-4 shadow-claude-lg" onClick={e => e.stopPropagation()}>
+    <ModalSurface
+      show={isOpen && Boolean(articleId)}
+      onCancel={() => { if (!isSubmitting) onClose(); }}
+      labelledBy="non-compliance-title"
+      className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-bg-darkest shadow-claude-lg"
+    >
         <div className="p-5 border-b border-border">
-          <h3 className="text-base font-semibold text-text-heading">不合规详情</h3>
+          <h3 id="non-compliance-title" className="text-base font-semibold text-text-heading">不合规详情</h3>
           <p className="text-xs text-text-muted mt-1">请填写不合规条款的详细信息和整改计划</p>
         </div>
 
         <div className="p-5 space-y-4">
           <div>
-            <label className="block text-sm text-text-secondary mb-2 font-medium">不合规情况描述 *</label>
+            <label htmlFor="non-compliance-description" className="block text-sm text-text-secondary mb-2 font-medium">不合规情况描述 *</label>
             <textarea
+              id="non-compliance-description"
+              data-dialog-autofocus
               value={description}
               onChange={e => setDescription(e.target.value)}
               placeholder="请描述不合规的具体情况..."
@@ -71,7 +78,7 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
             <div>
               <label className="block text-sm text-text-secondary mb-2 font-medium">整改负责人</label>
               <input
@@ -102,8 +109,7 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, init
             {isSubmitting ? '保存中…' : '确认'}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalSurface>
   );
 };
 

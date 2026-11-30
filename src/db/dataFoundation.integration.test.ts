@@ -15,7 +15,9 @@ import {
 } from './articles';
 import {
   deleteRegulationFile,
+  getRegulationFileById,
   insertRegulationFile,
+  updateRegulationFile,
   updateRegulationStats,
 } from './regulationFiles';
 import {
@@ -75,6 +77,27 @@ describe('database data foundation', () => {
   beforeEach(() => {
     dataPath = fs.mkdtempSync(path.join(os.tmpdir(), 'compliance-vault-db-'));
     initDatabase(dataPath);
+  });
+
+  it('只持久化法规编辑字段并同步搜索，不回写旧评价统计或已删除文件', () => {
+    const file = { ...makeFile('metadata-file', '旧法规标题'), sourceUrl: 'https://example.test/source' };
+    insertRegulationFile(file);
+    insertArticle(makeArticle('meta-article', file.id, '合成检修条款'));
+    updateArticleStatus('meta-article', true, 'manual');
+    const before = getRegulationFileById(file.id)!;
+    expect(before).toMatchObject({ articleCount: 1, complianceRate: 100, compliantCount: 1, manualJudgedCount: 1 });
+
+    const oldSnapshot = { ...file, regulationName: '新法规标题', sourceUrl: null };
+    updateRegulationFile(oldSnapshot);
+    expect(getRegulationFileById(file.id)).toEqual({ ...before, regulationName: '新法规标题' });
+    expect(searchArticles('新法规标题').items.map(item => item.article.id)).toEqual(['meta-article']);
+    expect(searchArticles('旧法规标题').total).toBe(0);
+
+    deleteRegulationFile(file.id);
+    expect(() => updateRegulationFile({ id: file.id, regulationName: '晚到的标题' })).toThrow(
+      expect.objectContaining({ code: 'FILE_NOT_FOUND' }),
+    );
+    expect(getRegulationFileById(file.id)).toBeNull();
   });
 
   afterEach(() => {

@@ -22,55 +22,54 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
   onToggleSelect,
 }) => {
   return (
-    <div
-      onClick={onClick}
+    <article
+      aria-label={`${file.regulationName}，${file.articleCount} 条款`}
       onContextMenu={onContextMenu}
-      className={`mb-1 p-3 rounded-xl cursor-pointer transition-all group relative ${
+      className={`mb-1 relative rounded-xl border border-l-2 p-2 pr-9 transition-colors ${
         isActive
-          ? 'bg-bg-active shadow-sm'
+          ? 'border-border border-l-accent-primary bg-bg-active shadow-sm'
           : isSelected
-            ? 'bg-accent-primary/5 border border-accent-primary/15'
-            : 'hover:bg-bg-hover'
+            ? 'border-accent-primary/15 bg-accent-primary/5'
+            : 'border-transparent hover:bg-bg-hover'
       }`}
-      style={isActive ? {
-        borderLeft: '2px solid',
-        borderImage: 'var(--brand-gradient) 1',
-      } : undefined}
     >
       {/* Checkbox */}
-      <div
-        className="absolute top-3 left-2 z-10"
-        onClick={onToggleSelect}
-      >
+      <div className="absolute top-2 left-1.5 z-10 grid size-6 place-items-center" onClick={onToggleSelect}>
         <input
           type="checkbox"
           checked={isSelected}
+          aria-label={`选择 ${file.regulationName}`}
           onChange={() => {}}
           className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
         />
       </div>
-      <div className="pl-5">
-        <div className="flex items-center justify-between">
-          <div className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={file.regulationName}>
+      <button type="button" aria-current={isActive || undefined} className="block w-full min-w-0 rounded text-left cursor-pointer" onClick={onClick}>
+        <span className="ml-6 flex items-center justify-between">
+          <span className="font-medium text-text-primary text-[13px] truncate flex-1 leading-tight" title={file.regulationName}>
             {file.regulationName}
-          </div>
+          </span>
           {isOpen && (
-            <div className="w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
+            <span className="motion-feedback w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5" style={{ background: 'var(--brand-gradient)' }} />
           )}
-        </div>
-        <div className="flex items-center gap-1.5 mt-1">
+        </span>
+      </button>
+      <button type="button" title="法规操作" aria-label={`${file.regulationName} 的操作`} aria-haspopup="true" onClick={onContextMenu} className="motion-control absolute top-1 right-1 grid size-7 place-items-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text-primary">
+        <span aria-hidden="true">⋯</span>
+      </button>
+      <div className="pl-6">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1">
           {file.categoryName && (
             <CategoryBadge categoryName={file.categoryName} size="sm" />
           )}
           <span className="text-[11px] text-text-muted">
-            {file.articleCount} 条款 · {file.complianceRate.toFixed(1)}%
+            {file.articleCount} 条款 · <span key={file.complianceRate} className="motion-number">{file.complianceRate.toFixed(1)}%</span>
           </span>
         </div>
         <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">
           <div
-            className="h-full rounded-full transition-all"
+            className="motion-meter h-full rounded-full"
             style={{
-              width: `${Math.max(file.complianceRate, 2)}%`,
+              transform: `scaleX(${file.complianceRate / 100})`,
               background: file.complianceRate >= 80
                 ? 'linear-gradient(90deg, #34d399, #22d3ee)'
                 : file.complianceRate >= 50
@@ -80,13 +79,13 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
           />
         </div>
       </div>
-    </div>
+    </article>
   );
 };
 
 function areEqual(prev: RegulationFileCardProps, next: RegulationFileCardProps) {
   return (
-    prev.file.id === next.file.id &&
+    prev.file === next.file &&
     prev.isSelected === next.isSelected &&
     prev.isActive === next.isActive &&
     prev.isOpen === next.isOpen

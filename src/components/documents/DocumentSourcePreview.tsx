@@ -19,6 +19,7 @@ const DocumentSourcePreview: React.FC<DocumentSourcePreviewProps> = ({ original,
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rendering, setRendering] = useState(false);
   const isPdf = original?.fileType === 'pdf';
+  const anchorPage = anchor?.kind === 'pdf' ? anchor.pageStart : 1;
 
   const blocks = useMemo(() => checkpoint?.blocks || [], [checkpoint]);
   const excerpt = anchor && checkpoint
@@ -29,7 +30,7 @@ const DocumentSourcePreview: React.FC<DocumentSourcePreviewProps> = ({ original,
     setPdf(null);
     setPageCount(0);
     setLoadError(null);
-    setPage(anchor?.kind === 'pdf' ? anchor.pageStart : 1);
+    setRendering(false);
     if (!original || !isPdf) return;
     let disposed = false;
     let loadingTask: any;
@@ -55,13 +56,18 @@ const DocumentSourcePreview: React.FC<DocumentSourcePreviewProps> = ({ original,
       disposed = true;
       void loadingTask?.destroy?.();
     };
-  }, [original, isPdf, anchor?.kind === 'pdf' ? anchor.pageStart : 1]);
+  }, [original, isPdf]);
+
+  useEffect(() => {
+    setPage(anchorPage);
+  }, [original, anchorPage]);
 
   useEffect(() => {
     if (!pdf || !canvasRef.current) return;
     let cancelled = false;
     let renderTask: any;
     setRendering(true);
+    setLoadError(null);
     (async () => {
       try {
         const pageProxy = await pdf.getPage(Math.max(1, Math.min(page, pageCount)));
@@ -112,24 +118,24 @@ const DocumentSourcePreview: React.FC<DocumentSourcePreviewProps> = ({ original,
       {anchor && excerpt ? (
         <div className="border-b border-border px-3 py-2 max-h-28 overflow-y-auto">
           <div className="text-[10px] uppercase tracking-wide text-accent-primary mb-1">当前条款提取范围</div>
-          <pre className="whitespace-pre-wrap break-words text-xs leading-relaxed text-text-secondary font-sans">{excerpt}</pre>
+          <pre key={anchor.textStart} className="motion-content whitespace-pre-wrap break-words text-xs leading-relaxed text-text-secondary font-sans">{excerpt}</pre>
         </div>
       ) : (
         <p className="px-3 py-2 text-[11px] text-warning border-b border-border">当前条款没有可验证的来源定位。可从下方页/段建立人工核对定位。</p>
       )}
 
       {!original ? (
-        <div className="p-6 text-center text-xs text-text-muted">正在读取已留存的原始文件…</div>
+        <div role="status" className="motion-feedback p-6 text-center text-xs text-text-muted">正在读取已留存的原始文件…</div>
       ) : isPdf ? (
         <div className="min-h-0 flex-1 flex flex-col">
-          <div className="flex items-center justify-center gap-3 px-3 py-2 border-b border-border text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2 border-b border-border text-xs">
             <button onClick={() => setPage(current => Math.max(1, current - 1))} disabled={page <= 1} className="px-2 py-1 rounded border border-border disabled:opacity-40">上一页</button>
             <label className="text-text-secondary">页码 <input type="number" min={1} max={pageCount || undefined} value={page} onChange={event => setPage(Math.max(1, Number(event.target.value) || 1))} className="w-14 ml-1 px-1.5 py-1 rounded bg-bg-dark border border-border text-center text-text-primary" /></label>
-            <span className="text-text-muted">/ {pageCount || '—'}</span>
+            <span className="motion-number text-text-muted">/ {pageCount || '—'}</span>
             <button onClick={() => setPage(current => Math.min(pageCount || current, current + 1))} disabled={!pageCount || page >= pageCount} className="px-2 py-1 rounded border border-border disabled:opacity-40">下一页</button>
-            {rendering && <span className="text-text-muted">渲染中</span>}
+            {rendering && <span role="status" className="motion-feedback text-text-muted">渲染中</span>}
           </div>
-          {loadError && <p role="alert" className="px-3 py-2 text-xs text-danger">PDF 预览失败：{loadError}</p>}
+          {loadError && <p role="alert" className="motion-feedback px-3 py-2 text-xs text-danger">PDF 预览失败：{loadError}</p>}
           <div className="min-h-0 flex-1 overflow-auto p-3 flex justify-center">
             <canvas ref={canvasRef} className="h-fit max-w-full rounded shadow-lg bg-white" aria-label={`PDF 第 ${page} 页`} />
           </div>
@@ -145,7 +151,7 @@ const DocumentSourcePreview: React.FC<DocumentSourcePreviewProps> = ({ original,
         <div className="min-h-0 flex-1 overflow-y-auto">
           <p className="px-3 py-2 text-[11px] text-text-muted">DOCX 文本预览按提取段落显示，不代表 Word 页面分页。</p>
           {blocks.map((block, index) => block.kind === 'docx' ? (
-            <button key={`${block.paragraph}-${block.textStart}-${index}`} onClick={() => onChooseBlock?.(block)} className={`w-full px-3 py-2 text-left border-t border-border/50 hover:bg-bg-hover ${anchor?.kind === 'docx' && block.paragraph >= anchor.paragraphStart && block.paragraph <= anchor.paragraphEnd ? 'bg-accent-primary/5' : ''}`}>
+            <button key={`${block.paragraph}-${block.textStart}-${index}`} onClick={() => onChooseBlock?.(block)} className={`w-full px-3 py-2 text-left border-t border-border/50 transition-colors hover:bg-bg-hover ${anchor?.kind === 'docx' && block.paragraph >= anchor.paragraphStart && block.paragraph <= anchor.paragraphEnd ? 'bg-accent-primary/5' : ''}`}>
               <span className="block text-[10px] text-accent-primary mb-1">提取段 {block.paragraph}</span>
               <span className="block whitespace-pre-wrap text-xs leading-relaxed text-text-secondary">{blockText(checkpoint?.normalizedText || '', block)}</span>
             </button>

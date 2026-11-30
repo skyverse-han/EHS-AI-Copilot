@@ -576,7 +576,8 @@ async function main() {
   await button('数据管理').click();
   await enqueue('save', { canceled: false, filePath: backup });
   await button('导出数据').click();
-  await page.getByText(`数据已导出到: ${backup}`, { exact: true }).waitFor();
+  const visibleNotice = page.locator('[data-presence="visible"]').filter({ has: button('关闭通知') });
+  await visibleNotice.getByText(`数据已导出到: ${backup}`, { exact: true }).waitFor({ state: 'visible' });
   const archive = await readFile(backup);
   assert(archive.length > 1000);
   assert.equal(archive.readUInt32LE(0), 0x04034b50);

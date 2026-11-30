@@ -95,9 +95,9 @@ export default function RiskFollowupCandidatePanel({ kind, input, blockedReason,
       <p className="text-sm text-text-muted">{scope}</p>
       {blockedReason && <p className="text-sm text-text-secondary">{blockedReason}</p>}
       {items.length > 0 && <p className="text-sm text-text-secondary">请逐项核实现场情况与法规引用，再确认采纳。</p>}
-      {busy === 'adopt' && <p role="status" className="text-sm text-text-secondary">正在采纳并刷新列表…</p>}
-      {status && <p role="status" className="text-sm text-text-secondary">{status}</p>}
-      {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+      {busy === 'adopt' && <p role="status" className="motion-feedback text-sm text-text-secondary">正在采纳并刷新列表…</p>}
+      {status && <p role="status" className="motion-feedback text-sm text-text-secondary">{status}</p>}
+      {error && <p role="alert" className="motion-feedback text-sm text-red-500">{error}</p>}
       {dialog}
       {regulationScope && <RegulationScopeDetails scope={regulationScope} />}
       {items.map(item => (

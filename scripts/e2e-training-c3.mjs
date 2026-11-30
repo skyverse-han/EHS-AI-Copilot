@@ -153,7 +153,7 @@ async function main() {
   application = undefined;
   await start();
   if (!await button('新建').isVisible()) await chooseModule('安全培训管理');
-  await page.locator('div.cursor-pointer').filter({ hasText: title }).first().click();
+  await button(title).click();
   const retryStart = requests.length;
   replies.push(chapter('确认现场监护'));
   await button(/续写|重试/).first().click();

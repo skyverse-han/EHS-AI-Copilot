@@ -166,9 +166,9 @@ export default function RiskCandidatePanel({ activityId }: { activityId: number 
       </div>
       <p className="text-sm text-text-muted">启用 API 后，点击生成会向所配置的 AI 服务发送本活动的名称、类型和当前企业法规库中检索到的少量条款片段。</p>
       {items.length > 0 && <p className="text-sm text-text-secondary">请逐项核实现场情况和引用，填写 L、E、C 后采纳。系统按人工填写的参数计算风险值和等级。</p>}
-      {busy === 'adopt' && <p role="status" className="text-sm text-text-secondary">正在采纳并刷新风险条目…</p>}
-      {status && <p role="status" className="text-sm text-text-secondary">{status}</p>}
-      {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+      {busy === 'adopt' && <p role="status" className="motion-feedback text-sm text-text-secondary">正在采纳并刷新风险条目…</p>}
+      {status && <p role="status" className="motion-feedback text-sm text-text-secondary">{status}</p>}
+      {error && <p role="alert" className="motion-feedback text-sm text-red-500">{error}</p>}
       {dialog}
       {regulationScope && <RegulationScopeDetails scope={regulationScope} />}
       {items.map(candidate => (

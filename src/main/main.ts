@@ -23,7 +23,7 @@ import { recognizeOcrPage, cancelOcrPage, disposeOcrWorker } from './ocrService'
 import { generateTrainingPackage } from './trainingExport';
 import { initModel, getModelStatus, computeSimilarity, computeBatchSimilarity } from './modelService';
 import { syncRegulationToVault, scheduleVaultSync, flushVaultSync, cancelVaultSync } from './vaultSync';
-import { RegulationFile, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
+import { RegulationFile, RegulationFileMetadataUpdate, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
 import { readConfig, writeConfig, getActiveCompany, getActiveCompanyDataPath, scanForCompanyData, recoverCompany, writeCompanyMetadata } from './configManager';
 import { validateDatabaseIntegrity } from '../db/database';
 import { generateExcelBuffer, generateInventoryExcel, generateFileWithClausesExcel, generateAllFilesWithClausesExcel } from './excelExporter';
@@ -234,7 +234,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    minWidth: 1024,
+    minWidth: 360,
+    minHeight: 360,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -437,8 +438,8 @@ ipcMain.handle('delete-regulation-file', wrapIpcHandler('delete-regulation-file'
   regFiles.deleteRegulationFile(id);
 }));
 
-ipcMain.handle('update-regulation-file', wrapIpcHandler('update-regulation-file', (_, file: RegulationFile) => {
-  regFiles.updateRegulationFile(file);
+ipcMain.handle('update-regulation-file', wrapIpcHandler('update-regulation-file', (_, update: RegulationFileMetadataUpdate) => {
+  regFiles.updateRegulationFile(update);
 }));
 
 // ===== 条款 IPC =====

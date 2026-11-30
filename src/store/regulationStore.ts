@@ -1,6 +1,6 @@
 import { captureCompanySession, createCompanySessionSetter, getCompanyScopedAPI, isCompanySessionCurrent } from '../renderer/api/companySession';
 import { create } from 'zustand';
-import { RegulationFile, RegulationArticle, Category } from '../types';
+import { RegulationFile, RegulationFileMetadataUpdate, RegulationArticle, Category } from '../types';
 import { calculateComplianceStats } from '../domain/compliance';
 import type { AssessmentStatus } from '../domain/compliance';
 
@@ -78,7 +78,7 @@ interface RegulationState {
   addRegulationFile: (file: RegulationFile, articles: RegulationArticle[]) => Promise<void>;
   deleteRegulationFile: (id: string) => Promise<void>;
   batchDeleteFiles: (ids: string[]) => Promise<void>;
-  updateRegulationFile: (file: RegulationFile) => Promise<void>;
+  updateRegulationFile: (update: RegulationFileMetadataUpdate) => Promise<void>;
   setCurrentFile: (file: RegulationFile | null) => void;
   updateArticleStatus: (articleId: string, isCompliant: boolean | null | 'not_applicable') => Promise<void>;
   updateArticleNote: (articleId: string, notes: string) => Promise<void>;
@@ -247,14 +247,20 @@ export const useRegulationStore = create<RegulationState>((set, get) => ({
     }
   },
 
-  updateRegulationFile: async (file) => {
+  updateRegulationFile: async ({ id, regulationName, publishOrg, publishDate, effectiveDate }) => {
     const __companySessionToken = captureCompanySession();
     const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
+    const fields = {
+      ...(regulationName !== undefined ? { regulationName } : {}),
+      ...(publishOrg !== undefined ? { publishOrg } : {}),
+      ...(publishDate !== undefined ? { publishDate } : {}),
+      ...(effectiveDate !== undefined ? { effectiveDate } : {}),
+    };
     try {
-      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.updateRegulationFile(file);
+      await getCompanyScopedAPI(getAPI(), __companySessionToken).updateRegulationFile({ id, ...fields });
       __setForCompanySession(s => ({
-        regulationFiles: s.regulationFiles.map(f => f.id === file.id ? file : f),
-        currentFile: s.currentFile?.id === file.id ? file : s.currentFile,
+        regulationFiles: s.regulationFiles.map(file => file.id === id ? { ...file, ...fields } : file),
+        currentFile: s.currentFile?.id === id ? { ...s.currentFile, ...fields } : s.currentFile,
       }));
     } catch (error) {
       if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;

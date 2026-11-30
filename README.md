@@ -2,7 +2,7 @@
 
 **面向企业 EHS 管理的本地桌面工作台。** 将法规原文、条款评价、版本复核、风险分级、隐患整改、危险作业许可和安全培训放在同一个企业资料库中。
 
-[v1.1.0 正式版](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.0) · [快速开始](#快速开始) · [功能说明](#功能说明) · [数据与备份](#数据与备份) · [开发与验证](#开发与验证)
+[v1.1.1 正式版](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.1) · [快速开始](#快速开始) · [功能说明](#功能说明) · [数据与备份](#数据与备份) · [开发与验证](#开发与验证)
 
 ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌面端确认法规入库、采纳建议、复查整改和审核作业票。法规与业务记录按企业保存。日常录入、离线 OCR、检索、人工评价、版本比较和报告导出可以在本机完成。需要外部 AI 的环节由用户在设置中配置并启用。
 
@@ -10,13 +10,13 @@ ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌�
 
 ### Windows 安装
 
-[下载 ComplianceVault 1.1.0 Windows x64 安装包](https://github.com/skyverse-han/ComplianceVault/releases/download/v1.1.0/ComplianceVault-1.1.0-Windows-x64-Setup.exe)
+[下载 ComplianceVault 1.1.1 Windows x64 安装包](https://github.com/skyverse-han/ComplianceVault/releases/download/v1.1.1/ComplianceVault-1.1.1-Windows-x64-Setup.exe)
 
 安装包是 Windows x64 的 NSIS `.exe`，按当前用户安装。登录有该仓库访问权限的 GitHub 账号，下载并运行安装器。安装后从开始菜单打开 **EHS management system**，首次使用时创建企业或选择已有企业。
 
-- 发布源码为 [`v1.1.0` 标签](https://github.com/skyverse-han/ComplianceVault/tree/v1.1.0)，安装器大小为 218,615,731 字节。
-- SHA-256 为 `951a3e76d5821bdee5f661141d30db6603c6433494ba5b8b5ca78aa9c07e3f18`。
-- 该安装包未作 Authenticode 代码签名。已在 Windows x64 验证安装、首次启动、SQLite 建库及重启后读取企业资料。
+- 发布源码为 [`v1.1.1` 标签](https://github.com/skyverse-han/ComplianceVault/tree/v1.1.1)。
+- 安装包的大小与 SHA-256 见该版本的 GitHub Release。
+- 该安装包未作 Authenticode 代码签名。
 
 ### 从源码启动
 
@@ -25,12 +25,12 @@ ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌�
 ```powershell
 git clone https://github.com/skyverse-han/ComplianceVault.git
 cd ComplianceVault
-git checkout v1.1.0
+git checkout v1.1.1
 npm ci
 npm run dev
 ```
 
-开发命令会启动 Vite 和 Electron。法规导入、数据库、文件对话框和本地 OCR 通过 Electron 的主进程运行。首次打开时创建企业，填写企业名称和行业，再进入工作台。已有资料时可以选择企业，或按启动界面的提示恢复企业目录。左上角的产品名称打开模块切换菜单。
+开发命令会启动 Vite 和 Electron。法规导入、数据库、文件对话框和本地 OCR 通过 Electron 的主进程运行。首次打开时创建企业，填写企业名称和行业，再进入工作台。已有资料时可以选择企业，或按启动界面的提示恢复企业目录。左上角的产品名称打开模块切换菜单。窄窗口顶部的“导航”“工作区”和“详情”分别打开对应面板。动效跟随系统的“减少动态效果”设置。
 
 1. 在 **法规合规智能体检系统** 导入 PDF 或 DOCX。打开 **导入任务与法规搜索**，对照原文核对草稿并确认入库。
 2. 打开法规进行人工评价，或查看 AI 候选。把证据挂到对应条款上，必要时从不合规条款发起整改。
@@ -193,4 +193,4 @@ Electron 主进程 / 企业会话门禁 / 业务服务
 | [src/domain](src/domain)、[src/reasoning](src/reasoning)、[src/templates](src/templates) | 评价口径、推理实现、模型接入配置与报告模板。 |
 | [scripts](scripts) 与 [docs](docs) | 源码端到端验证、演练样本说明、阶段验收与路线图。 |
 
-更详细的维护说明见 [AGENTS.md](AGENTS.md) 和 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.0 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.0) 获取。
+更详细的维护说明见 [AGENTS.md](AGENTS.md) 和 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.1 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.1) 获取。

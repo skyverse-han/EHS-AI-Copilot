@@ -24,6 +24,7 @@ import CompanySwitcher from '@/components/leftpanel/CompanySwitcher';
 import StatusBar from '@/components/leftpanel/StatusBar';
 import FileContextMenu from '@/components/leftpanel/FileContextMenu';
 import DragOverlay from '@/components/leftpanel/DragOverlay';
+import { useFileDrop } from '@/components/leftpanel/useFileDrop';
 
 interface ConfirmState extends ConfirmRequest {
   open: boolean;
@@ -33,7 +34,6 @@ const LeftPanel: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const debouncedSearchTerm = useDeferredValue(searchTerm);
   const [activeGroup, setActiveGroup] = useState<'regulations' | 'reports'>('regulations');
-  const [isDragging, setIsDragging] = useState(false);
   const [showCompanyMenu, setShowCompanyMenu] = useState(false);
   const [confirmState, setConfirmState] = useState<ConfirmState>({
     open: false, title: '', message: '', variant: 'danger', onConfirm: () => {},
@@ -51,7 +51,12 @@ const LeftPanel: React.FC = () => {
 
   const setShowSettings = useUIStore(s => s.setShowSettings);
   const openReportTab = useUIStore(s => s.openReportTab);
-  const isTabOpen = useUIStore(s => s.isTabOpen);
+  const openTabs = useUIStore(s => s.openTabs);
+  const activeTabId = useUIStore(s => s.activeTabId);
+  const regulationTabs = useMemo(() => new Map(openTabs.flatMap(tab =>
+    tab.type === 'regulation' ? [[tab.regulationFileId, tab.id] as const] : []
+  )), [openTabs]);
+  const activeTab = openTabs.find(tab => tab.id === activeTabId);
 
   const loadSettings = useSettingsStore(s => s.loadSettings);
   const importJobs = useDocumentImportStore(s => s.jobs);
@@ -63,6 +68,7 @@ const LeftPanel: React.FC = () => {
   const deleteCompany = useCompanyStore(s => s.deleteCompany);
 
   const { isUploading, uploadProgress, handleFileSelect, handleDrop, fileInputRef } = useFileUpload();
+  const { isDragging, dropHandlers } = useFileDrop(handleDrop);
 
   const filteredFiles = useMemo(() => regulationFiles.filter(f => {
     const matchesSearch = (f.regulationName || '').toLowerCase().includes(debouncedSearchTerm.toLowerCase()) ||
@@ -140,23 +146,6 @@ const LeftPanel: React.FC = () => {
     if (activeGroup === 'reports') loadReports();
   }, [activeGroup, loadReports]);
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => setIsDragging(false);
-
-  const handleDropFiles = useCallback(async (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const files = Array.from(e.dataTransfer.files).filter(
-      f => f.name.endsWith('.pdf') || f.name.endsWith('.docx')
-    );
-    if (files.length === 0) return;
-    await handleDrop(files);
-  }, [handleDrop]);
-
   const handleDeleteCompany = useCallback(async (company: CompanyInfo) => {
     if (!window.electronAPI) { toast('当前环境不支持此操作', 'error'); return; }
     const confirmation = await window.electronAPI.showMessageBox({
@@ -207,10 +196,8 @@ const LeftPanel: React.FC = () => {
 
   return (
     <div
-      className="h-full bg-bg-darkest flex flex-col select-none"
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDropFiles}
+      className="relative h-full bg-bg-darkest flex flex-col select-none"
+      {...dropHandlers}
     >
       {/* Brand header */}
       <div className="px-4 pt-4 pb-3">
@@ -227,7 +214,7 @@ const LeftPanel: React.FC = () => {
               className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-accent-primary/25 bg-accent-primary/5 text-xs text-text-secondary hover:text-text-primary hover:bg-accent-primary/10 transition-colors"
             >
               <span>导入任务与法规搜索</span>
-              <span className="text-accent-primary">{importJobs.filter(job => ['pending', 'parsing', 'needs_review', 'failed', 'interrupted'].includes(job.status)).length}</span>
+              <span className="motion-number text-accent-primary">{importJobs.filter(job => ['pending', 'parsing', 'needs_review', 'failed', 'interrupted'].includes(job.status)).length}</span>
             </button>
             <RegulationToolbar
               isUploading={isUploading}
@@ -261,15 +248,13 @@ const LeftPanel: React.FC = () => {
       </div>
 
       {/* File/Report list */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2">
-        <DragOverlay show={isDragging} />
-
+      <div key={activeGroup} className="motion-content min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {activeGroup === 'regulations' ? (
           <RegulationList
             files={filteredFiles}
             currentFile={currentFile}
             selectedFileIds={fileOps.selectedFileIds}
-            isTabOpen={isTabOpen}
+            isTabOpen={id => regulationTabs.get(id) ?? null}
             isLoading={isLoading}
             onFileClick={fileOps.handleFileClick}
             onContextMenu={fileOps.handleContextMenu}
@@ -281,12 +266,14 @@ const LeftPanel: React.FC = () => {
         ) : (
           <ReportList
             reports={reports}
+            activeReportId={activeTab?.type === 'report' ? activeTab.reportId : undefined}
             onOpenReport={(report) => openReportTab(report.id, report.title)}
             onExportReport={handleExportReport}
             onDeleteReport={handleDeleteReport}
           />
         )}
       </div>
+      <DragOverlay show={isDragging} />
 
       {/* Bottom status bar */}
       <div className="px-4 py-3 border-t border-border">
@@ -332,8 +319,7 @@ const LeftPanel: React.FC = () => {
       />
 
       {/* 文件信息编辑对话框 */}
-      {fileOps.editingFile && (
-        <FileInfoEditDialog
+      <FileInfoEditDialog
           file={fileOps.editingFile}
           isOpen={!!fileOps.editingFile}
           onClose={() => fileOps.setEditingFile(null)}
@@ -341,8 +327,7 @@ const LeftPanel: React.FC = () => {
             loadRegulationFiles();
             fileOps.setEditingFile(null);
           }}
-        />
-      )}
+      />
     </div>
   );
 };

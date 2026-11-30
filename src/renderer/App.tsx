@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import MainLayout from '../components/MainLayout';
 import CompanySetupWizard from '../components/CompanySetupWizard';
 import CompanySelectionScreen from '../components/CompanySelectionScreen';
@@ -15,7 +15,7 @@ import {
 } from './api/companySession';
 import './index.css';
 
-function App() {
+function AppScreen() {
   const isDarkMode = useThemeStore(s => s.isDarkMode);
   const loadRegulationFiles = useRegulationStore(s => s.loadRegulationFiles);
   const refreshModelStatus = useRegulationStore(s => s.refreshModelStatus);
@@ -29,7 +29,7 @@ function App() {
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isDarkMode) {
       document.body.classList.add('dark');
       document.body.classList.remove('light');
@@ -104,19 +104,18 @@ function App() {
 
   if (sessionLoading || companyLoading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-bg-dark">
+      <div className="min-h-dvh w-full px-3 flex items-center justify-center bg-bg-dark">
         <LoadingSpinner size="lg" text="正在加载企业配置..." />
-        <ToastContainer />
       </div>
     );
   }
 
   if (sessionError || companyError) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-bg-dark text-text-primary">
-        <div className="max-w-lg rounded-xl border border-border bg-bg-card p-6 text-center">
-          <p className="text-sm text-danger">{sessionError || companyError}</p>
-          <button className="mt-4 rounded-lg bg-accent-primary px-4 py-2 text-sm text-white" onClick={() => {
+      <div className="min-h-dvh w-full px-3 flex items-center justify-center bg-bg-dark text-text-primary">
+        <div className="motion-feedback max-w-lg rounded-xl border border-border bg-bg-card p-6 text-center">
+          <p role="alert" className="text-sm text-danger">{sessionError || companyError}</p>
+          <button className="motion-control mt-4 rounded-lg bg-accent-primary px-4 py-2 text-sm text-white" onClick={() => {
             setSessionLoading(true);
             setSessionError(null);
             void initializeCompanySession().then(() => useCompanyStore.getState().loadCompanyConfig()).then(() => {
@@ -128,7 +127,6 @@ function App() {
             });
           }}>重试</button>
         </div>
-        <ToastContainer />
       </div>
     );
   }
@@ -139,7 +137,6 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySetupWizard />
-        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -148,7 +145,6 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySelectionScreen mode="selection" />
-        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -157,7 +153,6 @@ function App() {
     return (
       <ErrorBoundary>
         <CompanySelectionScreen mode="recovery" />
-        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -166,7 +161,6 @@ function App() {
     return (
       <ErrorBoundary>
         <MainLayout key={`${session.companyId}:${session.revision}`} />
-        <ToastContainer />
       </ErrorBoundary>
     );
   }
@@ -174,9 +168,15 @@ function App() {
   return (
     <ErrorBoundary>
       <CompanySetupWizard />
-      <ToastContainer />
     </ErrorBoundary>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <>
+      <AppScreen />
+      <ToastContainer />
+    </>
+  );
+}

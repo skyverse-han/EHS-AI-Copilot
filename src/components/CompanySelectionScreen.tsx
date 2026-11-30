@@ -78,8 +78,8 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
   }
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg-dark)' }}>
-      <div className="w-full max-w-lg mx-4" style={{ backgroundColor: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border)', padding: '2rem' }}>
+    <div className="min-h-dvh flex flex-col bg-bg-dark p-3 sm:p-6">
+      <div className="motion-content m-auto w-full max-w-lg rounded-2xl border border-border bg-bg-card p-4 sm:p-8">
         <div className="text-center mb-6">
           <div className="w-16 h-16 mx-auto mb-4 rounded-2xl flex items-center justify-center" style={{ background: 'var(--brand-gradient)' }}>
             <svg className="w-8 h-8 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -97,13 +97,13 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
         </div>
 
         {importing && (
-          <div className="flex items-center justify-center py-4">
+          <div className="motion-feedback flex items-center justify-center py-4">
             <LoadingSpinner size="md" text="正在加载..." />
           </div>
         )}
 
         {importError && (
-          <div className="rounded-xl p-3 mb-4" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
+          <div role="alert" className="motion-feedback rounded-xl p-3 mb-4" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
             <p className="text-xs" style={{ color: 'var(--danger)' }}>{importError}</p>
           </div>
         )}
@@ -114,7 +114,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
               key={company.companyId || company.dataPath}
               onClick={() => handleSelectCompany(company.dataPath)}
               disabled={importing}
-              className="w-full text-left p-4 rounded-xl transition-colors"
+              className="w-full text-left p-4 rounded-xl motion-control"
               style={{
                 backgroundColor: 'var(--bg-dark)',
                 border: '1px solid var(--border)',
@@ -147,7 +147,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
               key={company.dataPath}
               onClick={() => handleSelectCompany(company.dataPath)}
               disabled={importing}
-              className="w-full text-left p-4 rounded-xl transition-colors"
+              className="w-full text-left p-4 rounded-xl motion-control"
               style={{
                 backgroundColor: 'var(--bg-dark)',
                 border: '1px solid var(--border)',
@@ -174,11 +174,11 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
         </div>
 
         <div className="border-t pt-4" style={{ borderColor: 'var(--border)' }}>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={handleBrowseImport}
               disabled={importing}
-              className="flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-2"
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium motion-control flex items-center justify-center gap-2"
               style={{
                 backgroundColor: 'var(--bg-dark)',
                 border: '1px solid var(--border)',
@@ -199,7 +199,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
                 if (!restored) setImporting(false);
               }}
               disabled={importing}
-              className="flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors"
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium motion-control"
               style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-secondary)', opacity: importing ? 0.6 : 1 }}
             >
               从 ZIP 恢复企业
@@ -207,7 +207,7 @@ const CompanySelectionScreen: React.FC<CompanySelectionScreenProps> = ({ mode = 
             <button
               onClick={() => setShowCreateForm(true)}
               disabled={importing}
-              className="flex-1 py-2.5 rounded-xl text-sm font-medium text-white transition-colors flex items-center justify-center gap-2"
+              className="flex-1 py-2.5 rounded-xl text-sm font-medium text-white motion-control flex items-center justify-center gap-2"
               style={{
                 background: 'var(--brand-gradient)',
                 cursor: importing ? 'not-allowed' : 'pointer',
@@ -281,10 +281,10 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
   };
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg-dark)' }}>
-      <div className="w-full max-w-lg mx-4" style={{ backgroundColor: 'var(--bg-card)', borderRadius: '1rem', border: '1px solid var(--border)', padding: '2rem' }}>
+    <div className="min-h-dvh flex flex-col bg-bg-dark p-3 sm:p-6">
+      <div className="motion-content m-auto w-full max-w-lg rounded-2xl border border-border bg-bg-card p-4 sm:p-8">
         <div className="flex items-center gap-3 mb-6">
-          <button onClick={onClose} className="p-1 rounded-lg transition-colors" style={{ color: 'var(--text-secondary)' }}>
+          <button type="button" onClick={onClose} aria-label="返回企业选择" className="p-1 rounded-lg motion-control" style={{ color: 'var(--text-secondary)' }}>
             <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M19 12H5M12 19l-7-7 7-7" />
             </svg>
@@ -299,7 +299,7 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
             </label>
             <input type="text" value={name} onChange={e => { setName(e.target.value); setError(null); }}
               placeholder="如：XX科技有限公司"
-              className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+              className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
               style={{ backgroundColor: 'var(--bg-dark)', border: `1px solid ${error ? 'var(--danger)' : 'var(--border)'}`, color: 'var(--text-primary)' }}
               autoFocus />
           </div>
@@ -307,7 +307,7 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
           <div>
             <label htmlFor="embedded-industry" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>所属行业</label>
             <select id="embedded-industry" aria-label="所属行业" value={industry} onChange={e => setIndustry(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+              className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
               style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}>
               <option value="">请选择行业</option>
               <option value="信息技术">信息技术</option>
@@ -323,17 +323,17 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系人</label>
               <input type="text" value={contactPerson} onChange={e => setContactPerson(e.target.value)} placeholder="姓名"
-                className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
             </div>
             <div>
               <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系邮箱</label>
               <input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)} placeholder="email@example.com"
-                className="w-full px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
             </div>
           </div>
@@ -342,21 +342,21 @@ const CompanySetupWizardEmbedded: React.FC<{ onClose: () => void }> = ({ onClose
             <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>数据存储路径</label>
             <div className="flex gap-2">
               <input type="text" value={basePath} onChange={e => setBasePath(e.target.value)} placeholder="留空使用默认路径"
-                className="flex-1 px-4 py-2.5 rounded-xl text-sm focus:outline-none"
+                className="min-w-0 flex-1 px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
-              <button type="button" onClick={handleSelectPath} className="px-4 py-2.5 rounded-xl text-sm border transition-colors"
+              <button type="button" onClick={handleSelectPath} className="px-4 py-2.5 rounded-xl text-sm border motion-control"
                 style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>浏览</button>
             </div>
           </div>
 
           {error && (
-            <div className="rounded-xl p-3" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
+            <div role="alert" className="motion-feedback rounded-xl p-3" style={{ backgroundColor: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)' }}>
               <p className="text-xs" style={{ color: 'var(--danger)' }}>{error}</p>
             </div>
           )}
 
           <button type="submit" disabled={!isValid || loading}
-            className="w-full py-3 rounded-xl text-sm font-medium text-white transition-all"
+            className="w-full py-3 rounded-xl text-sm font-medium text-white motion-control"
             style={{ background: isValid ? 'var(--brand-gradient)' : 'var(--bg-hover)', cursor: isValid ? 'pointer' : 'not-allowed', opacity: loading ? 0.7 : 1 }}>
             {loading ? '创建中...' : '创建公司'}
           </button>
