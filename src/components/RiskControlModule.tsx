@@ -1,6 +1,6 @@
 import RemediationWorkspace from './remediation/RemediationWorkspace';
 import { useRemediationStore } from '../store/remediationStore';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useUIStore } from '../store/uiStore';
 import { useDualPreventionStore } from '../store/dualPreventionStore';
 import { useCompanyStore } from '../store/companyStore';
@@ -76,12 +76,12 @@ const RiskLeftPanel: React.FC = () => {
   return (
     <div className="h-full bg-bg-darkest flex flex-col select-none">
       {/* Brand header */}
-      <div className="px-4 pt-4 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-3">
         <div className="flex items-center justify-between mb-4">
           <ModuleSwitcher />
           <button
             onClick={() => setShowSettings(true)}
-            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
             title="设置"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -112,7 +112,8 @@ const RiskLeftPanel: React.FC = () => {
                 key={step.id}
                 onClick={() => !isDisabled && setCurrentStep(step.id as 1 | 2 | 3 | 4 | 5)}
                 disabled={isDisabled}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-colors ${
+                aria-current={isActive ? 'step' : undefined}
+                className={`w-full flex items-center min-h-11 gap-3 px-3 py-2 rounded-lg text-left motion-control ${
                   isActive
                     ? 'bg-accent-primary/10 text-accent-primary'
                     : isCompleted
@@ -148,11 +149,11 @@ const RiskLeftPanel: React.FC = () => {
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="text-center p-2 bg-bg-dark rounded">
             <div className="text-text-muted">作业活动</div>
-            <div className="text-text-heading font-medium">{activities.length}</div>
+            <div className="text-text-heading font-medium motion-number">{activities.length}</div>
           </div>
           <div className="text-center p-2 bg-bg-dark rounded">
             <div className="text-text-muted">风险条目</div>
-            <div className="text-text-heading font-medium">{riskItems.length}</div>
+            <div className="text-text-heading font-medium motion-number">{riskItems.length}</div>
           </div>
         </div>
       </div>
@@ -213,26 +214,26 @@ const RiskCenterPanel: React.FC = () => {
   return (
     <div className="h-full bg-bg-dark flex flex-col">
       {/* 步骤标题栏 */}
-      <div className="px-6 py-4 border-b border-border">
-        <div className="flex items-center justify-between">
+      <div className="shrink-0 px-4 py-3 sm:px-6 border-b border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-semibold text-text-heading">
               {workspace ? '检查与整改' : STEPS[currentStep - 1].name}
             </h2>
-            {!workspace && <p className="text-sm text-text-muted">步骤 {currentStep} / {STEPS.length}</p>}
+            {!workspace && <p className="text-sm text-text-muted">步骤 <span key={currentStep} className="motion-feedback motion-number inline-block">{currentStep}</span> / {STEPS.length}</p>}
           </div>
           <div className="flex gap-2">
             <button
               onClick={handlePrev}
               disabled={currentStep === 1}
-              className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
               上一步
             </button>
             <button
               onClick={handleNext}
               disabled={currentStep === 5}
-              className="px-4 py-2 text-sm bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-sm bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
               下一步
             </button>
@@ -240,10 +241,12 @@ const RiskCenterPanel: React.FC = () => {
         </div>
       </div>
 
-      <button className="p-3 text-accent-primary" onClick={() => useRemediationStore.setState({workspace: !workspace})}>{workspace ? "返回风险步骤" : "检查与整改"}</button>
+      <button className="motion-control min-h-11 p-3 text-accent-primary hover:bg-bg-hover" onClick={() => useRemediationStore.setState({workspace: !workspace})}>{workspace ? "返回风险步骤" : "检查与整改"}</button>
       {/* 步骤内容 */}
       <div className="flex-1 overflow-y-auto">
-        {workspace ? <RemediationWorkspace /> : renderStepContent()}
+        <div key={workspace ? 'remediation' : currentStep} className="motion-content h-full">
+          {workspace ? <RemediationWorkspace /> : renderStepContent()}
+        </div>
       </div>
     </div>
   );
@@ -350,7 +353,7 @@ const RiskRightPanel: React.FC = () => {
         <h2 className="text-sm font-semibold text-text-heading">风险信息</h2>
       </div>
       <div className="flex-1 overflow-y-auto px-4 py-4">
-        {renderContent()}
+        <div key={currentStep} className="motion-content h-full">{renderContent()}</div>
       </div>
     </div>
   );

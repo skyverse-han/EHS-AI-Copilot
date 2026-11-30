@@ -821,15 +821,14 @@ async function main() {
   const targetNow = await dataCall(page, 'getArticles', targetArticle.regulationFileId);
   const targetRow = targetNow.find(article => article.id === targetArticle.id);
   assert.equal(targetRow.isCompliant, null, 'target status changed before AI suggestion');
-  const targetRegulationCard = page.locator('div.group.relative')
-    .filter({ hasText: regulationName })
-    .filter({ hasText: `${docxArticles.length} 条款` });
+  const targetRegulationCard = page.getByRole('article', { name: `${regulationName}，${docxArticles.length} 条款`, exact: true });
+  await targetRegulationCard.waitFor({ state: 'visible' });
   assert.equal(await targetRegulationCard.count(), 1, 'could not uniquely identify the DOCX regulation card after reload');
-  await targetRegulationCard.click();
+  await targetRegulationCard.getByRole('button', { name: regulationName, exact: true }).click();
   const articleRow = page.locator('[data-index]').filter({ hasText: targetArticle.articleNumber }).first();
   await articleRow.waitFor({ state: 'visible', timeout: 15_000 });
   record('重载后按文件条数定位 AI 目标法规', `同标题 PDF=${pdfArticles.length} 条、DOCX=${docxArticles.length} 条；已显式打开 DOCX`);
-  await articleRow.locator('div.flex-1.pr-3').first().click();
+  await articleRow.getByRole('button', { name: `展开 ${targetArticle.articleNumber}`, exact: true }).click();
   await page.getByRole('button', { name: '执行推理' }).waitFor({ state: 'visible', timeout: 15_000 });
   await page.getByRole('button', { name: '执行推理' }).click();
   await page.getByText('AI 候选建议：', { exact: false }).waitFor({ state: 'visible', timeout: 45_000 });
@@ -848,7 +847,7 @@ async function main() {
   record('有依据 AI 建议待人工采纳', `本地受控 API 有效建议先保持待复核；UI 原子采纳后写 manual + accepted；请求数=${fakeApi.requestCount}`);
 
   const secondRow = page.locator('[data-index]').filter({ hasText: secondPending.articleNumber }).first();
-  await secondRow.locator('div.flex-1.pr-3').first().click();
+  await secondRow.getByRole('button', { name: `展开 ${secondPending.articleNumber}`, exact: true }).click();
   await page.getByRole('button', { name: '执行推理' }).click();
   await page.getByText('AI 候选建议：', { exact: false }).first().waitFor({ state: 'visible', timeout: 45_000 });
   const secondAfterBad = (await dataCall(page, 'getArticles', secondPending.regulationFileId)).find(article => article.id === secondPending.id);
@@ -927,11 +926,10 @@ async function main() {
     'four-state totals do not account for every A article');
   await page.reload();
   await page.waitForLoadState('domcontentloaded');
-  const pdfCardAfterReload = page.locator('div.group.relative')
-    .filter({ hasText: regulationName })
-    .filter({ hasText: `${pdfArticles.length} 条款` });
+  const pdfCardAfterReload = page.getByRole('article', { name: `${regulationName}，${pdfArticles.length} 条款`, exact: true });
+  await pdfCardAfterReload.waitFor({ state: 'visible' });
   assert.equal(await pdfCardAfterReload.count(), 1, 'could not uniquely reopen the PDF after reload for UI status verification');
-  await pdfCardAfterReload.click();
+  await pdfCardAfterReload.getByRole('button', { name: regulationName, exact: true }).click();
   for (const statusSummary of ['2 合规', '1 不合规', '0 不涉及', '0 待确认']) {
     await page.getByText(statusSummary, { exact: true }).first().waitFor({ state: 'visible', timeout: 15_000 });
   }

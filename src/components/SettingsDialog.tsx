@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useId } from 'react';
 import { useSettingsStore } from '../store/settingsStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
@@ -8,15 +8,45 @@ import { toast } from './ui';
 import { ApiTestResult } from '../ipc/ipcTypes';
 import { PROVIDER_LIST, getProviderConfig, getActiveMode, requiresUserBaseUrl } from '../reasoning/apiProviders';
 import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
+import { captureCompanySession, isCompanySessionCurrent } from '../renderer/api/companySession';
+import { ModalSurface } from './ui/ModalSurface';
 
-const SettingsDialog: React.FC = () => {
+interface ToggleProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  description?: string;
+}
+
+function Toggle({ checked, onChange, label, description }: ToggleProps) {
+  const descriptionId = useId();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      aria-describedby={description ? descriptionId : undefined}
+      onClick={() => onChange(!checked)}
+      className="motion-control flex items-start gap-3 rounded-lg text-left"
+    >
+      <span aria-hidden="true" className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full ${checked ? 'bg-accent-primary' : 'bg-bg-hover'}`}>
+        <span className={`motion-switch-thumb absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm ${checked ? 'translate-x-4' : ''}`} />
+      </span>
+      <span>
+        <span className="block text-sm text-text-primary">{label}</span>
+        {description && <span id={descriptionId} className="mt-0.5 block text-xs text-text-muted">{description}</span>}
+      </span>
+    </button>
+  );
+}
+
+function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => void }) {
   const settings = useSettingsStore(s => s.settings);
   const saveSettings = useSettingsStore(s => s.saveSettings);
   const loadSettings = useSettingsStore(s => s.loadSettings);
   const modelStatus = useRegulationStore(s => s.modelStatus);
   const refreshModelStatus = useRegulationStore(s => s.refreshModelStatus);
-  const showSettings = useUIStore(s => s.showSettings);
-  const setShowSettings = useUIStore(s => s.setShowSettings);
   const activeCompany = useCompanyStore(s => s.activeCompany);
   const updateCompanyDataPath = useCompanyStore(s => s.updateCompanyDataPath);
   const isDarkMode = useThemeStore(s => s.isDarkMode);
@@ -37,14 +67,13 @@ const SettingsDialog: React.FC = () => {
     setLocalSettings(settings);
   }, [settings]);
 
-  if (!showSettings) return null;
-
   const activeMode = getActiveMode(getProviderConfig(localSettings.apiProvider), localSettings.apiAuthMethod);
 
   const handleSave = useCallback(async () => {
+    const session = captureCompanySession();
     await saveSettings(localSettings);
-    setShowSettings(false);
-  }, [saveSettings, localSettings, setShowSettings]);
+    if (isCompanySessionCurrent(session)) onClose();
+  }, [saveSettings, localSettings, onClose]);
 
   const handleSelectDataPath = useCallback(async () => {
     if (!activeCompany || !window.electronAPI) return;
@@ -146,52 +175,17 @@ const SettingsDialog: React.FC = () => {
     if (restored) toast('企业备份已恢复并已切换到该企业。', 'success');
   }, []);
 
-  // Safe toggle component using inline styles (avoids peer/sr-only issues)
-  const Toggle: React.FC<{ checked: boolean; onChange: (checked: boolean) => void; label: string; description?: string }> = ({ checked, onChange, label, description }) => (
-    <div className="flex items-start gap-3 cursor-pointer" onClick={() => onChange(!checked)}>
-      <div
-        className="relative flex-shrink-0 mt-0.5"
-        style={{
-          width: 36,
-          height: 20,
-          borderRadius: 10,
-          backgroundColor: checked ? 'var(--accent-primary)' : 'var(--bg-hover)',
-          transition: 'background-color 0.2s ease',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            left: checked ? 18 : 2,
-            top: 2,
-            width: 16,
-            height: 16,
-            borderRadius: '50%',
-            backgroundColor: '#ffffff',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-            transition: 'left 0.2s ease',
-          }}
-        />
-      </div>
-      <div>
-        <span className="text-sm text-text-primary">{label}</span>
-        {description && <p className="text-xs text-text-muted mt-0.5">{description}</p>}
-      </div>
-    </div>
-  );
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.6)' }} onClick={() => setShowSettings(false)}>
-      <div className="bg-bg-darkest border border-border rounded-2xl w-full max-w-xl mx-4 max-h-[80vh] flex flex-col" style={{ boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }} onClick={e => e.stopPropagation()}>
-        <div className="p-5 border-b border-border flex items-center justify-between">
-          <h3 className="text-base font-semibold text-text-heading">设置</h3>
-          <button onClick={() => setShowSettings(false)} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
+    <>
+        <div className="shrink-0 px-4 py-3 sm:p-5 border-b border-border flex items-center justify-between">
+          <h3 id={titleId} className="text-base font-semibold text-text-heading">设置</h3>
+          <button type="button" data-dialog-autofocus aria-label="关闭设置" onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
 
         {/* Tab switcher */}
-        <div className="flex px-5 pt-3 gap-1">
+        <div className="shrink-0 flex flex-wrap px-3 sm:px-5 pt-3 gap-1">
           {[
             { key: 'general', label: '通用' },
             { key: 'api', label: 'API 配置' },
@@ -201,7 +195,7 @@ const SettingsDialog: React.FC = () => {
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium motion-control ${
                 activeTab === tab.key
                   ? 'bg-bg-card text-text-heading'
                   : 'text-text-muted hover:text-text-secondary hover:bg-bg-hover'
@@ -212,9 +206,9 @@ const SettingsDialog: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {activeTab === 'general' && (
-            <div className="space-y-5">
+            <div className="motion-content space-y-5">
               {/* 主题切换 */}
               <div>
                 <label className="block text-sm text-text-secondary mb-3 font-medium">外观模式</label>
@@ -226,7 +220,7 @@ const SettingsDialog: React.FC = () => {
                     <button
                       key={mode.key}
                       onClick={() => setTheme(mode.key === 'dark')}
-                      className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium border transition-all ${
+                      className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium border motion-control ${
                         (mode.key === 'dark') === isDarkMode
                           ? 'bg-accent-primary/15 border-accent-primary text-accent-primary'
                           : 'bg-bg-dark border-border text-text-muted hover:bg-bg-hover hover:text-text-secondary'
@@ -246,16 +240,16 @@ const SettingsDialog: React.FC = () => {
                     type="text"
                     value={activeCompany?.dataPath || ''}
                     readOnly
-                    className="flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary cursor-not-allowed opacity-75"
+                    className="min-w-0 flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary cursor-not-allowed opacity-75"
                     placeholder="未设置数据路径"
                   />
-                  <button onClick={handleSelectDataPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                  <button onClick={handleSelectDataPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
                     浏览
                   </button>
                 </div>
                 <p className="text-xs text-text-muted mt-2">此路径在创建公司时设定，可通过"浏览"按钮修改</p>
                 {dataPathSuccess && (
-                  <p className="text-xs text-success mt-2">{dataPathSuccess}</p>
+                  <p role="status" className="motion-feedback text-xs text-success mt-2">{dataPathSuccess}</p>
                 )}
               </div>
 
@@ -276,7 +270,7 @@ const SettingsDialog: React.FC = () => {
                     onChange={e => setLocalSettings(prev => ({ ...prev, confidenceThreshold: parseInt(e.target.value) }))}
                     className="flex-1 accent-accent-primary"
                   />
-                  <span className="text-sm text-text-primary w-12 text-right font-medium">{localSettings.confidenceThreshold}%</span>
+                  <span className="motion-number text-sm text-text-primary w-12 text-right font-medium">{localSettings.confidenceThreshold}%</span>
                 </div>
                 <p className="text-xs text-text-muted mt-2">低于此置信度的推理结果将标记为"建议人工复核"</p>
               </div>
@@ -284,7 +278,7 @@ const SettingsDialog: React.FC = () => {
           )}
 
           {activeTab === 'api' && (
-            <div className="space-y-5">
+            <div className="motion-content space-y-5">
               <Toggle
                 checked={localSettings.apiEnabled}
                 onChange={(checked) => setLocalSettings(prev => ({ ...prev, apiEnabled: checked }))}
@@ -297,7 +291,7 @@ const SettingsDialog: React.FC = () => {
                 <select
                   value={localSettings.apiProvider}
                   onChange={e => setLocalSettings(prev => ({ ...prev, apiProvider: e.target.value as any, apiModel: '', apiBaseUrl: '' }))}
-                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                 >
                   {PROVIDER_LIST.map(item => (
                     <option key={item.id} value={item.id}>{item.label}</option>
@@ -315,7 +309,7 @@ const SettingsDialog: React.FC = () => {
                     <button
                       key={method.key}
                       onClick={() => setLocalSettings(prev => ({ ...prev, apiAuthMethod: method.key as any, apiModel: '', apiBaseUrl: '' }))}
-                      className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-medium border transition-all ${
+                      className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-medium border motion-control ${
                         localSettings.apiAuthMethod === method.key
                           ? 'bg-accent-primary/15 border-accent-primary text-accent-primary'
                           : 'bg-bg-dark border-border text-text-muted hover:bg-bg-hover hover:text-text-secondary'
@@ -333,7 +327,7 @@ const SettingsDialog: React.FC = () => {
                   type="text"
                   value={localSettings.apiModel}
                   onChange={e => setLocalSettings(prev => ({ ...prev, apiModel: e.target.value }))}
-                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                   placeholder={activeMode.defaultModel || '请输入模型名'}
                 />
                 <p className="text-xs text-text-muted mt-1">留空则使用上方占位符所示的官方默认模型</p>
@@ -345,7 +339,7 @@ const SettingsDialog: React.FC = () => {
                   type="text"
                   value={localSettings.apiBaseUrl}
                   onChange={e => setLocalSettings(prev => ({ ...prev, apiBaseUrl: e.target.value }))}
-                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                  className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                   placeholder={activeMode.baseUrl || '请填写端点 URL'}
                 />
                 {requiresUserBaseUrl(localSettings.apiProvider, localSettings.apiAuthMethod) && !localSettings.apiBaseUrl && (
@@ -378,7 +372,7 @@ const SettingsDialog: React.FC = () => {
                         setLocalSettings(prev => ({ ...prev, apiKey: v }));
                       }
                     }}
-                    className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                    className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                     placeholder={localSettings.apiAuthMethod === 'token_plan' ? '套餐令牌...' : 'sk-...'}
                     autoComplete="off"
                     spellCheck={false}
@@ -386,7 +380,7 @@ const SettingsDialog: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowCredential(prev => !prev)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
                     title={showCredential ? '隐藏令牌' : '显示令牌'}
                     tabIndex={-1}
                   >
@@ -423,12 +417,12 @@ const SettingsDialog: React.FC = () => {
                     }
                   }}
                   disabled={testing}
-                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {testing ? '测试中…' : '测试连接'}
                 </button>
                 {testResult && (
-                  <div className="text-xs mt-2">
+                  <div role="status" className="motion-feedback text-xs mt-2">
                     {testResult.success ? (
                       <span style={{ color: 'var(--success, #10b981)' }}>✓ 连接成功 · {testResult.latencyMs}ms</span>
                     ) : (
@@ -451,7 +445,7 @@ const SettingsDialog: React.FC = () => {
                       type={showCredential ? 'text' : 'password'}
                       value={localSettings.openWeatherMapApiKey || ''}
                       onChange={e => setLocalSettings(prev => ({ ...prev, openWeatherMapApiKey: e.target.value }))}
-                      className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                      className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                       placeholder="输入 OpenWeatherMap API Key..."
                       autoComplete="off"
                       spellCheck={false}
@@ -459,7 +453,7 @@ const SettingsDialog: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowCredential(prev => !prev)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
                       title={showCredential ? '隐藏' : '显示'}
                       tabIndex={-1}
                     >
@@ -490,7 +484,7 @@ const SettingsDialog: React.FC = () => {
           )}
 
           {activeTab === 'model' && (
-            <div className="space-y-5">
+            <div className="motion-content space-y-5">
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-3">模型状态</h4>
                 <div className="space-y-2 text-sm">
@@ -514,10 +508,10 @@ const SettingsDialog: React.FC = () => {
                     type="text"
                     value={localSettings.modelPath}
                     onChange={e => setLocalSettings(prev => ({ ...prev, modelPath: e.target.value }))}
-                    className="flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
+                    className="min-w-0 flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                     placeholder="all-MiniLM-L6-v2/model.onnx"
                   />
-                  <button onClick={handleSelectModelPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                  <button onClick={handleSelectModelPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
                     浏览
                   </button>
                 </div>
@@ -527,11 +521,11 @@ const SettingsDialog: React.FC = () => {
           )}
 
           {activeTab === 'data' && (
-            <div className="space-y-4">
+            <div className="motion-content space-y-4">
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">数据导出</h4>
                 <p className="text-xs text-text-muted mb-3">导出所有法规数据为 ZIP 压缩包</p>
-                <button onClick={handleExportData} className="px-4 py-2 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
+                <button onClick={handleExportData} className="px-4 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
                   导出数据
                 </button>
               </div>
@@ -539,7 +533,7 @@ const SettingsDialog: React.FC = () => {
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">数据导入</h4>
                 <p className="text-xs text-text-muted mb-3">从 ZIP 备份文件恢复数据（将覆盖当前数据）</p>
-                <button onClick={handleImportData} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                <button onClick={handleImportData} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
                   导入数据
                 </button>
               </div>
@@ -547,7 +541,7 @@ const SettingsDialog: React.FC = () => {
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">恢复为新企业</h4>
                 <p className="text-xs text-text-muted mb-3">将备份恢复到独立企业，不覆盖当前企业数据。</p>
-                <button onClick={handleRestoreAsCompany} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+                <button onClick={handleRestoreAsCompany} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
                   从 ZIP 备份恢复企业
                 </button>
               </div>
@@ -564,7 +558,7 @@ const SettingsDialog: React.FC = () => {
                     }
                     toast('同步完成', 'success');
                   }}
-                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors"
+                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control"
                 >
                   立即同步
                 </button>
@@ -573,17 +567,32 @@ const SettingsDialog: React.FC = () => {
           )}
         </div>
 
-        <div className="p-5 border-t border-border flex justify-end gap-2">
-          <button onClick={() => { setLocalSettings(settings); setShowSettings(false); }} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors">
+        <div className="shrink-0 px-4 py-3 sm:p-5 border-t border-border flex justify-end gap-2">
+          <button onClick={() => { setLocalSettings(settings); onClose(); }} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
             取消
           </button>
-          <button onClick={handleSave} className="px-5 py-2 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
+          <button onClick={handleSave} className="px-5 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
             保存设置
           </button>
         </div>
-      </div>
-    </div>
+    </>
   );
-};
+}
 
-export default SettingsDialog;
+export default function SettingsDialog() {
+  const showSettings = useUIStore(s => s.showSettings);
+  const setShowSettings = useUIStore(s => s.setShowSettings);
+  const close = useCallback(() => setShowSettings(false), [setShowSettings]);
+  const titleId = useId();
+
+  return (
+    <ModalSurface
+      show={showSettings}
+      onCancel={close}
+      labelledBy={titleId}
+      className="bg-bg-darkest border border-border rounded-2xl w-full max-w-xl max-h-full flex flex-col overflow-hidden shadow-claude-lg"
+    >
+      <SettingsForm titleId={titleId} onClose={close} />
+    </ModalSurface>
+  );
+}

@@ -113,14 +113,14 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
         input={{ kind: 'control', riskId: selectedRiskItem.id }}
         refresh={refresh}
       />
-      {loading && <p role="status" className="text-text-muted mb-3">正在加载管控措施…</p>}
+      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载管控措施…</p>}
       {error && (
-        <p className="text-red-500 mb-3">
+        <p className="motion-feedback text-danger mb-3">
           <span role="alert">{error}</span>{' '}
-          <button type="button" className="underline" onClick={() => void refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>重试</button>
         </p>
       )}
-      {mutation.error && <p role="alert" className="text-red-500 mb-3">{mutation.error}</p>}
+      {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
 
       <div className="mb-6 p-4 bg-bg-dark rounded-lg">
         <div className="flex items-center gap-3 mb-2">
@@ -256,7 +256,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
         {/* 添加新管控措施 */}
         <div className="mt-6 p-4 bg-bg-dark rounded-lg">
           <h4 className="text-sm font-medium text-text-heading mb-3">添加管控措施</h4>
-          <div className="grid grid-cols-2 gap-3 mb-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 mb-3">
             <select
               value={newMeasure.hierarchy}
               onChange={(e) => setNewMeasure(prev => ({ ...prev, hierarchy: e.target.value }))}
@@ -287,7 +287,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
             <button
               onClick={handleAddMeasure}
               disabled={mutation.busy || !newMeasure.content.trim()}
-              className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
               添加
             </button>
@@ -304,14 +304,14 @@ function MeasureNavigation({ onNext, onPrev, canContinue = false }: ControlMeasu
     <div className="flex justify-between mt-8 pt-6 border-t border-border">
       <button
         onClick={onPrev}
-        className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
+        className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
       >
         上一步
       </button>
       <button
         onClick={onNext}
         disabled={!canContinue}
-        className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
       >
         确认并进入下一步
       </button>

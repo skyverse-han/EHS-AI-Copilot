@@ -1,3 +1,4 @@
+import { Presence } from '../ui/Presence';
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { useSafetyTrainingStore } from '../../store/safetyTrainingStore';
@@ -232,7 +233,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                         className="px-3 py-1 mr-2 text-xs border border-border rounded text-accent-primary"
                       >发起安全培训</button>}
                       <button
-                        onClick={() => setEditingItem(isEditing ? null : item.id)}
+                        aria-expanded={isEditing} onClick={() => setEditingItem(isEditing ? null : item.id)}
                         className="px-3 py-1 text-xs border border-border rounded text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
                       >
                         {isEditing ? '取消' : '调整'}
@@ -305,31 +306,29 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                     )}
 
                     {/* 调整界面 */}
-                    {isEditing && (
-                      <div className="mt-3 pt-3 border-t border-border">
-                        <div className="mb-3">
-                          <label className="block text-xs text-text-muted mb-1">调整理由</label>
-                          <input
-                            type="text"
-                            value={adjustReason}
-                            onChange={(e) => setAdjustReason(e.target.value)}
-                            className="w-full px-3 py-2 text-sm bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
-                            placeholder="请输入调整理由（必填）"
-                          />
-                        </div>
-                        <div className="flex gap-2">
-                          {RISK_LEVELS.map(level => (
-                            <button
-                              key={level.value}
-                              onClick={() => handleRiskLevelChange(item.id!, level.value)}
-                              className={`px-3 py-1 text-xs rounded ${level.textColor} ${level.bgColor} hover:opacity-80 transition-opacity`}
-                            >
-                              {level.label.split('（')[0]}
-                            </button>
-                          ))}
-                        </div>
+                    <Presence show={isEditing} className="mt-3 pt-3 border-t border-border">
+                      <div className="mb-3">
+                        <label className="block text-xs text-text-muted mb-1">调整理由</label>
+                        <input
+                          type="text"
+                          value={adjustReason}
+                          onChange={(e) => setAdjustReason(e.target.value)}
+                          className="w-full px-3 py-2 text-sm bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
+                          placeholder="请输入调整理由（必填）"
+                        />
                       </div>
-                    )}
+                      <div className="flex flex-wrap gap-2">
+                        {RISK_LEVELS.map(level => (
+                          <button
+                            key={level.value}
+                            onClick={() => handleRiskLevelChange(item.id!, level.value)}
+                            className={`px-3 py-1 text-xs rounded ${level.textColor} ${level.bgColor} hover:opacity-80 transition-opacity`}
+                          >
+                            {level.label.split('（')[0]}
+                          </button>
+                        ))}
+                      </div>
+                    </Presence>
 
                     {/* 调整历史 */}
                     {item.aiAdjusted && item.adjustReason && (
@@ -363,14 +362,14 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
       <div className="flex justify-between mt-8 pt-6 border-t border-border">
         <button
           onClick={onPrev}
-          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
+          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
           上一步
         </button>
         <button
           onClick={onNext}
           disabled={visibleRiskItems.length === 0}
-          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
           确认并进入下一步
         </button>

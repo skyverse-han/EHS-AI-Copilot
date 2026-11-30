@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
 import { useGraphStore } from '../store/graphStore';
@@ -37,11 +37,14 @@ const CenterPanel: React.FC = () => {
   const scrollToArticleId = useGraphStore(s => s.scrollToArticleId);
   const [showNonComplianceModal, setShowNonComplianceModal] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
-  const [reportContent, setReportContent] = useState<string>('');
+  const [report, setReport] = useState<{ id: string; content?: string; error?: string } | null>(null);
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const assessmentRequest = useRef(0);
+  const detailRequest = useRef(0);
 
   const activeTab = openTabs.find(t => t.id === activeTabId);
   const activeReportId = activeTab?.type === 'report' ? activeTab.reportId : undefined;
+  const activeRegulationId = activeTab?.type === 'regulation' ? activeTab.regulationFileId : undefined;
   const isReportTab = activeReportId !== undefined;
 
   useEffect(() => {
@@ -55,36 +58,47 @@ const CenterPanel: React.FC = () => {
     }
   }, [activeTabId, activeTab]);
 
-  const loadReport = useCallback(async (reportId: string) => {
-    const token = captureCompanySession();
-    if (!token.companyId) return;
-    const api = getCompanyScopedAPI(window.electronAPI, token);
-    if (!api) return;
-    try {
-      const result = await api.getReports();
-      if (!isCompanySessionCurrent(token)) return;
-      if (result.success) {
-        const report = (result.data || []).find(r => r.id === reportId);
-        setReportContent(report?.content ?? '');
-      }
-    } catch (error) {
-      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      console.error('加载报告失败:', error);
-    }
-  }, []);
+  useEffect(() => {
+    setSelectedArticleId(null);
+    setShowNonComplianceModal(false);
+    setShowEditDialog(false);
+    return () => {
+      assessmentRequest.current += 1;
+      detailRequest.current += 1;
+    };
+  }, [activeTabId]);
 
   useEffect(() => {
-    if (activeReportId !== undefined) {
-      loadReport(activeReportId);
-    }
-  }, [activeReportId, loadReport]);
+    if (activeReportId === undefined) return;
+    const token = captureCompanySession();
+    if (!token.companyId) return;
+    let current = true;
+    const isCurrent = () => current && isCompanySessionCurrent(token);
+    setReport(null);
+    void (async () => {
+      try {
+        const api = getCompanyScopedAPI(window.electronAPI, token);
+        const result = await api.getReports();
+        if (!isCurrent()) return;
+        const item = result.success ? result.data.find(row => row.id === activeReportId) : undefined;
+        setReport(item ? { id: activeReportId, content: item.content } : { id: activeReportId, error: '报告当前不可用。' });
+      } catch (error) {
+        if (error instanceof StaleCompanySessionError || !isCurrent()) return;
+        setReport({ id: activeReportId, error: error instanceof Error ? error.message : '无法读取报告。' });
+      }
+    })();
+    return () => { current = false; };
+  }, [activeReportId]);
 
   const handleUpdateStatus = useCallback(async (articleId: string, isCompliant: boolean | null | 'not_applicable') => {
     const token = captureCompanySession();
+    const request = ++assessmentRequest.current;
+    const activeTab = useUIStore.getState().activeTabId;
     try {
       await updateArticleStatus(articleId, isCompliant);
       if (!isCompanySessionCurrent(token)) return;
-      if (isCompliant === false) {
+      if (isCompliant === false && request === assessmentRequest.current && useUIStore.getState().activeTabId === activeTab) {
+        detailRequest.current += 1;
         setSelectedArticleId(articleId);
         setShowNonComplianceModal(true);
       }
@@ -172,6 +186,7 @@ const CenterPanel: React.FC = () => {
       return;
     }
     const targetFileId = useRegulationStore.getState().currentFile?.id;
+    const request = ++detailRequest.current;
     try {
       const result = await api.updateArticleNonCompliance(selectedArticleId, detail);
       if (!isCompanySessionCurrent(token)) return;
@@ -191,7 +206,7 @@ const CenterPanel: React.FC = () => {
           articlesMap: { ...state.articlesMap, [targetFileId]: updatedArticles },
         }));
       }
-      if (!isCompanySessionCurrent(token)) return;
+      if (!isCompanySessionCurrent(token) || request !== detailRequest.current) return;
       setShowNonComplianceModal(false);
       setSelectedArticleId(null);
     } catch (error) {
@@ -201,6 +216,7 @@ const CenterPanel: React.FC = () => {
   }, [selectedArticleId]);
 
   const handleCloseNonCompliance = useCallback(() => {
+    detailRequest.current += 1;
     setShowNonComplianceModal(false);
     setSelectedArticleId(null);
   }, []);
@@ -227,7 +243,7 @@ const CenterPanel: React.FC = () => {
 
   if (!activeTab) {
     return (
-      <div className="h-full bg-bg-dark flex flex-col">
+      <div className="motion-content h-full bg-bg-dark flex flex-col">
         <EmptyState />
       </div>
     );
@@ -241,27 +257,29 @@ const CenterPanel: React.FC = () => {
           {openTabs.map(tab => (
             <div
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center px-4 h-full cursor-pointer transition-colors group relative ${
+              className={`flex shrink-0 items-center px-2 h-full transition-colors relative ${
                 tab.id === activeTabId
                   ? 'bg-bg-dark text-text-primary'
                   : 'text-text-muted hover:text-text-secondary hover:bg-bg-hover/50'
               }`}
             >
+              <button type="button" aria-current={tab.id === activeTabId || undefined} onClick={() => setActiveTab(tab.id)} className="flex min-w-0 items-center rounded px-1 py-2">
               {tab.type === 'report' && (
                 <svg className="w-3 h-3 mr-1.5 text-accent-purple" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
                 </svg>
               )}
               <span className="text-xs truncate max-w-[140px] font-medium" title={tab.title}>{tab.title}</span>
+              </button>
               <button
                 onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
-                className="ml-2 w-4 h-4 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 opacity-0 group-hover:opacity-100 transition-all"
+                aria-label={`关闭 ${tab.title}`}
+                className="motion-control ml-1 grid size-6 place-items-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10"
               >
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
               {tab.id === activeTabId && (
-                <div className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full" style={{ background: 'var(--brand-gradient)' }} />
+                <div className="motion-feedback absolute bottom-0 left-2 right-2 h-[2px] rounded-full" style={{ background: 'var(--brand-gradient)' }} />
               )}
             </div>
           ))}
@@ -270,15 +288,23 @@ const CenterPanel: React.FC = () => {
 
       {/* Report content view */}
       {isReportTab ? (
-        <ReportRenderer content={reportContent} />
+        <div className="min-h-0 flex flex-1 flex-col" aria-busy={report?.id !== activeReportId}>
+          {report?.id !== activeReportId ? (
+            <p role="status" className="motion-feedback p-6 text-sm text-text-muted">正在读取报告…</p>
+          ) : report.error ? (
+            <p role="alert" className="motion-feedback p-6 text-sm text-danger">{report.error}</p>
+          ) : (
+            <div key={report.id} className="motion-content min-h-0 flex flex-1 flex-col"><ReportRenderer content={report.content ?? ''} /></div>
+          )}
+        </div>
       ) : (
         <>
           {/* Regulation info header */}
-          {currentFile && (
-            <div className="sticky top-0 z-[20] border-b border-border bg-bg-card/50 backdrop-blur-sm p-5 flex-shrink-0">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <h2 className="text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
+          {currentFile?.id === activeRegulationId && currentFile && (
+            <div key={currentFile.id} className="motion-content sticky top-0 z-[20] border-b border-border bg-bg-card/50 backdrop-blur-sm p-3 sm:p-5 flex-shrink-0">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h2 className="break-words text-lg font-semibold text-text-heading tracking-tight">{currentFile.regulationName}</h2>
                   <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-text-secondary">
                     {currentFile.categoryName && (
                       <CategoryBadge
@@ -301,7 +327,7 @@ const CenterPanel: React.FC = () => {
                 </div>
                 <button
                   onClick={() => setShowEditDialog(true)}
-                  className="px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover hover:text-text-primary transition-colors flex items-center gap-1"
+                  className="motion-control shrink-0 px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover hover:text-text-primary flex items-center gap-1"
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                   编辑
@@ -314,12 +340,12 @@ const CenterPanel: React.FC = () => {
                 <StatusBadge label="待确认" count={currentFile.unjudgedCount} variant="warning" />
                 <div className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-text-muted">合规率</span>
-                  <span className="text-sm font-semibold text-text-heading">{currentFile.complianceRate.toFixed(1)}%</span>
+                  <span key={currentFile.complianceRate} className="motion-number text-sm font-semibold text-text-heading">{currentFile.complianceRate.toFixed(1)}%</span>
                 </div>
               </div>
               <div className="mt-3 h-1.5 bg-bg-dark rounded-full overflow-hidden">
-                <div className="h-full rounded-full transition-all" style={{
-                  width: `${currentFile.complianceRate}%`,
+                <div className="motion-meter h-full rounded-full" style={{
+                  transform: `scaleX(${currentFile.complianceRate / 100})`,
                   background: 'var(--brand-gradient)',
                 }} />
               </div>
@@ -328,8 +354,9 @@ const CenterPanel: React.FC = () => {
 
           {/* Article table */}
           <div className="flex-1 overflow-hidden">
-            {currentFile && (
+            {currentFile?.id === activeRegulationId && currentFile && (
               <ArticleTable
+                key={currentFile.id}
                 articles={articles}
                 onUpdateStatus={handleUpdateStatus}
                 onUpdateNote={handleUpdateNote}
@@ -347,24 +374,21 @@ const CenterPanel: React.FC = () => {
       )}
 
       {/* Non-compliance detail modal */}
-      {showNonComplianceModal && selectedArticleId && (
-        <NonComplianceModal
+      <NonComplianceModal
           articleId={selectedArticleId}
+          isOpen={showNonComplianceModal}
           initialDetail={articles.find(a => a.id === selectedArticleId)?.nonComplianceDetail}
           onSubmit={handleNonComplianceSubmit}
           onClose={handleCloseNonCompliance}
-        />
-      )}
+      />
 
       {/* File info edit dialog */}
-      {showEditDialog && currentFile && (
-        <FileInfoEditDialog
+      <FileInfoEditDialog
           file={currentFile}
           isOpen={showEditDialog}
           onClose={handleEditDialogClose}
           onSave={handleEditDialogSave}
-        />
-      )}
+      />
     </div>
   );
 };

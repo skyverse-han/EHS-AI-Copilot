@@ -1,0 +1,114 @@
+.document-workspace {
+  height: min(88dvh, 920px);
+  max-height: calc(100dvh - 1rem);
+  container: document-workspace / inline-size;
+}
+
+.document-workspace-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+}
+
+.document-workspace-close {
+  grid-column: 4;
+}
+
+.document-tab {
+  flex: 1;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast, 140ms), color var(--motion-fast, 140ms);
+}
+
+.document-tab[aria-pressed='true'] {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.document-task-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 29%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.document-task-layout[hidden] {
+  display: none;
+}
+
+.document-review-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.document-review-views {
+  display: none;
+}
+
+@container document-workspace (max-width: 940px) {
+  .document-task-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .document-task-layout[data-selected='true'] .document-task-list,
+  .document-task-layout[data-selected='false'] .document-task-detail {
+    display: none;
+  }
+}
+
+@container document-workspace (max-width: 630px) {
+  .document-workspace-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .document-workspace-close {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .document-workspace-nav {
+    grid-column: 1 / -1;
+  }
+
+  .document-workspace-upload {
+    grid-column: 1 / -1;
+  }
+
+  .document-workspace-upload button {
+    width: 100%;
+  }
+
+  .document-review-views {
+    display: flex;
+  }
+
+  .document-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .document-review-layout[data-view='draft'] .document-review-source,
+  .document-review-layout[data-view='source'] .document-review-draft {
+    display: none;
+  }
+
+  .document-review-footer-note {
+    display: none;
+  }
+}
+
+@media (max-height: 640px) {
+  .document-workspace {
+    height: calc(100dvh - 2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .document-tab {
+    transition: none;
+  }
+}

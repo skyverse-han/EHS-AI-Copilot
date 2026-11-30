@@ -1,3 +1,4 @@
+import { Presence } from '../ui/Presence';
 import React, { useState, useEffect } from 'react';
 import { useDualPreventionStore, Activity } from '../../store/dualPreventionStore';
 import { getCurrentCompanySession } from '../../renderer/api/companySession';
@@ -130,7 +131,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
           {selectedActivities.length > 0 && (
             <button
               onClick={handleDeleteSelected}
-              className="px-3 py-1 text-sm text-red-500 hover:bg-red-500/10 rounded transition-colors"
+              className="px-3 py-1 text-sm text-red-500 hover:bg-red-500/10 rounded motion-control"
             >
               删除选中
             </button>
@@ -139,7 +140,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
 
         <div className="flex gap-2">
           <button
-            onClick={() => setEditMode(!editMode)}
+            aria-expanded={editMode} onClick={() => setEditMode(!editMode)}
             className={`px-4 py-2 text-sm rounded-lg transition-colors ${
               editMode
                 ? 'bg-accent-primary text-white'
@@ -152,49 +153,47 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
       </div>
 
       {/* 添加新活动表单 */}
-      {editMode && (
-        <div className="mb-4 p-4 bg-bg-dark rounded-lg">
-          <h3 className="text-sm font-medium text-text-heading mb-3">添加新活动</h3>
-          <div className="flex gap-3">
-            <input
-              type="text"
-              value={newActivity.name}
-              onChange={(e) => setNewActivity(prev => ({ ...prev, name: e.target.value }))}
-              className="flex-1 px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
-              placeholder="输入作业活动名称"
-              onKeyPress={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddActivity();
-                }
-              }}
-            />
-            <select
-              value={newActivity.activityType}
-              onChange={(e) => setNewActivity(prev => ({
-                ...prev,
-                activityType: e.target.value as 'regular' | 'unusual' | 'emergency',
-              }))}
-              className="px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
-            >
-              {ACTIVITY_TYPES.map(type => (
-                <option key={type.value} value={type.value}>{type.label}</option>
-              ))}
-            </select>
-            <button
-              onClick={handleAddActivity}
-              className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 transition-colors"
-            >
-              添加
-            </button>
-          </div>
+      <Presence show={editMode} className="mb-4 p-4 bg-bg-dark rounded-lg">
+        <h3 className="text-sm font-medium text-text-heading mb-3">添加新活动</h3>
+        <div className="flex flex-wrap gap-3">
+          <input
+            type="text"
+            value={newActivity.name}
+            onChange={(e) => setNewActivity(prev => ({ ...prev, name: e.target.value }))}
+            className="flex-1 px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
+            placeholder="输入作业活动名称"
+            onKeyPress={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddActivity();
+              }
+            }}
+          />
+          <select
+            value={newActivity.activityType}
+            onChange={(e) => setNewActivity(prev => ({
+              ...prev,
+              activityType: e.target.value as 'regular' | 'unusual' | 'emergency',
+            }))}
+            className="px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
+          >
+            {ACTIVITY_TYPES.map(type => (
+              <option key={type.value} value={type.value}>{type.label}</option>
+            ))}
+          </select>
+          <button
+            onClick={handleAddActivity}
+            className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control"
+          >
+            添加
+          </button>
         </div>
-      )}
+      </Presence>
 
       {/* 活动列表 */}
       {isGenerating ? (
-        <div className="flex flex-col items-center justify-center py-12">
-          <svg className="animate-spin h-8 w-8 text-accent-primary mb-4" viewBox="0 0 24 24">
+        <div role="status" className="motion-feedback flex flex-col items-center justify-center py-12">
+          <svg aria-hidden="true" className="motion-safe:animate-spin h-8 w-8 text-accent-primary mb-4" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/>
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
           </svg>
@@ -214,13 +213,13 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
           </p>
           <button
             onClick={onPrev}
-            className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
+            className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
           >
             返回上一步
           </button>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="motion-content space-y-6">
           {/* 按类型分组显示 */}
           {Object.entries(groupedActivities).map(([type, typeActivities]) => {
             if (typeActivities.length === 0) return null;
@@ -247,7 +246,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
                     >
                       <input
                         type="checkbox"
-                        checked={selectedActivities.includes(activity.id!)}
+                        aria-label={activity.name} checked={selectedActivities.includes(activity.id!)}
                         onChange={() => toggleSelect(activity.id!)}
                         className="w-4 h-4 rounded border-border text-accent-primary focus:ring-accent-primary"
                       />
@@ -273,14 +272,14 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
       <div className="flex justify-between mt-8 pt-6 border-t border-border">
         <button
           onClick={onPrev}
-          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
+          className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
           上一步
         </button>
         <button
           onClick={handleConfirm}
           disabled={activities.length === 0}
-          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
           确认并进入下一步
         </button>

@@ -79,7 +79,7 @@ const SafetyTrainingRightPanel: React.FC = () => {
 // ==================== 阶段预览组件 ====================
 
 const SectionCard: React.FC<{ title: string; icon: string; children: React.ReactNode }> = ({ title, icon, children }) => (
-  <div className="bg-bg-card rounded-xl border border-border overflow-hidden">
+  <div className="motion-content bg-bg-card rounded-xl border border-border overflow-hidden">
     <div className="px-3 py-2 bg-bg-darkest/50 border-b border-border flex items-center gap-2">
       <span className="text-sm">{icon}</span>
       <span className="text-xs font-medium text-text-heading">{title}</span>

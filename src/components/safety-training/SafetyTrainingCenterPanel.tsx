@@ -64,20 +64,21 @@ const TrainingContent: React.FC = () => {
     const nextStage = nextTrainingStage(currentJob);
     const canProceed = !isLoading && editingChapterIdx === null && !editingOutline && !currentJob.stage5Outputs;
     const failed = currentJob.status === 'failed';
+    const completedStages = currentJob.stage - (currentJob.status === 'completed' ? 0 : 1);
     const nextLabel = [
       '开始生成培训材料', '继续阶段 2：本地资料', '继续阶段 3：大纲生成',
       currentJob.stage === 4 ? '继续生成剩余章节' : '继续阶段 4：内容生成', '导出培训包',
     ][nextStage - 1];
     const canEditOutline = !isLoading && currentJob.status !== 'running';
     return (
-      <div className="h-full bg-bg-dark flex flex-col">
+      <div className="motion-content h-full min-h-0 overflow-y-auto bg-bg-dark flex flex-col">
         {dialog}
         {/* 任务头部 */}
         <div className="p-5 border-b border-border bg-bg-card/50 backdrop-blur-sm flex-shrink-0">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold text-text-heading">{currentJob.input.topic}</h2>
-              <div className="flex items-center gap-3 mt-1 text-xs text-text-secondary">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-text-secondary">
                 <span>{AUDIENCE_OPTIONS.find(a => a.value === currentJob.input.audience)?.label}</span>
                 <span>{currentJob.input.duration} 分钟</span>
                 {currentJob.input.industry && <span>{currentJob.input.industry}</span>}
@@ -94,31 +95,31 @@ const TrainingContent: React.FC = () => {
             <button
               onClick={() => useSafetyTrainingStore.getState().setPrefill()}
               disabled={isLoading}
-              className="px-3 py-1.5 text-xs bg-bg-card border border-border text-text-secondary rounded-lg hover:bg-bg-hover transition-colors"
+              className="px-3 py-1.5 text-xs bg-bg-card border border-border text-text-secondary rounded-lg hover:bg-bg-hover motion-control"
             >
               返回
             </button>
           </div>
 
           {/* 进度条 */}
-          <div className="mt-4 flex items-center gap-2">
+          <p className="mt-4 text-xs text-text-secondary">已完成 <span key={completedStages} className="motion-feedback motion-number inline-block">{completedStages}</span> / 5 个阶段</p>
+          <div role="list" aria-label="培训阶段" className="mt-2 grid grid-cols-5 items-start gap-2">
             {[1, 2, 3, 4, 5].map(stage => {
               const stageNames = ['需求解析', '本地资料', '大纲生成', '内容生成', '导出输出'];
               const isDone = currentJob.stage > stage || (currentJob.stage === stage && currentJob.status === 'completed');
               const isCurrent = currentJob.stage === stage && currentJob.status !== 'completed';
               const isFailed = currentJob.stage === stage && currentJob.status === 'failed';
               return (
-                <div key={stage} className="flex-1">
-                  <div className={`h-1.5 rounded-full ${
-                    isDone ? 'bg-success' :
-                    isCurrent && !isFailed ? 'bg-accent-blue' :
-                    isFailed ? 'bg-danger' : 'bg-bg-hover'
-                  }`} />
+                <div key={stage} role="listitem" aria-current={isCurrent ? 'step' : undefined} className="min-w-0">
+                  <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-bg-hover">
+                    <div className={`motion-meter h-full rounded-full ${isDone ? 'bg-success' : isFailed ? 'bg-danger' : 'bg-accent-blue'}`}
+                      style={{ transform: `scaleX(${isDone || isFailed ? 1 : isCurrent ? 0.55 : 0})` }} />
+                  </div>
                   <p className={`text-[10px] mt-1 ${
                     isDone ? 'text-success' :
                     isCurrent && !isFailed ? 'text-accent-blue' :
                     isFailed ? 'text-danger' : 'text-text-muted'
-                  }`}>{stageNames[stage - 1]}</p>
+                  }`}>{stageNames[stage - 1]}<span className="sr-only"> · {isDone ? '完成' : isFailed ? '失败' : isCurrent ? '当前阶段' : '待执行'}</span></p>
                 </div>
               );
             })}
@@ -126,10 +127,10 @@ const TrainingContent: React.FC = () => {
         </div>
 
         {/* 内容区域 */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex-1 shrink-0 p-4 sm:p-5">
           {/* 错误信息 */}
           {(error || (failed && currentJob.errorMessage)) && (
-            <p role="alert" className="mb-4 p-3 bg-danger/10 border border-danger/30 rounded-lg text-xs text-danger">
+            <p role="alert" className="motion-feedback mb-4 p-3 bg-danger/10 border border-danger/30 rounded-lg text-xs text-danger">
               {error || currentJob.errorMessage}
             </p>
           )}
@@ -139,7 +140,7 @@ const TrainingContent: React.FC = () => {
             <StageLoading text="正在解析培训需求..." />
           )}
           {currentJob.stage1Output && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 1：需求解析" status="done" />
               <div className="mt-2 p-3 bg-bg-card rounded-lg border border-border">
                 <p className="text-[11px] text-text-muted mb-2">已生成 {currentJob.stage1Output.objectives.length} 个学习目标 / {currentJob.stage1Output.knowledgePoints.length} 个知识点 / {currentJob.stage1Output.searchKeywords.length} 个关键词</p>
@@ -153,7 +154,7 @@ const TrainingContent: React.FC = () => {
             <StageLoading text="正在查找本企业法规条款…" />
           )}
           {currentJob.stage2Output && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 2：本地资料" status="done" />
               {currentJob.stage2Output.regulationScope && <RegulationScopeDetails scope={currentJob.stage2Output.regulationScope} />}
               <div className="mt-2 p-3 bg-bg-card rounded-lg border border-border">
@@ -174,7 +175,7 @@ const TrainingContent: React.FC = () => {
             <StageLoading text="正在生成培训大纲..." />
           )}
           {currentJob.stage3Output && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 3：培训大纲" status="done" />
               <div className="mt-2 space-y-2">
                 {(editingOutline || currentJob.stage3Output).outline.chapters.map((ch, i) => (
@@ -190,9 +191,10 @@ const TrainingContent: React.FC = () => {
                         onCancel={() => setEditingChapterIdx(null)}
                       />
                     ) : (
-                      <div
-                        className="cursor-pointer hover:bg-bg-hover/30 -m-3 p-3 rounded-lg transition-colors"
-                        onClick={() => canEditOutline && setEditingChapterIdx(i)}
+                      <button
+                        type="button" disabled={!canEditOutline}
+                        className="motion-control block w-[calc(100%+1.5rem)] text-left enabled:hover:bg-bg-hover/30 -m-3 p-3 rounded-lg"
+                        onClick={() => setEditingChapterIdx(i)}
                       >
                         <div className="flex items-center justify-between">
                           <p className="text-xs font-medium text-text-primary">第{i + 1}章: {ch.title}</p>
@@ -200,7 +202,7 @@ const TrainingContent: React.FC = () => {
                         </div>
                         <p className="text-[10px] text-text-muted mt-1">要点：{ch.keyPoints.join('、')}</p>
                         <p className="text-[10px] text-accent-purple mt-0.5">互动：{ch.interaction}</p>
-                      </div>
+                      </button>
                     )}
                   </div>
                 ))}
@@ -216,7 +218,7 @@ const TrainingContent: React.FC = () => {
                       onClick={async () => {
                         if (await updateStage3Output(currentJob.id, editingOutline)) setEditingOutline(null);
                       }}
-                      className="px-3 py-1.5 text-xs bg-accent-purple/20 text-accent-purple rounded-lg hover:bg-accent-purple/30 transition-colors"
+                      className="px-3 py-1.5 text-xs bg-accent-purple/20 text-accent-purple rounded-lg hover:bg-accent-purple/30 motion-control"
                     >
                       保存修改
                     </button>
@@ -231,7 +233,7 @@ const TrainingContent: React.FC = () => {
 
           {/* 阶段 4：内容生成 */}
           {currentJob.stage === 4 && !currentJob.stage4Output && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 4：内容生成" status={failed ? "failed" : currentJob.status === "running" ? "running" : "pending"} />
               <div className="mt-2 space-y-2">
                 {currentJob.stage3Output?.outline.chapters.map((ch, i) => {
@@ -241,7 +243,7 @@ const TrainingContent: React.FC = () => {
                     <div key={i} className="flex items-center gap-2 p-2 bg-bg-card rounded-lg border border-border">
                       <span className={`w-2 h-2 rounded-full ${
                         status === 'done' ? 'bg-success' :
-                        status === 'generating' ? 'bg-accent-blue animate-pulse' :
+                        status === 'generating' ? 'bg-accent-blue motion-safe:animate-pulse' :
                         status === 'failed' ? 'bg-danger' : 'bg-bg-hover'
                       }`} />
                       <span className="text-[11px] text-text-primary flex-1">第{i + 1}章: {ch.title}</span>
@@ -257,7 +259,7 @@ const TrainingContent: React.FC = () => {
             </div>
           )}
           {currentJob.stage4Output && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 4：内容生成" status="done" />
               <div className="mt-2 p-3 bg-bg-card rounded-lg border border-border">
                 <p className="text-[11px] text-text-muted">
@@ -273,9 +275,9 @@ const TrainingContent: React.FC = () => {
             <StageLoading text="正在生成题库与培训包…" />
           )}
           {currentJob.stage5Outputs && (
-            <div className="mb-4">
+            <div className="motion-content mb-4">
               <StageHeader title="阶段 5：导出完成" status="done" />
-              <div className="mt-2 p-3 bg-success/10 border border-success/30 rounded-lg">
+              <div role="status" className="motion-feedback mt-2 p-3 bg-success/10 border border-success/30 rounded-lg">
                 <p className="text-xs text-success font-medium">🎉 培训材料生成完成！</p>
                 <p className="text-[11px] text-text-muted mt-1 break-all">{currentJob.stage5Outputs.packagePath || "文件已保存到指定位置"}</p>
               </div>
@@ -315,7 +317,7 @@ const TrainingContent: React.FC = () => {
   };
 
   return (
-    <div className="h-full bg-bg-dark flex flex-col">
+    <div className="motion-content h-full min-h-0 overflow-y-auto bg-bg-dark flex flex-col">
       {/* 头部 */}
       <div className="p-5 border-b border-border bg-bg-card/50 backdrop-blur-sm flex-shrink-0">
         <h2 className="text-lg font-semibold text-text-heading">安全培训内容生成器</h2>
@@ -323,9 +325,8 @@ const TrainingContent: React.FC = () => {
       </div>
 
       {/* 表单 */}
-      <div className="flex-1 overflow-y-auto p-5">
+      <div className="flex-1 shrink-0 p-4 sm:p-5 [container-type:inline-size]">
         <div className="max-w-2xl mx-auto space-y-6">
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           {prefill && (
             <p className="text-xs text-text-secondary">
               从{prefill.source.kind === 'risk' ? '风险条目' : '整改工单'}发起 · {prefill.topic}
@@ -345,8 +346,9 @@ const TrainingContent: React.FC = () => {
               {HOT_TOPICS.slice(0, 10).map(t => (
                 <button
                   key={t}
+                  aria-pressed={topic === t}
                   onClick={() => setTopic(t)}
-                  className={`px-2 py-0.5 text-[10px] rounded-full border transition-colors ${
+                  className={`min-h-8 px-2 py-0.5 text-[10px] rounded-full border motion-control ${
                     topic === t
                       ? 'bg-accent-primary/20 border-accent-primary text-accent-primary'
                       : 'border-border text-text-muted hover:text-text-secondary hover:border-accent-primary/30'
@@ -359,12 +361,13 @@ const TrainingContent: React.FC = () => {
           {/* 受众类型 */}
           <div>
             <label className="block text-xs font-medium text-text-heading mb-2">受众类型 <span className="text-danger">*</span></label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid gap-2 [@container(min-width:23rem)]:grid-cols-3">
               {AUDIENCE_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
+                  aria-pressed={audience === opt.value}
                   onClick={() => setAudience(opt.value)}
-                  className={`p-3 rounded-lg border text-left transition-colors ${
+                  className={`p-3 rounded-lg border text-left motion-control ${
                     audience === opt.value
                       ? 'bg-accent-primary/10 border-accent-primary'
                       : 'bg-bg-card border-border hover:border-accent-primary/30'
@@ -380,12 +383,13 @@ const TrainingContent: React.FC = () => {
           {/* 培训时长 */}
           <div>
             <label className="block text-xs font-medium text-text-heading mb-2">培训时长 <span className="text-danger">*</span></label>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 gap-2 [@container(min-width:25rem)]:grid-cols-4">
               {DURATION_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
+                  aria-pressed={duration === opt.value}
                   onClick={() => setDuration(opt.value)}
-                  className={`py-2 rounded-lg border text-xs transition-colors ${
+                  className={`min-h-11 py-2 rounded-lg border text-xs motion-control ${
                     duration === opt.value
                       ? 'bg-accent-primary/10 border-accent-primary text-accent-primary font-medium'
                       : 'bg-bg-card border-border text-text-secondary hover:border-accent-primary/30'
@@ -433,7 +437,7 @@ const TrainingContent: React.FC = () => {
 
           {/* 错误信息 */}
           {error && (
-            <div className="p-3 bg-danger/10 border border-danger/30 rounded-lg">
+            <div role="alert" className="motion-feedback p-3 bg-danger/10 border border-danger/30 rounded-lg">
               <p className="text-xs text-danger">{error}</p>
             </div>
           )}
@@ -442,7 +446,7 @@ const TrainingContent: React.FC = () => {
           <button
             onClick={handleSubmit}
             disabled={!topic.trim() || isLoading}
-            className="w-full py-3 rounded-lg text-sm font-medium text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 rounded-lg text-sm font-medium text-white motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ background: topic.trim() ? 'var(--brand-gradient)' : undefined }}
           >
             {isLoading ? '创建中...' : '开始生成培训材料'}
@@ -466,9 +470,9 @@ const StageHeader: React.FC<{ title: string; status: 'done' | 'running' | 'faile
 );
 
 const StageLoading: React.FC<{ text: string }> = ({ text }) => (
-  <div className="mb-4 p-4 bg-bg-card rounded-lg border border-border">
+  <div role="status" className="motion-feedback mb-4 p-4 bg-bg-card rounded-lg border border-border">
     <div className="flex items-center gap-3">
-      <div className="w-4 h-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
+      <div aria-hidden="true" className="w-4 h-4 border-2 border-accent-blue border-t-transparent rounded-full animate-spin" />
       <span className="text-xs text-text-secondary">{text}</span>
     </div>
   </div>
@@ -477,7 +481,7 @@ const StageLoading: React.FC<{ text: string }> = ({ text }) => (
 const ContinueButton: React.FC<{ onClick: () => void; label: string }> = ({ onClick, label }) => (
   <button
     onClick={onClick}
-    className="mt-3 px-4 py-2 text-xs font-medium text-white rounded-lg transition-all"
+    className="mt-3 min-h-11 px-4 py-2 text-xs font-medium text-white rounded-lg motion-control"
     style={{ background: 'var(--brand-gradient)' }}
   >
     {label}
@@ -494,24 +498,24 @@ const ChapterEditor: React.FC<{
   const [interaction, setInteraction] = useState(chapter.interaction);
 
   return (
-    <div className="space-y-2">
+    <div className="motion-content space-y-2">
       <input
         type="text"
-        value={title}
+        aria-label="章节标题" value={title}
         onChange={e => setTitle(e.target.value)}
         className="w-full px-2 py-1 bg-bg-dark border border-border rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary/50"
       />
       <div className="flex gap-2">
         <input
           type="number"
-          value={duration}
+          aria-label="章节时长（分钟）" value={duration}
           onChange={e => setDuration(parseInt(e.target.value) || 0)}
           className="w-20 px-2 py-1 bg-bg-dark border border-border rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary/50"
         />
         <span className="text-[10px] text-text-muted self-center">分钟</span>
       </div>
       <textarea
-        value={interaction}
+        aria-label="章节互动" value={interaction}
         onChange={e => setInteraction(e.target.value)}
         rows={2}
         className="w-full px-2 py-1 bg-bg-dark border border-border rounded text-xs text-text-primary focus:outline-none focus:border-accent-primary/50 resize-none"
@@ -520,11 +524,11 @@ const ChapterEditor: React.FC<{
         <button
           disabled={!title.trim() || duration <= 0 || !interaction.trim()}
           onClick={() => onSave({ ...chapter, title: title.trim(), duration, interaction: interaction.trim() })}
-          className="px-3 py-1 text-[10px] bg-accent-primary/20 text-accent-primary rounded hover:bg-accent-primary/30 transition-colors"
+          className="px-3 py-1 text-[10px] bg-accent-primary/20 text-accent-primary rounded hover:bg-accent-primary/30 motion-control"
         >保存</button>
         <button
           onClick={onCancel}
-          className="px-3 py-1 text-[10px] text-text-muted hover:text-text-primary transition-colors"
+          className="px-3 py-1 text-[10px] text-text-muted hover:text-text-primary motion-control"
         >取消</button>
       </div>
     </div>

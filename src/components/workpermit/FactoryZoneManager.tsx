@@ -1,3 +1,4 @@
+import { Presence } from '../ui/Presence';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import { FactoryZone } from '../../types';
@@ -268,19 +269,19 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
         </h3>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowImportDialog(true)}
+            aria-expanded={showImportDialog} onClick={() => setShowImportDialog(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
             导入
           </button>
           <button
             onClick={handleExport}
-            className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
+            className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
           >
             导出
           </button>
           <button
-            onClick={() => setShowAddForm(true)}
+            aria-expanded={showAddForm} onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-xs bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg transition-colors"
           >
             + 添加区域
@@ -289,136 +290,132 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
       </div>
 
       {/* 导入对话框 */}
-      {showImportDialog && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">选择导入方式</h4>
-          <div className="grid grid-cols-3 gap-3">
-            <button
-              onClick={handleImportCAD}
-              className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover transition-colors"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
-                <polyline points="14,2 14,8 20,8"/>
-              </svg>
-              <p className="text-xs font-medium text-text-primary">CAD/DWG</p>
-              <p className="text-xs text-text-muted mt-1">导入 DXF 格式文件</p>
-            </button>
-
-            <button
-              onClick={handleImportImage}
-              className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover transition-colors"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                <circle cx="8.5" cy="8.5" r="1.5"/>
-                <polyline points="21,15 16,10 5,21"/>
-              </svg>
-              <p className="text-xs font-medium text-text-primary">图片标注</p>
-              <p className="text-xs text-text-muted mt-1">导入标注数据</p>
-            </button>
-
-            <button
-              onClick={handleImportJson}
-              className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover transition-colors"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
-                <polyline points="14,2 14,8 20,8"/>
-                <line x1="16" y1="13" x2="8" y2="13"/>
-                <line x1="16" y1="17" x2="8" y2="17"/>
-              </svg>
-              <p className="text-xs font-medium text-text-primary">JSON 导入</p>
-              <p className="text-xs text-text-muted mt-1">导入地图数据文件</p>
-            </button>
-          </div>
+      <Presence show={showImportDialog} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">选择导入方式</h4>
+        <div className="grid grid-cols-3 gap-3">
           <button
-            onClick={() => setShowImportDialog(false)}
-            className="mt-3 w-full py-2 text-sm text-text-muted hover:text-text-primary"
+            onClick={handleImportCAD}
+            className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
           >
-            取消
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
+              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+              <polyline points="14,2 14,8 20,8"/>
+            </svg>
+            <p className="text-xs font-medium text-text-primary">CAD/DWG</p>
+            <p className="text-xs text-text-muted mt-1">导入 DXF 格式文件</p>
+          </button>
+
+          <button
+            onClick={handleImportImage}
+            className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21,15 16,10 5,21"/>
+            </svg>
+            <p className="text-xs font-medium text-text-primary">图片标注</p>
+            <p className="text-xs text-text-muted mt-1">导入标注数据</p>
+          </button>
+
+          <button
+            onClick={handleImportJson}
+            className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
+              <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+              <polyline points="14,2 14,8 20,8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/>
+              <line x1="16" y1="17" x2="8" y2="17"/>
+            </svg>
+            <p className="text-xs font-medium text-text-primary">JSON 导入</p>
+            <p className="text-xs text-text-muted mt-1">导入地图数据文件</p>
           </button>
         </div>
-      )}
+        <button
+          onClick={() => setShowImportDialog(false)}
+          className="mt-3 w-full py-2 text-sm text-text-muted hover:text-text-primary"
+        >
+          取消
+        </button>
+      </Presence>
 
       {/* 添加/编辑区域表单 */}
-      {(showAddForm || editingZone) && (
-        <div className="p-4 bg-bg-card rounded-xl border border-border">
-          <h4 className="text-sm font-medium text-text-heading mb-3">
-            {editingZone ? '编辑区域' : '添加区域'}
-          </h4>
-          <div className="space-y-3">
+      <Presence show={Boolean(showAddForm || editingZone)} className="p-4 bg-bg-card rounded-xl border border-border">
+        <h4 className="text-sm font-medium text-text-heading mb-3">
+          {editingZone ? '编辑区域' : '添加区域'}
+        </h4>
+        <div className="space-y-3">
+          <input
+            type="text"
+            placeholder="区域名称 *"
+            value={newZone.zoneName}
+            onChange={e => setNewZone(prev => ({ ...prev, zoneName: e.target.value }))}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+
+          <select
+            value={newZone.zoneType}
+            onChange={e => setNewZone(prev => ({ ...prev, zoneType: e.target.value }))}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          >
+            {zoneTypes.map(type => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+
+          <select
+            value={newZone.parentZoneId}
+            onChange={e => setNewZone(prev => ({ ...prev, parentZoneId: e.target.value }))}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          >
+            <option value="">无父级区域</option>
+            {factoryZones.map(zone => (
+              <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
+            ))}
+          </select>
+
+          <div>
+            <label className="block text-xs text-text-muted mb-1">风险等级: {newZone.riskLevel} - {getRiskLevelLabel(newZone.riskLevel)}</label>
             <input
-              type="text"
-              placeholder="区域名称 *"
-              value={newZone.zoneName}
-              onChange={e => setNewZone(prev => ({ ...prev, zoneName: e.target.value }))}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+              type="range"
+              min="1"
+              max="5"
+              value={newZone.riskLevel}
+              onChange={e => setNewZone(prev => ({ ...prev, riskLevel: parseInt(e.target.value) }))}
+              className="w-full accent-accent-primary"
             />
+          </div>
 
-            <select
-              value={newZone.zoneType}
-              onChange={e => setNewZone(prev => ({ ...prev, zoneType: e.target.value }))}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          <textarea
+            placeholder="描述"
+            value={newZone.description}
+            onChange={e => setNewZone(prev => ({ ...prev, description: e.target.value }))}
+            rows={2}
+            className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              onClick={() => {
+                setShowAddForm(false);
+                setEditingZone(null);
+                setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
+              }}
+              className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
             >
-              {zoneTypes.map(type => (
-                <option key={type} value={type}>{type}</option>
-              ))}
-            </select>
-
-            <select
-              value={newZone.parentZoneId}
-              onChange={e => setNewZone(prev => ({ ...prev, parentZoneId: e.target.value }))}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
+              取消
+            </button>
+            <button
+              onClick={editingZone ? handleUpdateZone : handleAddZone}
+              disabled={!newZone.zoneName}
+              className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
             >
-              <option value="">无父级区域</option>
-              {factoryZones.map(zone => (
-                <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
-              ))}
-            </select>
-
-            <div>
-              <label className="block text-xs text-text-muted mb-1">风险等级: {newZone.riskLevel} - {getRiskLevelLabel(newZone.riskLevel)}</label>
-              <input
-                type="range"
-                min="1"
-                max="5"
-                value={newZone.riskLevel}
-                onChange={e => setNewZone(prev => ({ ...prev, riskLevel: parseInt(e.target.value) }))}
-                className="w-full accent-accent-primary"
-              />
-            </div>
-
-            <textarea
-              placeholder="描述"
-              value={newZone.description}
-              onChange={e => setNewZone(prev => ({ ...prev, description: e.target.value }))}
-              rows={2}
-              className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-            />
-
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => {
-                  setShowAddForm(false);
-                  setEditingZone(null);
-                  setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
-                }}
-                className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
-              >
-                取消
-              </button>
-              <button
-                onClick={editingZone ? handleUpdateZone : handleAddZone}
-                disabled={!newZone.zoneName}
-                className="px-3 py-1.5 text-sm bg-accent-primary text-white rounded-lg disabled:opacity-50"
-              >
-                {editingZone ? '更新' : '添加'}
-              </button>
-            </div>
+              {editingZone ? '更新' : '添加'}
+            </button>
           </div>
         </div>
-      )}
+      </Presence>
 
       {/* 区域树 */}
       {factoryZones.length === 0 ? (

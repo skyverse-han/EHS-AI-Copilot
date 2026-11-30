@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { RegulationScopeInput, RegulationScopePreview, RegulationScopeSnapshot } from '../contracts/regulationScope';
 import { captureCompanySession, getCompanyScopedAPI, isCompanySessionCurrent, subscribeCompanySession } from '../renderer/api/companySession';
 
@@ -12,15 +12,13 @@ interface ScopeRequest {
 const dispositionLabels = { recommended: '建议纳入', excluded: '建议排除', needs_confirmation: '待确认' };
 
 export function useRegulationScopeRequest() {
-  const [request, requestScope] = useState<ScopeRequest>();
-  useEffect(() => subscribeCompanySession(() => requestScope(undefined)), []);
+  const sequence = useRef(0);
+  const [request, setRequest] = useState<ScopeRequest & { id: number }>();
+  const requestScope = useCallback((scope: ScopeRequest) => setRequest({ ...scope, id: ++sequence.current }), []);
+  useEffect(() => subscribeCompanySession(() => setRequest(undefined)), []);
   return {
     requestScope,
-    dialog: request ? <RegulationScopeDialog {...request} onCancel={() => requestScope(undefined)}
-      onConfirm={scope => {
-        requestScope(undefined);
-        request.onConfirm(scope);
-      }} /> : null,
+    dialog: request ? <RegulationScopeDialog key={request.id} {...request} onCancel={() => setRequest(undefined)} /> : null,
   };
 }
 
@@ -31,6 +29,8 @@ function localDate(): string {
 
 function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCancel }: ScopeRequest & { onCancel: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(false);
+  const closing = useRef(false);
   const titleId = useId();
   const [asOf, setAsOf] = useState(localDate);
   const [preview, setPreview] = useState<RegulationScopePreview>();
@@ -40,12 +40,27 @@ function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCa
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.open = true;
-    return () => { if (typeof dialog.close === 'function') dialog.close(); };
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    };
   }, []);
+
+  const close = async (done: () => void) => {
+    if (closing.current) return;
+    closing.current = true;
+    const dialog = dialogRef.current;
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.open = false;
+    const animations = dialog.getAnimations?.() || [];
+    if (animations.length) await Promise.allSettled(animations.map(animation => animation.finished));
+    if (mounted.current) done();
+  };
 
   useEffect(() => {
     if (!asOf) return;
@@ -81,11 +96,13 @@ function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCa
     .some(value => value?.toLowerCase().includes(phrase)));
 
   return (
-    <dialog ref={dialogRef} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); onCancel(); }}
-      className="w-[calc(100%-2rem)] max-w-2xl max-h-[85vh] rounded-xl border border-border bg-bg-darkest p-0 text-text-primary shadow-xl backdrop:bg-black/60">
-      <form className="flex max-h-[85vh] flex-col" onSubmit={event => {
+    <dialog ref={dialogRef} aria-labelledby={titleId} onCancel={event => { event.preventDefault(); void close(onCancel); }}
+      className="w-[calc(100%-1.5rem)] max-w-2xl max-h-[calc(100dvh-1.5rem)] rounded-xl border border-border bg-bg-darkest p-0 text-text-primary shadow-xl opacity-0 pointer-events-none open:pointer-events-auto open:opacity-100 transition-[display,overlay,opacity] [transition-behavior:allow-discrete] open:duration-[var(--motion-enter)] duration-[var(--motion-exit)] [@starting-style]:open:opacity-0 backdrop:bg-black/60">
+      <form className="flex max-h-[calc(100dvh-1.5rem)] flex-col [@media(max-height:32rem)]:block [@media(max-height:32rem)]:max-h-none" onSubmit={event => {
         event.preventDefault();
-        if (canConfirm) onConfirm({ asOf, revision: preview.revision, fileIds: chosen.map(entry => entry.fileId),
+        if (!canConfirm || closing.current) return;
+        void close(onCancel);
+        onConfirm({ asOf, revision: preview.revision, fileIds: chosen.map(entry => entry.fileId),
           ...(reason.trim() ? { reason: reason.trim() } : {}) });
       }}>
         <div className="border-b border-border p-4 space-y-3">
@@ -99,19 +116,19 @@ function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCa
                 setAsOf(event.target.value);
               }} className="block rounded border border-border bg-bg-card px-2 py-1" />
             </label>
-            {!requiredFileId && <label className="grow space-y-1">查找法规
+            {!requiredFileId && <label className="min-w-0 grow space-y-1">查找法规
               <input type="search" value={filter} onChange={event => setFilter(event.target.value)} placeholder="法规名称、版本、文号或地区"
                 className="block w-full rounded border border-border bg-bg-card px-2 py-1" />
             </label>}
           </div>
         </div>
         <div className="min-h-0 overflow-y-auto p-4 text-sm">
-          {error ? <div role="alert" className="text-danger">{error} <button type="button" className="underline" onClick={() => {
+          {error ? <div role="alert" className="motion-feedback text-danger">{error} <button type="button" className="motion-control min-h-8 underline" onClick={() => {
             setError('');
             setRetry(value => value + 1);
-          }}>重试</button></div> : !asOf ? <p>请选择日期。</p> : !preview ? <p role="status">正在读取法规范围…</p>
+          }}>重试</button></div> : !asOf ? <p>请选择日期。</p> : !preview ? <p role="status" className="motion-feedback">正在读取法规范围…</p>
             : !visible.length ? <p>{entries.length ? '没有匹配的法规。' : '当前范围内没有法规文件。'}</p>
-              : <ul className="divide-y divide-border">{visible.map(entry => (
+              : <ul className="motion-content divide-y divide-border">{visible.map(entry => (
                 <li key={entry.fileId} className="py-2">
                   <label className="flex items-start gap-2">
                     <input type="checkbox" className="mt-1" checked={selected.has(entry.fileId)} disabled={!!requiredFileId}
@@ -143,10 +160,10 @@ function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCa
               className="mt-1 block w-full rounded border border-border bg-bg-card px-2 py-1" />
           </label>}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-text-secondary">已选 {chosen.length} 份法规 · 请核实地区及业务适用性</span>
+            <span className="text-text-secondary">已选 <span className="motion-number">{chosen.length}</span> 份法规 · 请核实地区及业务适用性</span>
             <div className="flex gap-2">
-              <button type="button" onClick={onCancel} className="rounded border border-border px-3 py-1.5">取消</button>
-              <button type="submit" disabled={!canConfirm} className="rounded bg-accent-primary px-3 py-1.5 text-white disabled:opacity-50">
+              <button type="button" onClick={() => void close(onCancel)} className="motion-control min-h-10 rounded border border-border px-3 py-1.5 hover:bg-bg-hover">取消</button>
+              <button type="submit" disabled={!canConfirm} className="motion-control min-h-10 rounded bg-accent-primary px-3 py-1.5 text-white enabled:hover:bg-accent-primary/90 disabled:opacity-50">
                 {chosen.length ? '确认范围并继续' : '不选用法规并继续'}
               </button>
             </div>
@@ -159,8 +176,10 @@ function RegulationScopeDialog({ title, fileIds, requiredFileId, onConfirm, onCa
 
 export function RegulationScopeDetails({ scope, label = '法规依据' }: { scope: RegulationScopeSnapshot; label?: string }) {
   return <details className="text-sm text-text-secondary">
-    <summary>{label} {scope.asOf} · {scope.files.length} 份</summary>
-    {scope.reason && <p className="whitespace-pre-wrap break-words">选用理由：{scope.reason}</p>}
-    <ul className="list-disc pl-5">{scope.files.map(file => <li key={file.fileId}>{file.title}{file.label ? ` · ${file.label}` : ''}</li>)}</ul>
+    <summary className="motion-control w-fit cursor-pointer rounded py-1 hover:text-text-primary">{label} {scope.asOf} · {scope.files.length} 份</summary>
+    <div className="motion-content">
+      {scope.reason && <p className="whitespace-pre-wrap break-words">选用理由：{scope.reason}</p>}
+      <ul className="list-disc pl-5">{scope.files.map(file => <li key={file.fileId}>{file.title}{file.label ? ` · ${file.label}` : ''}</li>)}</ul>
+    </div>
   </details>;
 }

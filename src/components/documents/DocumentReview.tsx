@@ -4,6 +4,7 @@ import { PARSED_DOCUMENT_CHECKPOINT_STAGE, parsedDocumentCheckpointSchema } from
 import { useDocumentImportStore } from '../../store/documentImportStore';
 import DocumentSourcePreview from './DocumentSourcePreview';
 import { toast } from '../ui';
+import { ModalSurface } from '../ui/ModalSurface';
 import { captureCompanySession, isCompanySessionCurrent, StaleCompanySessionError } from '../../renderer/api/companySession';
 import { StaleDocumentRequestError } from '../../store/documentImportStore';
 
@@ -28,6 +29,7 @@ const DocumentReview: React.FC<{ job: ImportJob; onBack: () => void }> = ({ job,
   const [activeClauseId, setActiveClauseId] = useState<string | null>(job.draft?.clauses[0]?.id || null);
   const [selectedClauseIds, setSelectedClauseIds] = useState<Set<string>>(new Set());
   const [showCommitConfirm, setShowCommitConfirm] = useState(false);
+  const [reviewView, setReviewView] = useState<'draft' | 'source'>('draft');
   const [saving, setSaving] = useState(false);
   const reviewIdentity = useRef(0);
   const saveRequest = useRef(0);
@@ -181,25 +183,31 @@ const DocumentReview: React.FC<{ job: ImportJob; onBack: () => void }> = ({ job,
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col">
-      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border bg-bg-card/50">
+    <div className="motion-content h-full min-h-0 flex flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-2 sm:py-3 border-b border-border bg-bg-card/50">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-text-heading">核对法规草稿</div>
-          <div className="text-xs text-text-muted truncate">{job.fileName} · {draft.clauses.length} 条待核对</div>
+          <div className="text-xs text-text-muted truncate" title={job.fileName}>{job.fileName} · <span className="motion-number" key={draft.clauses.length}>{draft.clauses.length}</span> 条待核对</div>
         </div>
-        <button onClick={onBack} className="px-3 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:bg-bg-hover">返回任务</button>
+        <button onClick={onBack} className="shrink-0 px-3 py-1.5 rounded-lg border border-border text-xs text-text-secondary hover:bg-bg-hover">返回任务</button>
       </header>
 
       {(error || draft.warnings?.length) && (
-        <div className="px-4 py-2 border-b border-border bg-warning/5 max-h-24 overflow-y-auto">
+        <div className="motion-feedback px-4 py-2 border-b border-border bg-warning/5 max-h-16 overflow-y-auto">
           {error && <p role="alert" className="text-xs text-danger mb-1">{error}</p>}
           {draft.warnings?.map((warning, index) => <p key={`${index}-${warning}`} className="text-[11px] text-warning">{warning}</p>)}
         </div>
       )}
 
-      <div className="flex-1 min-h-0 grid grid-cols-2 gap-3 p-3">
-        <DocumentSourcePreview original={original} checkpoint={checkpoint} anchor={activeClause?.sourceAnchor} onChooseBlock={chooseSourceBlock} />
-        <div className="min-h-0 overflow-y-auto rounded-xl border border-border bg-bg-darkest/50 p-3 space-y-4">
+      <nav aria-label="核对视图" className="document-review-views shrink-0 gap-1 border-b border-border px-3 py-1">
+        <button type="button" aria-pressed={reviewView === 'draft'} onClick={() => setReviewView('draft')} className="document-tab">核对稿</button>
+        <button type="button" aria-pressed={reviewView === 'source'} onClick={() => setReviewView('source')} className="document-tab">原文来源</button>
+      </nav>
+      <div className="document-review-layout flex-1 min-h-0 gap-3 p-2 sm:p-3" data-view={reviewView}>
+        <div className="document-review-source min-w-0 min-h-0 overflow-y-auto [&>section]:min-h-full">
+          <DocumentSourcePreview original={original} checkpoint={checkpoint} anchor={activeClause?.sourceAnchor} onChooseBlock={chooseSourceBlock} />
+        </div>
+        <div className="document-review-draft min-w-0 min-h-0 overflow-y-auto rounded-xl border border-border bg-bg-darkest/50 p-3 space-y-4">
           <section className="space-y-2">
             <h3 className="text-xs font-semibold text-text-primary">法规信息</h3>
             <input value={draft.metadata.regulationName} onChange={event => updateMetadata('regulationName', event.target.value)} placeholder="法规名称 *" className="w-full px-3 py-2 rounded-lg bg-bg-dark border border-border text-xs text-text-primary" />
@@ -221,10 +229,10 @@ const DocumentReview: React.FC<{ job: ImportJob; onBack: () => void }> = ({ job,
             </div>
             <div className="space-y-2">
               {draft.clauses.map((clause, index) => (
-                <article key={clause.id} className={`rounded-xl border p-3 ${activeClauseId === clause.id ? 'border-accent-primary/60 bg-accent-primary/5' : 'border-border bg-bg-dark/50'}`}>
-                  <div className="flex items-center gap-2 mb-2">
+                <article key={clause.id} className={`rounded-xl border p-3 transition-colors ${activeClauseId === clause.id ? 'border-accent-primary/60 bg-accent-primary/5' : 'border-border bg-bg-dark/50'}`}>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
                     <input type="checkbox" checked={selectedClauseIds.has(clause.id)} onChange={event => setSelectedClauseIds(current => { const next = new Set(current); event.target.checked ? next.add(clause.id) : next.delete(clause.id); return next; })} aria-label={`选择第 ${index + 1} 条合并`} />
-                    <button onClick={() => setActiveClauseId(clause.id)} className="text-[11px] text-text-muted">#{index + 1} {clause.sourceAnchor ? '· 有来源定位' : '· 未定位'}</button>
+                    <button aria-pressed={activeClauseId === clause.id} onClick={() => setActiveClauseId(clause.id)} className="text-[11px] text-text-muted">#{index + 1} {clause.sourceAnchor ? '· 有来源定位' : '· 未定位'}</button>
                     <button onClick={() => splitClause(clause)} className="ml-auto text-[10px] text-text-muted hover:text-text-primary">按 --- 拆分</button>
                     <button onClick={() => removeClause(clause.id)} className="text-[10px] text-danger hover:underline">删除</button>
                   </div>
@@ -240,26 +248,28 @@ const DocumentReview: React.FC<{ job: ImportJob; onBack: () => void }> = ({ job,
         </div>
       </div>
 
-      <footer className="flex items-center justify-between gap-3 px-4 py-3 border-t border-border bg-bg-card/40">
-        <span className="text-[11px] text-text-muted">确认入库前，所有条款、元数据和来源定位均可编辑。</span>
-        <div className="flex gap-2">
+      <footer className="flex shrink-0 items-center justify-between gap-3 px-4 py-2 sm:py-3 border-t border-border bg-bg-card/40">
+        <span className="document-review-footer-note text-[11px] text-text-muted">确认入库前，所有条款、元数据和来源定位均可编辑。</span>
+        <div className="ml-auto flex shrink-0 gap-2">
           <button onClick={handleSave} disabled={saving || isCommitting} className="px-3 py-2 rounded-lg border border-border text-xs text-text-secondary disabled:opacity-50">{saving ? '保存中…' : '保存核对稿'}</button>
           <button onClick={() => setShowCommitConfirm(true)} disabled={isCommitting || !draft.clauses.length || !draft.metadata.regulationName.trim()} className="px-4 py-2 rounded-lg text-xs font-medium text-white disabled:opacity-40" style={{ background: 'var(--brand-gradient)' }}>{isCommitting ? '入库中…' : '确认入库'}</button>
         </div>
       </footer>
 
-      {showCommitConfirm && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" role="presentation">
-          <div role="dialog" aria-modal="true" aria-labelledby="document-commit-title" className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-5 shadow-2xl">
+      <ModalSurface
+        show={showCommitConfirm}
+        onCancel={() => setShowCommitConfirm(false)}
+        labelledBy="document-commit-title"
+        backdropClassName="z-[70] p-3"
+        className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-bg-card p-5 shadow-2xl"
+      >
             <h2 id="document-commit-title" className="text-sm font-semibold text-text-heading">确认加入法规库？</h2>
             <p className="mt-2 text-xs leading-relaxed text-text-secondary">「{draft.metadata.regulationName}」及其 {draft.clauses.length} 条核对稿将保存到当前企业。确认前不会成为正式法规。</p>
             <div className="mt-5 flex justify-end gap-2">
-              <button onClick={() => setShowCommitConfirm(false)} className="px-3 py-2 rounded-lg border border-border text-xs text-text-secondary">继续核对</button>
+              <button data-dialog-autofocus onClick={() => setShowCommitConfirm(false)} className="px-3 py-2 rounded-lg border border-border text-xs text-text-secondary">继续核对</button>
               <button onClick={() => void handleCommit()} className="px-3 py-2 rounded-lg text-xs text-white" style={{ background: 'var(--brand-gradient)' }}>确认入库</button>
             </div>
-          </div>
-        </div>
-      )}
+      </ModalSurface>
     </div>
   );
 };

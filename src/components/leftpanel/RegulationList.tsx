@@ -2,6 +2,7 @@ import React from 'react';
 import { RegulationFile } from '@/types';
 import { LoadingSpinner } from '@/components/ui';
 import RegulationFileCard from './RegulationFileCard';
+import { Presence } from '../ui/Presence';
 
 interface RegulationListProps {
   files: RegulationFile[];
@@ -40,7 +41,7 @@ const RegulationList: React.FC<RegulationListProps> = ({
 
   if (files.length === 0) {
     return (
-      <div className="text-center text-text-muted py-12">
+      <div className="motion-feedback text-center text-text-muted py-12">
         <div className="mb-3 opacity-40">
           <svg className="w-12 h-12 mx-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
             <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
@@ -56,8 +57,8 @@ const RegulationList: React.FC<RegulationListProps> = ({
     <>
       {/* 批量操作栏 */}
       {files.length > 0 && (
-        <div className={`flex items-center gap-2 px-2 py-1.5 mb-1 rounded-lg text-xs transition-all ${
-          selectedFileIds.size > 0 ? 'bg-accent-primary/10 border border-accent-primary/20' : ''
+        <div className={`flex flex-wrap items-center gap-2 px-2 py-1.5 mb-1 rounded-lg border text-xs transition-colors ${
+          selectedFileIds.size > 0 ? 'bg-accent-primary/10 border-accent-primary/20' : 'border-transparent'
         }`}>
           <label className="flex items-center gap-1.5 cursor-pointer select-none">
             <input
@@ -68,11 +69,10 @@ const RegulationList: React.FC<RegulationListProps> = ({
               className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
             />
             <span className="text-text-muted">
-              {selectedFileIds.size > 0 ? `已选 ${selectedFileIds.size} 项` : '全选'}
+              {selectedFileIds.size > 0 ? <>已选 <span key={selectedFileIds.size} className="motion-number">{selectedFileIds.size}</span> 项</> : '全选'}
             </span>
           </label>
-          {selectedFileIds.size > 0 && (
-            <div className="flex items-center gap-1 ml-auto">
+          <Presence show={selectedFileIds.size > 0} className="flex items-center gap-1 ml-auto">
               <button
                 onClick={onBatchReport}
                 className="px-2 py-1 rounded-md bg-accent-primary/10 text-accent-primary hover:bg-accent-primary/20 transition-colors"
@@ -85,8 +85,7 @@ const RegulationList: React.FC<RegulationListProps> = ({
               >
                 批量删除
               </button>
-            </div>
-          )}
+          </Presence>
         </div>
       )}
 

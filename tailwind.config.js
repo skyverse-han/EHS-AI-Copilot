@@ -1,3 +1,11 @@
+// 主题变量仍是完整的 CSS 颜色，斜线透明度由相对颜色语法处理。
+const themeColor = (name) => ({ opacityValue, opacityVariable }) => {
+  const color = `var(--${name})`
+  return opacityValue !== undefined && !opacityVariable
+    ? `rgb(from ${color} r g b / ${opacityValue})`
+    : color
+}
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -10,36 +18,37 @@ module.exports = {
       },
       colors: {
         /* Background hierarchy */
-        'bg-darkest': 'var(--bg-darkest)',
-        'bg-dark': 'var(--bg-dark)',
-        'bg-medium': 'var(--bg-medium)',
-        'bg-card': 'var(--bg-card)',
-        'bg-hover': 'var(--bg-hover)',
-        'bg-active': 'var(--bg-active)',
+        'bg-darkest': themeColor('bg-darkest'),
+        'bg-dark': themeColor('bg-dark'),
+        'bg-medium': themeColor('bg-medium'),
+        'bg-card': themeColor('bg-card'),
+        'bg-hover': themeColor('bg-hover'),
+        'bg-active': themeColor('bg-active'),
 
         /* Text hierarchy */
-        'text-primary': 'var(--text-primary)',
-        'text-secondary': 'var(--text-secondary)',
-        'text-muted': 'var(--text-muted)',
-        'text-heading': 'var(--text-heading)',
+        'text-primary': themeColor('text-primary'),
+        'text-secondary': themeColor('text-secondary'),
+        'text-muted': themeColor('text-muted'),
+        'text-heading': themeColor('text-heading'),
 
         /* Brand accents */
-        'accent-primary': 'var(--accent-primary)',
-        'accent-purple': 'var(--accent-purple)',
-        'accent-cyan': 'var(--accent-cyan)',
-        'brand-amber': 'var(--brand-amber)',
-        'brand-pink': 'var(--brand-pink)',
+        'accent-primary': themeColor('accent-primary'),
+        'accent-purple': themeColor('accent-purple'),
+        'accent-cyan': themeColor('accent-cyan'),
+        'accent-blue': themeColor('info'),
+        'brand-amber': themeColor('brand-amber'),
+        'brand-pink': themeColor('brand-pink'),
 
         /* Semantic */
-        'success': 'var(--success)',
-        'danger': 'var(--danger)',
-        'warning': 'var(--warning)',
-        'info': 'var(--info)',
+        'success': themeColor('success'),
+        'danger': themeColor('danger'),
+        'warning': themeColor('warning'),
+        'info': themeColor('info'),
 
         /* Borders */
-        'border': 'var(--border)',
-        'border-light': 'var(--border-light)',
-        'divider': 'var(--divider)',
+        'border': themeColor('border'),
+        'border-light': themeColor('border-light'),
+        'divider': themeColor('divider'),
       },
       borderRadius: {
         'xl': '0.875rem',

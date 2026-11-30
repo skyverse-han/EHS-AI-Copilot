@@ -86,8 +86,9 @@ const WorkPermitRightPanel: React.FC = () => {
             ].map(tab => (
               <button
                 key={tab.key}
+                aria-pressed={activeTab === tab.key}
                 onClick={() => setActiveTab(tab.key as any)}
-                className={`px-2 py-1 rounded text-xs transition-colors ${
+                className={`px-2 py-1 rounded text-xs motion-control ${
                   activeTab === tab.key
                     ? 'bg-accent-primary text-white'
                     : 'text-text-muted hover:text-text-secondary hover:bg-bg-hover'
@@ -103,13 +104,13 @@ const WorkPermitRightPanel: React.FC = () => {
       {/* 内容区 */}
       <div className="flex-1 overflow-y-auto px-4 py-3">
         {!aiReport && (
-          <p role={aiReportError ? 'alert' : undefined} className="text-sm text-text-muted">
+          <p key={aiReportError || currentPermit.id} role={aiReportError ? 'alert' : 'status'} className="motion-feedback text-sm text-text-muted">
             {aiReportError || (currentPermit.aiReportId ? '正在读取历史分析报告…' : '暂无历史分析报告')}
           </p>
         )}
 
         {aiReport && (
-          <>
+          <div key={activeTab} className="motion-content">
             {activeTab === 'overview' && (
               <div className="space-y-4">
                 {/* 风险评分 */}
@@ -418,7 +419,7 @@ const WorkPermitRightPanel: React.FC = () => {
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>
