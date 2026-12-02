@@ -4,8 +4,10 @@ import {
   captureCompanySession,
   createCompanySessionSetter,
   getCompanyScopedAPI,
+  getCurrentCompanySession,
   isCompanySessionCurrent,
   refreshCompanySession,
+  StaleCompanySessionError,
 } from '../renderer/api/companySession';
 
 function getAPI() {
@@ -127,14 +129,20 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   },
 
   deleteCompany: async (id) => {
+    const token = captureCompanySession();
     const api = getAPI();
     if (!api) throw new Error('Electron API 未加载');
     const result = await api.deleteCompany(id);
     throwOnFailure(result, '删除公司失败');
     const remainingCompany = result.data as CompanyInfo | null;
-    const session = await refreshCompanySession();
-    if ((remainingCompany?.id || null) !== session.companyId) {
-      throw new Error('删除结果与主进程企业会话不一致');
+    await refreshCompanySession();
+    const session = getCurrentCompanySession();
+    const deletingActive = token.companyId === id;
+    const expectedCompanyId = deletingActive ? remainingCompany?.id ?? null : token.companyId;
+    // 只有删除活动企业才会更换会话；删除其他企业不会重开当前数据库。
+    if (session.revision !== token.revision + Number(deletingActive) ||
+        session.companyId !== expectedCompanyId || (remainingCompany?.id ?? null) !== expectedCompanyId) {
+      throw new StaleCompanySessionError();
     }
     set(s => ({
       companies: s.companies.filter(company => company.id !== id),
@@ -145,14 +153,19 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   },
 
   updateCompanyDataPath: async (id, newBasePath) => {
+    const token = captureCompanySession();
     const api = getAPI();
     if (!api) throw new Error('Electron API 未加载');
     const result = await api.updateCompanyDataPath(id, newBasePath);
     throwOnFailure(result, '更新数据路径失败');
     const updatedCompany = result.data as CompanyInfo;
-    if (!updatedCompany?.id) throw new Error('更新数据路径未返回公司信息');
-    const session = await refreshCompanySession();
-    if (session.companyId !== updatedCompany.id) throw new Error('数据迁移结果与主进程企业会话不一致');
+    if (updatedCompany?.id !== id) throw new Error('更新数据路径未返回目标企业信息');
+    await refreshCompanySession();
+    const session = getCurrentCompanySession();
+    // 迁移活动企业会重开数据库并递增版本，其他企业的迁移不改变会话。
+    if (session.companyId !== token.companyId || session.revision !== token.revision + Number(token.companyId === id)) {
+      throw new StaleCompanySessionError();
+    }
     set(s => ({
       companies: s.companies.map(company => company.id === id ? updatedCompany : company),
       activeCompany: s.activeCompany?.id === id ? updatedCompany : s.activeCompany,

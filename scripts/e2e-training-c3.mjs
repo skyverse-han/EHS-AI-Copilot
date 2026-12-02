@@ -165,6 +165,13 @@ async function main() {
     answer: 'A', explanation: '先隔离可燃物。' }], multiChoice: [], trueFalse: [], caseAnalysis: [] });
   await button('导出培训包').click();
   await check('完成培训包导出', async () => (await job()).stage5Outputs?.packagePath === destination);
+  const exportMessage = '已导出：' + destination;
+  const exportAnnouncement = page.getByRole('status').filter({ hasText: exportMessage });
+  await exportAnnouncement.waitFor();
+  const exportToast = page.getByRole('button', { name: '关闭通知' }).locator('..').filter({ hasText: exportMessage });
+  await exportToast.getByRole('button', { name: '关闭通知' }).click();
+  await exportToast.waitFor({ state: 'hidden' });
+  await exportAnnouncement.waitFor({ state: 'hidden' });
   await copyFile(destination, path.join(output, '培训验收材料.zip'));
   const unpacked = path.join(output, 'package');
   await mkdir(unpacked, { recursive: true });

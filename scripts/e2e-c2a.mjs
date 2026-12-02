@@ -120,7 +120,10 @@ async function openCompanyMenu() {
 async function switchCompany(name) {
   await openCompanyMenu();
   await companyMenu().getByRole('button').filter({ hasText: name }).click();
-  return waitCompany(name);
+  const company = await waitCompany(name);
+  await page.waitForFunction(() => document.activeElement?.id === 'workspace-content');
+  await page.waitForFunction(() => document.querySelector('div.relative.mb-2 > button')?.getAttribute('aria-expanded') === 'false');
+  return company;
 }
 
 async function verifyFailedCompanySwitch(active, target, activePermit) {
@@ -265,6 +268,15 @@ async function selectPermit(permit) {
   await page.getByRole('heading', { name: permit.permitNumber, exact: true }).waitFor();
 }
 
+async function dismissToast(message) {
+  const announcement = page.getByRole('status').filter({ hasText: message });
+  await announcement.waitFor();
+  const toast = page.getByRole('button', { name: '关闭通知' }).locator('..').filter({ hasText: message });
+  await toast.getByRole('button', { name: '关闭通知' }).click();
+  await toast.waitFor({ state: 'hidden' });
+  await announcement.waitFor({ state: 'hidden' });
+}
+
 async function riskExport(label, filePath) {
   // The native save dialog has accepted this exact existing file for overwrite.
   await writeFile(filePath, 'Existing test file');
@@ -272,7 +284,8 @@ async function riskExport(label, filePath) {
   await enqueue('save', { canceled: false, filePath });
   await button(label).click();
   await button(label).and(page.locator(':enabled')).waitFor();
-  assert.deepEqual(alerts.slice(count), ['已导出：' + filePath]);
+  await dismissToast('已导出：' + filePath);
+  assert.equal(alerts.length, count);
   await copyFile(filePath, path.join(out, path.basename(filePath)));
 }
 
@@ -292,10 +305,9 @@ async function rejectRiskExportTargets(label, basename) {
     await enqueue('save', { canceled: false, filePath });
     await button(label).click();
     await button(label).and(page.locator(':enabled')).waitFor();
-    const messages = alerts.slice(alertCount);
-    assert.equal(messages.length, 1);
-    assert.match(messages[0], /^导出失败：/);
-    assert.match(messages[0], expected);
+    const error = page.getByRole('alert').filter({ hasText: '导出失败：' }).filter({ hasText: expected });
+    await error.waitFor();
+    assert.equal(alerts.length, alertCount);
   }
   assert.equal(await readFile(wrongExtension, 'utf8'), original);
   assert.equal(await readFile(marker, 'utf8'), original);
@@ -304,12 +316,17 @@ async function rejectRiskExportTargets(label, basename) {
 async function cancelRiskExport(label, filePath) {
   const existing = await readFile(filePath);
   const alertCount = alerts.length;
+  const toastIds = new Set(await page.locator('[data-toast-id]').evaluateAll(items => items.map(item => item.getAttribute('data-toast-id'))));
   await enqueue('save', { canceled: true, filePath });
   await button(label).click();
   await button(label).and(page.locator(':enabled')).waitFor();
   assert.deepEqual(JSON.parse(await readFile(queue, 'utf8')).save, []);
   assert.deepEqual(await readFile(filePath), existing);
   assert.equal(alerts.length, alertCount);
+  const afterToastIds = await page.locator('[data-toast-id]').evaluateAll(items => items.map(item => item.getAttribute('data-toast-id')));
+  const newToastIds = afterToastIds.filter(id => id && !toastIds.has(id));
+  assert.deepEqual(newToastIds, []);
+  assert.equal(await page.getByRole('alert').filter({ hasText: '导出失败：' }).count(), 0);
 }
 
 async function main() {
@@ -382,7 +399,8 @@ async function main() {
   async function importFrom(filePath, message, role) {
     await enqueue('open', { canceled: false, filePaths: [filePath] });
     await button('导入 XLSX').click();
-    await page.getByRole(role).filter({ hasText: message }).waitFor();
+    if (role === 'status') await dismissToast(message);
+    else await page.getByRole(role).filter({ hasText: message }).waitFor();
   }
   await importFrom(importPath, '导入成功：新增人员 1，证书 1，重复 0', 'status');
   const withRoster = await readPermit();
@@ -412,7 +430,7 @@ async function main() {
   const personnelPath = path.join(userData, 'personnel-export.xlsx');
   await enqueue('save', { canceled: false, filePath: personnelPath });
   await button('导出 XLSX').click();
-  await page.getByRole('status').filter({ hasText: '已导出：' + personnelPath }).waitFor();
+  await dismissToast('已导出：' + personnelPath);
   assert.deepEqual(await readRows(personnelPath, '人员与资质'), [headers, row]);
   assert.deepEqual((await readRows(personnelPath, '来源')).slice(0, 4), [
     ['项目', '值'], ['企业ID', companyA.id], ['作业票ID', permitId], ['版本', withRoster.revision],
@@ -606,6 +624,7 @@ async function main() {
   await shot('08-zip-restore');
   assert.deepEqual(JSON.parse(await readFile(queue, 'utf8')), emptyQueue);
   assert.deepEqual(pageErrors, []);
+  assert.deepEqual(alerts, []);
   assert.deepEqual(dialogErrors, []);
   await writeFile(path.join(out, 'state.json'), JSON.stringify({
     closed, companyIds: [companyA.id, companyB.id], restoredFingerprint: fingerprint(beforeBackup),

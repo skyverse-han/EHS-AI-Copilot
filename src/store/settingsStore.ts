@@ -11,7 +11,7 @@ interface SettingsState {
   isLoading: boolean;
 
   loadSettings: () => Promise<void>;
-  saveSettings: (partial: Partial<AppSettings>) => Promise<void>;
+  saveSettings: (partial: Partial<AppSettings>) => Promise<boolean>;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -101,17 +101,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   saveSettings: async (partial) => {
-    const __companySessionToken = captureCompanySession();
-    const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
-    const current = get().settings;
-    const updated = { ...current, ...partial };
-    try {
-      await getCompanyScopedAPI(getAPI(), __companySessionToken)?.saveSettings(partial);
-      __setForCompanySession({ settings: updated });
-    } catch (error) {
-      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
-      console.error('保存设置失败:', error);
-    }
+    const token = captureCompanySession();
+    const result = await getCompanyScopedAPI(getAPI(), token).saveSettings(partial);
+    if (!result?.success) throw new Error('未收到设置保存结果，请重试');
+    if (!isCompanySessionCurrent(token)) return false;
+    set({ settings: { ...get().settings, ...partial } });
+    return true;
   },
 }));
 

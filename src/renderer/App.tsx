@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import MainLayout from '../components/MainLayout';
 import CompanySetupWizard from '../components/CompanySetupWizard';
 import CompanySelectionScreen from '../components/CompanySelectionScreen';
@@ -28,6 +28,7 @@ function AppScreen() {
   const [session, setSession] = useState<CompanySession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const restoreWorkspaceFocus = useRef(false);
 
   useLayoutEffect(() => {
     if (isDarkMode) {
@@ -44,6 +45,12 @@ function AppScreen() {
     let eventQueue = Promise.resolve();
     const api = typeof window !== 'undefined' ? window.electronAPI : undefined;
     const unsubscribe = api?.onCompanySessionChanged?.((nextSession) => {
+      const currentSession = getCurrentCompanySession();
+      if (nextSession.companyId !== currentSession.companyId || nextSession.revision !== currentSession.revision) {
+        const activeElement = document.activeElement;
+        restoreWorkspaceFocus.current = activeElement instanceof Element
+          && Boolean(activeElement.closest('#workspace-navigation, #workspace-content, #workspace-details'));
+      }
       eventQueue = eventQueue.then(async () => {
         await applyCompanySession(nextSession);
         await useCompanyStore.getState().loadCompanyConfig();
@@ -81,6 +88,16 @@ function AppScreen() {
       unsubscribe?.();
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (!restoreWorkspaceFocus.current || sessionLoading || startupState?.type !== 'ready') return;
+    const activeSession = getCurrentCompanySession();
+    if (session?.companyId !== activeSession.companyId || session?.revision !== activeSession.revision) return;
+    const workspace = document.getElementById('workspace-content');
+    if (!workspace) return;
+    restoreWorkspaceFocus.current = false;
+    workspace.focus({ preventScroll: true });
+  }, [session?.companyId, session?.revision, sessionLoading, startupState?.type]);
 
   useEffect(() => {
     if (sessionLoading || sessionError || !session || needsSetup || companyLoading || startupState?.type !== 'ready') return;

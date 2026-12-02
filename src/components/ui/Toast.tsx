@@ -38,6 +38,7 @@ function ToastRow({ item, remove }: { item: ToastItem; remove: (id: number) => v
   return (
     <Presence
       show={open}
+      data-toast-id={item.id}
       onExitComplete={() => remove(item.id)}
       className={`motion-surface pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl border bg-bg-card ${style.border} shadow-lg`}
     >

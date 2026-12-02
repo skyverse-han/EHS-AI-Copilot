@@ -1,10 +1,12 @@
-import React, { useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useCallback, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useSafetyTrainingStore } from '../../store/safetyTrainingStore';
 import { useUIStore } from '../../store/uiStore';
 import { TrainingJob } from '../../types';
 import ModuleSwitcher from '../ModuleSwitcher';
-import { getCurrentCompanySession } from '../../renderer/api/companySession';
+import { captureCompanySession, getSessionEpoch, isCompanySessionCurrent, subscribeCompanySession } from '../../renderer/api/companySession';
+import type { SessionToken } from '../../renderer/api/companySession';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   pending: { label: '待执行', color: 'text-text-muted' },
@@ -28,13 +30,26 @@ const SafetyTrainingLeftPanel: React.FC = () => {
   const loadJob = useSafetyTrainingStore(s => s.loadJob);
   const deleteJob = useSafetyTrainingStore(s => s.deleteJob);
   const setShowSettings = useUIStore(s => s.setShowSettings);
-  const session = getCurrentCompanySession();
-  const [deleteId, setDeleteId] = useState<string>();
+  const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+  const operation = useBusinessOperation();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; topic: string; session: SessionToken }>();
+  const activeDeleteTarget = deleteTarget && isCompanySessionCurrent(deleteTarget.session) ? deleteTarget : undefined;
 
   useEffect(() => {
-    setDeleteId(undefined);
+    setDeleteTarget(undefined);
     void loadJobs();
-  }, [loadJobs, session.companyId, session.revision]);
+  }, [loadJobs, epoch]);
+
+  const handleDelete = () => {
+    if (!activeDeleteTarget || !isCompanySessionCurrent(activeDeleteTarget.session) || operation.busy || useSafetyTrainingStore.getState().isLoading) return;
+    setDeleteTarget(undefined);
+    void operation.run(async isCurrent => {
+      await deleteJob(activeDeleteTarget.id);
+      if (!isCurrent()) return;
+      const error = useSafetyTrainingStore.getState().error;
+      if (error) throw new Error(error);
+    }, '删除失败');
+  };
 
   const handleSelectJob = useCallback((job: TrainingJob) => {
     loadJob(job.id);
@@ -86,6 +101,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
       </div>
 
       {/* 任务列表 */}
+      {operation.error && <p role="alert" className="motion-feedback px-4 pb-2 text-xs text-danger">{operation.error}</p>}
       <div className="flex-1 overflow-y-auto">
         {isLoading && jobs.length === 0 ? (
           <div className="flex items-center justify-center h-32">
@@ -135,7 +151,8 @@ const SafetyTrainingLeftPanel: React.FC = () => {
                   </div>
                   </button>
                   <button type="button"
-                    onClick={() => setDeleteId(job.id)}
+                    disabled={isLoading || operation.busy}
+                    onClick={() => setDeleteTarget({ id: job.id, topic: job.input.topic, session: captureCompanySession() })}
                     className="motion-control min-h-9 min-w-9 flex items-center justify-center rounded text-text-muted hover:text-danger hover:bg-danger/10"
                     aria-label={`删除培训任务：${job.input.topic}`} title="删除"
                   >
@@ -150,11 +167,8 @@ const SafetyTrainingLeftPanel: React.FC = () => {
         )}
       </div>
 
-      <ConfirmDialog open={!!deleteId} title="删除培训任务" message="确定删除此培训任务？" confirmText="删除"
-        onCancel={() => setDeleteId(undefined)} onConfirm={() => {
-          if (deleteId) void deleteJob(deleteId);
-          setDeleteId(undefined);
-        }} />
+      <ConfirmDialog open={!!activeDeleteTarget} title="删除培训任务" message={`确定删除培训任务“${activeDeleteTarget?.topic ?? ''}”？`} confirmText="删除"
+        onCancel={() => setDeleteTarget(undefined)} onConfirm={handleDelete} />
 
       {/* 底部状态栏 */}
       <div className="px-4 py-2 border-t border-border flex-shrink-0">

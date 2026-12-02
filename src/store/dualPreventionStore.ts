@@ -172,8 +172,8 @@ interface DualPreventionState {
 
   // Actions - 作业活动
   loadActivities: () => Promise<void>;
-  saveActivities: (activities: Activity[]) => Promise<void>;
-  deleteActivity: (id: number) => Promise<void>;
+  saveActivities: (activities: Activity[]) => Promise<boolean>;
+  deleteActivity: (id: number) => Promise<boolean>;
   generateActivities: () => Promise<void>;
 
   // Actions - 风险条目
@@ -295,7 +295,7 @@ export const useDualPreventionStore = create<DualPreventionState>((set, get) => 
     const __companySessionToken = captureCompanySession();
     const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     const api = getCompanyScopedAPI(getAPI(), __companySessionToken);
-    if (!api) return;
+    if (!api) return false;
 
     __setForCompanySession({ isLoading: true, error: null });
     try {
@@ -304,9 +304,10 @@ export const useDualPreventionStore = create<DualPreventionState>((set, get) => 
       const normalized = activities.map(activity => ({ ...activity, companyId }));
       const savedActivities = responseData<Activity[] | undefined>(await api.dpSaveActivities(normalized));
       __setForCompanySession({ activities: savedActivities || normalized, isLoading: false });
+      return true;
     } catch (error: any) {
-      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       __setForCompanySession({ error: error.message, isLoading: false });
+      return false;
     }
   },
 
@@ -314,7 +315,7 @@ export const useDualPreventionStore = create<DualPreventionState>((set, get) => 
     const __companySessionToken = captureCompanySession();
     const __setForCompanySession = createCompanySessionSetter(set, __companySessionToken);
     const api = getCompanyScopedAPI(getAPI(), __companySessionToken);
-    if (!api) return;
+    if (!api) return false;
 
     __setForCompanySession({ isLoading: true, error: null });
     try {
@@ -323,9 +324,10 @@ export const useDualPreventionStore = create<DualPreventionState>((set, get) => 
         activities: state.activities.filter(a => a.id !== id),
         isLoading: false,
       }));
+      return true;
     } catch (error: any) {
-      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
       __setForCompanySession({ error: error.message, isLoading: false });
+      return false;
     }
   },
 

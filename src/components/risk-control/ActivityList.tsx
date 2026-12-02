@@ -1,7 +1,11 @@
 import { Presence } from '../ui/Presence';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useDualPreventionStore, Activity } from '../../store/dualPreventionStore';
-import { getCurrentCompanySession } from '../../renderer/api/companySession';
+import { getSessionEpoch, subscribeCompanySession } from '../../renderer/api/companySession';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
+import { useFollowupScope } from './RiskFollowupSelection';
 
 // 活动类型配置
 const ACTIVITY_TYPES = [
@@ -15,12 +19,19 @@ interface ActivityListProps {
   onPrev: () => void;
 }
 
-const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
+const ActivityList: React.FC<ActivityListProps> = props => {
+  const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+  return <ActivityEditor key={epoch} {...props} />;
+};
+
+function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
   const activities = useDualPreventionStore(state => state.activities);
   const loadActivities = useDualPreventionStore(state => state.loadActivities);
   const saveActivities = useDualPreventionStore(state => state.saveActivities);
   const deleteActivity = useDualPreventionStore(state => state.deleteActivity);
   const isGenerating = useDualPreventionStore(state => state.isGenerating);
+  const isLoading = useDualPreventionStore(state => state.isLoading);
+  const storeError = useDualPreventionStore(state => state.error);
   const companyProfile = useDualPreventionStore(state => state.companyProfile);
 
   const [editMode, setEditMode] = useState(false);
@@ -29,12 +40,16 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
     activityType: 'regular' as 'regular' | 'unusual' | 'emergency',
   });
   const [selectedActivities, setSelectedActivities] = useState<number[]>([]);
-  const session = getCurrentCompanySession();
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: number[]; isCurrent: () => boolean } | null>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const captureScope = useFollowupScope();
+  const operation = useBusinessOperation();
+  const disabled = operation.busy || isLoading || isGenerating;
 
   // 加载活动列表
   useEffect(() => {
     loadActivities();
-  }, [companyProfile?.id, session.revision, loadActivities]);
+  }, [companyProfile?.id, loadActivities]);
 
   // 切换选择状态
   const toggleSelect = (id: number) => {
@@ -53,7 +68,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
   };
 
   // 添加新活动
-  const handleAddActivity = async () => {
+  const handleAddActivity = () => operation.run(async isCurrent => {
     if (!newActivity.name.trim()) return;
 
     const activity: Activity = {
@@ -65,32 +80,37 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
       source: 'manual',
     };
 
-    await saveActivities([...activities, activity]);
-    setNewActivity({ name: '', activityType: 'regular' });
-  };
+    if (await saveActivities([...activities, activity]) && isCurrent()) {
+      setNewActivity(current => current === newActivity ? { name: '', activityType: 'regular' } : current);
+      toast('作业活动已保存', 'success');
+    }
+  }, '保存失败');
 
   // 删除选中的活动
-  const handleDeleteSelected = async () => {
-    if (selectedActivities.length === 0) return;
-
-    if (confirm(`确定要删除选中的 ${selectedActivities.length} 项活动吗？`)) {
-      for (const id of selectedActivities) {
-        await deleteActivity(id);
+  const handleDeleteSelected = () => {
+    if (!deleteTarget?.isCurrent() || disabled) return;
+    const { ids } = deleteTarget;
+    setDeleteTarget(null);
+    void operation.run(async isCurrent => {
+      for (const id of ids) {
+        if (!isCurrent() || !await deleteActivity(id) || !isCurrent()) break;
+        setSelectedActivities(current => current.filter(selected => selected !== id));
       }
-      setSelectedActivities([]);
-    }
+    }, '删除失败');
   };
 
   // 确认并进入下一步
-  const handleConfirm = async () => {
+  const handleConfirm = () => operation.run(async isCurrent => {
     // 更新所有活动状态为confirmed
     const updatedActivities = activities.map(a => ({
       ...a,
       status: 'confirmed' as const,
     }));
-    await saveActivities(updatedActivities);
-    onNext();
-  };
+    if (await saveActivities(updatedActivities) && isCurrent()) {
+      toast('作业活动已保存', 'success');
+      onNext();
+    }
+  }, '保存失败');
 
   // 获取活动类型配置
   const getActivityTypeConfig = (type: string) => {
@@ -106,6 +126,13 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
 
   return (
     <div className="max-w-4xl mx-auto p-6">
+      {(operation.error || storeError) && <p role="alert" className="motion-feedback mb-4 text-danger">{operation.error || storeError}</p>}
+      <ConfirmDialog open={!!deleteTarget} title="删除作业活动"
+        message={`确定要删除选中的 ${deleteTarget?.ids.length ?? 0} 项活动吗？`} confirmText="删除"
+        onCancel={() => {
+          setDeleteTarget(null);
+          deleteButton.current?.focus({ preventScroll: true });
+        }} onConfirm={handleDeleteSelected} />
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-text-heading mb-2">作业活动梳理</h2>
         <p className="text-text-muted">
@@ -119,6 +146,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
+              disabled={disabled}
               checked={selectedActivities.length === activities.length && activities.length > 0}
               onChange={toggleSelectAll}
               className="w-4 h-4 rounded border-border text-accent-primary focus:ring-accent-primary"
@@ -130,7 +158,8 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
 
           {selectedActivities.length > 0 && (
             <button
-              onClick={handleDeleteSelected}
+              ref={deleteButton}
+              disabled={disabled} onClick={() => setDeleteTarget({ ids: selectedActivities, isCurrent: captureScope() })}
               className="px-3 py-1 text-sm text-red-500 hover:bg-red-500/10 rounded motion-control"
             >
               删除选中
@@ -140,7 +169,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
 
         <div className="flex gap-2">
           <button
-            aria-expanded={editMode} onClick={() => setEditMode(!editMode)}
+            aria-expanded={editMode} disabled={disabled} onClick={() => setEditMode(!editMode)}
             className={`px-4 py-2 text-sm rounded-lg transition-colors ${
               editMode
                 ? 'bg-accent-primary text-white'
@@ -158,6 +187,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
         <div className="flex flex-wrap gap-3">
           <input
             type="text"
+            disabled={disabled}
             value={newActivity.name}
             onChange={(e) => setNewActivity(prev => ({ ...prev, name: e.target.value }))}
             className="flex-1 px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
@@ -171,6 +201,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
           />
           <select
             value={newActivity.activityType}
+            disabled={disabled}
             onChange={(e) => setNewActivity(prev => ({
               ...prev,
               activityType: e.target.value as 'regular' | 'unusual' | 'emergency',
@@ -182,7 +213,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
             ))}
           </select>
           <button
-            onClick={handleAddActivity}
+            disabled={disabled || !newActivity.name.trim()} onClick={handleAddActivity}
             className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control"
           >
             添加
@@ -246,6 +277,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
                     >
                       <input
                         type="checkbox"
+                        disabled={disabled}
                         aria-label={activity.name} checked={selectedActivities.includes(activity.id!)}
                         onChange={() => toggleSelect(activity.id!)}
                         className="w-4 h-4 rounded border-border text-accent-primary focus:ring-accent-primary"
@@ -278,7 +310,7 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
         </button>
         <button
           onClick={handleConfirm}
-          disabled={activities.length === 0}
+          disabled={disabled || activities.length === 0}
           className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
           确认并进入下一步
@@ -286,6 +318,6 @@ const ActivityList: React.FC<ActivityListProps> = ({ onNext, onPrev }) => {
       </div>
     </div>
   );
-};
+}
 
 export default ActivityList;

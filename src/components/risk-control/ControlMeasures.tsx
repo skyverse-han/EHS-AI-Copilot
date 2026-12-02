@@ -1,8 +1,10 @@
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import React, { useState } from 'react';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
 import { useDualPreventionStore, type ControlMeasure, type RiskItem } from '../../store/dualPreventionStore';
 import RiskFollowupCandidatePanel from './RiskFollowupCandidatePanel';
-import { RiskFollowupSelection } from './RiskFollowupSelection';
+import { RiskFollowupSelection, useFollowupScope } from './RiskFollowupSelection';
 import { useFollowupMutation, useFollowupRows } from './useFollowupRows';
 
 // NIOSH控制层级配置
@@ -49,6 +51,8 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
   const { rows: controlMeasures, loading, error, refresh } = useFollowupRows(selectedRiskItem.id, loadControlMeasures);
   const mutation = useFollowupMutation(refresh);
   const [newMeasure, setNewMeasure] = useState(emptyMeasure);
+  const captureScope = useFollowupScope();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; isCurrent: () => boolean } | null>(null);
 
   // 获取风险等级配置
   const getRiskLevelConfig = (level: string) => {
@@ -84,14 +88,16 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
     };
 
     await mutation.run(() => addControlMeasure(measure), () => {
+      toast('管控措施已保存', 'success');
       setNewMeasure(current => current === newMeasure ? emptyMeasure : current);
     });
   };
 
-  const handleDeleteMeasure = async (id: number) => {
-    if (window.confirm('确定要删除这条管控措施吗？')) {
-      await mutation.run(() => deleteControlMeasure(id));
-    }
+  const handleDeleteMeasure = () => {
+    if (!deleteTarget?.isCurrent() || mutation.busy) return;
+    const { id } = deleteTarget;
+    setDeleteTarget(null);
+    void mutation.run(() => deleteControlMeasure(id));
   };
 
   // 按控制层级分组管控措施
@@ -121,6 +127,8 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
         </p>
       )}
       {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
+      <ConfirmDialog open={!!deleteTarget} title="删除管控措施" message="确定要删除这条管控措施吗？" confirmText="删除"
+        onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteMeasure} />
 
       <div className="mb-6 p-4 bg-bg-dark rounded-lg">
         <div className="flex items-center gap-3 mb-2">
@@ -181,7 +189,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                           {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label="采纳时法规依据" />}
                         </div>
                         <button
-                          onClick={() => handleDeleteMeasure(measure.id!)}
+                          onClick={() => setDeleteTarget({ id: measure.id!, isCurrent: captureScope() })}
                           disabled={mutation.busy}
                           aria-label="删除管控措施"
                           className="ml-2 p-1 text-text-muted hover:text-red-500 transition-colors"
@@ -235,7 +243,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                           {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label="采纳时法规依据" />}
                         </div>
                         <button
-                          onClick={() => handleDeleteMeasure(measure.id!)}
+                          onClick={() => setDeleteTarget({ id: measure.id!, isCurrent: captureScope() })}
                           disabled={mutation.busy}
                           aria-label="删除管控措施"
                           className="ml-2 p-1 text-text-muted hover:text-red-500 transition-colors"

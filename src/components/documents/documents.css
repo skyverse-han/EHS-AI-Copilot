@@ -22,7 +22,10 @@
   font-size: 0.75rem;
   line-height: 1rem;
   white-space: nowrap;
-  transition: background-color var(--motion-fast, 140ms), color var(--motion-fast, 140ms);
+}
+
+.document-tab[aria-pressed='false']:hover {
+  color: var(--text-primary);
 }
 
 .document-tab[aria-pressed='true'] {
