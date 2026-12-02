@@ -1,10 +1,16 @@
 import { Presence } from '../ui/Presence';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
 import React, { useState } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
+import { captureCompanySession, isCompanySessionCurrent } from '../../renderer/api/companySession';
+import type { SessionToken } from '../../renderer/api/companySession';
 import type { PersonnelRole } from '../../types';
 
 interface PersonnelManagerProps {
   permitId: string;
+  selection: number;
   isEditing?: boolean;
   disabled?: boolean;
 }
@@ -18,7 +24,7 @@ function localDate(value: number) {
   return new Date(value - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing = false, disabled = false }) => {
+const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, selection, isEditing = false, disabled = false }) => {
   const {
     personnel,
     currentPermit,
@@ -33,16 +39,13 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
     validateCertificates,
   } = useWorkPermitStore();
 
-  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
-  const run = async (operation: () => Promise<void>) => {
-    if (disabled || useWorkPermitStore.getState().isOperating) return;
-    setMessage(null);
-    try {
-      await operation();
-    } catch (error) {
-      setMessage({ text: error.message, error: true });
-    }
+  const feedback = useBusinessOperation(() => useWorkPermitStore.getState().selection === selection);
+  const run: typeof feedback.run = (operation, failureLabel) => {
+    if (disabled || useWorkPermitStore.getState().isOperating) return Promise.resolve();
+    return feedback.run(operation, failureLabel);
   };
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'person' | 'certificate'; id: string; session: SessionToken } | null>(null);
+  const activeDeleteTarget = deleteTarget && isCompanySessionCurrent(deleteTarget.session) ? deleteTarget : null;
   const [editingPerson, setEditingPerson] = useState<string | null>(null);
   const [editingCert, setEditingCert] = useState<string | null>(null);
   const [showAddPerson, setShowAddPerson] = useState(false);
@@ -52,22 +55,18 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
   const [newPerson, setNewPerson] = useState(emptyPerson);
   const [newCert, setNewCert] = useState(emptyCertificate);
 
-  const handleAddPerson = async () => {
+  const handleAddPerson = async (isCurrent: () => boolean) => {
     if (!newPerson.name.trim()) return;
     if (editingPerson) await updatePersonnel(editingPerson, newPerson);
     else await addPersonnel(permitId, newPerson);
+    if (!isCurrent()) return;
+    toast('作业人员已保存', 'success');
     setEditingPerson(null);
     setNewPerson(emptyPerson);
     setShowAddPerson(false);
   };
 
-  const handleDeletePerson = async (id: string) => {
-    if (confirm('确定要删除此人员吗？相关的资质证书也会被删除。')) {
-      await deletePersonnel(id);
-    }
-  };
-
-  const handleAddCertificate = async (personnelId: string) => {
+  const handleAddCertificate = async (personnelId: string, isCurrent: () => boolean) => {
     if (!newCert.certificateType) return;
     const data = {
       certificateType: newCert.certificateType,
@@ -78,33 +77,36 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
     };
     if (editingCert) await updateCertificate(editingCert, data);
     else await addCertificate(personnelId, data);
+    if (!isCurrent()) return;
+    toast('资质证书已保存', 'success');
     setEditingCert(null);
     setNewCert(emptyCertificate);
     setShowAddCert(null);
   };
 
-  const handleDeleteCertificate = async (id: string) => {
-    if (confirm('确定要删除此证书吗？')) {
-      await deleteCertificate(id);
-    }
+  const handleDelete = () => {
+    if (!activeDeleteTarget || !isCompanySessionCurrent(activeDeleteTarget.session) || disabled || feedback.busy) return;
+    const { kind, id } = activeDeleteTarget;
+    setDeleteTarget(null);
+    void run(() => kind === 'person' ? deletePersonnel(id) : deleteCertificate(id), '删除失败');
   };
 
-  const handleValidate = async () => {
+  const handleValidate = async (isCurrent: () => boolean) => {
     setValidation(null);
     const result = await validateCertificates(permitId);
-    setValidation({ ...result, revision: currentPermit.revision });
+    if (isCurrent()) setValidation({ ...result, revision: currentPermit.revision });
   };
 
-  const handleImport = async () => {
+  const handleImport = async (isCurrent: () => boolean) => {
     const summary = await importPersonnel(permitId);
-    if (summary) {
-      setMessage({ text: `导入成功：新增人员 ${summary.addedPersonnel}，证书 ${summary.addedCertificates}，重复 ${summary.skippedDuplicates}` });
+    if (summary && isCurrent()) {
+      toast(`导入成功：新增人员 ${summary.addedPersonnel}，证书 ${summary.addedCertificates}，重复 ${summary.skippedDuplicates}`, 'success');
     }
   };
 
-  const handleExport = async () => {
+  const handleExport = async (isCurrent: () => boolean) => {
     const path = await exportPersonnel(permitId);
-    if (path) setMessage({ text: `已导出：${path}` });
+    if (path && isCurrent()) toast(`已导出：${path}`, 'success');
   };
 
   const getRoleBadgeClass = (role: PersonnelRole) => {
@@ -117,10 +119,13 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
   };
 
   return (
-    <fieldset disabled={disabled} className="space-y-4">
+    <fieldset disabled={disabled || feedback.busy} className="space-y-4">
       <p className="text-xs text-text-muted">软件要求证书类型匹配“{currentPermit?.workTypeName}”，覆盖已保存的计划 {currentPermit && new Date(currentPermit.workStartTime).toLocaleString()} 至 {currentPermit && new Date(currentPermit.workEndTime).toLocaleString()}（包含到期日）。仅检查录入资料，不认证证书真实性。</p>
       <p className="text-xs text-text-muted">XLSX 工作表“人员与资质”：姓名、工号、电话、角色、证书类型、证书编号、发证日期、到期日期、发证机关。日期 YYYY-MM-DD，一人多证多行；相同工号或姓名+电话+角色合并，相同证书幂等导入，冲突整批拒绝。</p>
-      {message && <p role={message.error ? 'alert' : 'status'} className={`motion-feedback text-sm ${message.error ? 'text-danger' : 'text-text-secondary'}`}>{message.text}</p>}
+      {feedback.error && <p role="alert" className="motion-feedback text-sm text-danger">{feedback.error}</p>}
+      <ConfirmDialog open={!!activeDeleteTarget} title={activeDeleteTarget?.kind === 'person' ? '删除作业人员' : '删除资质证书'}
+        message={activeDeleteTarget?.kind === 'person' ? '确定要删除此人员吗？相关的资质证书也会被删除。' : '确定要删除此证书吗？'}
+        confirmText="删除" onCancel={() => setDeleteTarget(null)} onConfirm={handleDelete} />
       <div className="flex gap-2">
         {isEditing && <button onClick={() => run(handleImport)} className="p-2 bg-bg-card rounded text-text-primary">导入 XLSX</button>}
         <button onClick={() => run(handleExport)} className="p-2 bg-bg-card rounded text-text-primary">导出 XLSX</button>
@@ -241,7 +246,7 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
                 {isEditing && <button className="text-xs text-accent-primary" onClick={() => { setEditingPerson(person.id); setNewPerson({name: person.name, employeeId: person.employeeId || '', phone: person.phone || '', role: person.role}); setShowAddPerson(true); }}>编辑人员</button>}
                 {isEditing && (
                   <button
-                    aria-label={`删除人员 ${person.name}`} onClick={() => run(() => handleDeletePerson(person.id))}
+                    aria-label={`删除人员 ${person.name}`} onClick={() => setDeleteTarget({ kind: 'person', id: person.id, session: captureCompanySession() })}
                     className="text-text-muted hover:text-red-400 transition-colors"
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -317,7 +322,7 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
                       取消
                     </button>
                     <button
-                      onClick={() => run(() => handleAddCertificate(person.id))}
+                      onClick={() => run(isCurrent => handleAddCertificate(person.id, isCurrent))}
                       disabled={!newCert.certificateType.trim()}
                       className="px-2 py-1 text-xs bg-accent-primary text-white rounded disabled:opacity-50"
                     >
@@ -350,7 +355,7 @@ const PersonnelManager: React.FC<PersonnelManagerProps> = ({ permitId, isEditing
                         {isEditing && <button className="text-xs text-accent-primary" onClick={() => { setEditingCert(cert.id); setNewCert({certificateType:cert.certificateType, certificateNumber:cert.certificateNumber || '',issueDate:localDate(cert.issueDate),expiryDate:localDate(cert.expiryDate),issuingAuthority:cert.issuingAuthority || ''}); setShowAddCert(person.id); }}>编辑证书</button>}
                         {isEditing && (
                           <button
-                            aria-label={`删除证书 ${cert.certificateType}`} onClick={() => run(() => handleDeleteCertificate(cert.id))}
+                            aria-label={`删除证书 ${cert.certificateType}`} onClick={() => setDeleteTarget({ kind: 'certificate', id: cert.id, session: captureCompanySession() })}
                             className="text-text-muted hover:text-red-400"
                           >
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

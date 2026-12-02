@@ -204,7 +204,7 @@ async function main() {
   const evidenceBytes = Buffer.from('合成整改证据：锁具已配置，断电、加锁、验电记录已核对。');
   await page.getByLabel('操作说明').fill('已落实新版检修措施');
   await page.getByLabel(/添加证据/).setInputFiles({ name: '加锁验电证据.txt', mimeType: 'text/plain', buffer: evidenceBytes });
-  await button(/加锁验电证据.txt/).waitFor();
+  await page.getByRole('button', { name: /加锁验电证据\.txt \(\d+字节\)$/ }).waitFor();
   await button('提交复查').click();
   await button('通过并关闭').waitFor();
   await button(/^待复查/).click();

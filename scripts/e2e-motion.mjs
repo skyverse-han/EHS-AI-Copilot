@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { verifyPanels } from './e2e-motion-panels.mjs';
+import { openLongReport, verifyWorkflows } from './e2e-motion-workflows.mjs';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -16,13 +18,14 @@ const measurements = {};
 let app;
 let page;
 
-async function sample(mode) {
-  return page.evaluate(async mode => {
-    const row = document.querySelector('[data-index]');
-    let scroller = row.parentElement;
+async function sample(mode, fraction = 0) {
+  return page.evaluate(async ({ mode, fraction }) => {
+    const source = mode === 'report' ? document.querySelector('.report-document') : document.querySelector('[data-index]');
+    let scroller = source.parentElement;
     while (scroller && !['scroll', 'auto'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     if (!scroller || scroller.scrollHeight < 10000) throw new Error('长列表没有生成可滚动区域');
-    scroller.scrollTop = 0;
+    const start = Math.floor(Math.max(0, scroller.scrollHeight - scroller.clientHeight - 5760) * fraction);
+    scroller.scrollTop = start;
     const menu = [...document.querySelectorAll('button[title="切换功能模块"]')].find(button => button.getClientRects().length);
     if (mode === 'menu' && !menu) throw new Error('功能菜单入口不可见');
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
@@ -31,7 +34,7 @@ async function sample(mode) {
     let previous = await frame();
     const first = previous;
     for (let i = 0; i < 180; i++) {
-      if (mode === 'scroll') scroller.scrollTop = (i + 1) * 32;
+      if (mode === 'scroll' || mode === 'report') scroller.scrollTop = start + (i + 1) * 32;
       if (mode === 'menu' && i % 15 === 0) menu.click();
       const now = await frame();
       deltas.push(now - previous);
@@ -42,8 +45,8 @@ async function sample(mode) {
     return { frames: deltas.length, fps: +(deltas.length * 1000 / (previous - first)).toFixed(2),
       p50ms: percentile(0.5), p95ms: percentile(0.95), p99ms: percentile(0.99), maxMs: percentile(1),
       over25ms: deltas.filter(t => t > 25).length, visibleRows: document.querySelectorAll('[data-index]').length,
-      lastRenderedIndex: Number([...document.querySelectorAll('[data-index]')].at(-1).dataset.index), scrollTop: scroller.scrollTop };
-  }, mode);
+      lastRenderedIndex: mode === 'report' ? null : Number([...document.querySelectorAll('[data-index]')].at(-1).dataset.index), start, scrollHeight: scroller.scrollHeight, scrollTop: scroller.scrollTop };
+  }, { mode, fraction });
 }
 
 async function verifyRenameDuringAssessment(name) {
@@ -188,6 +191,7 @@ async function verifyInteractions() {
   const openDocs = button(/^导入任务与法规搜索(?:\s+\d+)?$/);
   async function tap(locator) {
     await locator.scrollIntoViewIfNeeded();
+    await locator.waitFor({ state: 'visible' });
     const { x, y } = await locator.evaluate(el => {
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -223,6 +227,19 @@ async function verifyInteractions() {
         if (touch) await tap(openDocs); else await openDocs.click();
         await docs.waitFor();
         const search = docs.getByRole('button', { name: '全库搜索' });
+        const feedback = await search.evaluate(el => {
+          const control = document.querySelector('button.motion-control');
+          const controlStyle = getComputedStyle(control), tabStyle = getComputedStyle(el);
+          function timing(style) {
+            const properties = style.transitionProperty.split(', ');
+            const i = Math.max(0, properties.indexOf('background-color'));
+            const duration = style.transitionDuration.split(', '), easing = style.transitionTimingFunction.split(', ');
+            return { duration: duration[i % duration.length], curve: easing[i % easing.length] };
+          }
+          return { tab: timing(tabStyle), control: timing(controlStyle) };
+        });
+        assert.deepEqual(feedback.tab, feedback.control, '标签与同类控件的反馈节奏不同');
+        assert.equal(parseFloat(feedback.tab.duration), reducedMotion === 'reduce' ? 0 : 0.1);
         if (touch) await tap(search); else await search.click();
         await docs.getByPlaceholder('搜索条款编号或正文').fill('不存在的条款');
         await docs.getByRole('button', { name: '搜索', exact: true }).click();
@@ -250,7 +267,8 @@ async function verifyInteractions() {
         }
         await docs.getByRole('button', { name: '关闭文档工作区' }).click();
         await docs.waitFor({ state: 'hidden' });
-        matrix.push({ width, height, theme, reducedMotion, touch });
+        const workflows = await verifyWorkflows(page, touch ? tap : locator => locator.click(), { width, reducedMotion });
+        matrix.push({ width, height, theme, reducedMotion, touch, workflows, tabFeedback: feedback.tab });
       }
     }
   }
@@ -269,6 +287,31 @@ async function verifyInteractions() {
   assert.equal(await topic.inputValue(), '窄屏草稿保留');
   tests.push('手机切换工作区与详情，再恢复桌面宽度，保留未提交的培训草稿');
   await cdp.detach();
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(390, 844));
+  const nativeWindow = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  assert.deepEqual(nativeWindow, { width: 390, height: 844 }, 'Electron 窗口最小尺寸阻止进入手机布局');
+  assert(await page.getByRole('button', { name: '导航', exact: true }).isVisible());
+  assert(await page.getByRole('button', { name: '详情', exact: true }).isVisible());
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '原生窄窗口横向溢出');
+  const nativeTouch = await page.context().newCDPSession(page);
+  await nativeTouch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const nav = page.getByRole('button', { name: '导航', exact: true });
+  await nav.scrollIntoViewIfNeeded();
+  const point = await nav.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  });
+  await nativeTouch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await nativeTouch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.equal(await nav.getAttribute('aria-pressed'), 'true');
+  const switcher = page.getByRole('button', { name: '切换功能模块' });
+  await switcher.waitFor({ state: 'visible' });
+  await nativeTouch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await nativeTouch.detach();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
+  await page.waitForFunction(() => innerWidth === 1440 && innerHeight === 900);
+  tests.push('原生 Electron 窗口实际缩至 390×844，触控导航可达且无横向溢出');
 
 }
 
@@ -337,8 +380,24 @@ try {
     assert(measurements.scroll.p95ms <= measurements.idle.p50ms * 1.35 + 1, '滚动 P95 超出本机显示周期预算');
   }
   if (process.env.CV_MOTION_BASELINE !== '1') {
+    const budget = measurements.idle.p50ms * 1.35 + 1;
+    measurements.deepScroll = [];
+    for (const fraction of [0.5, 0.98]) {
+      const run = await sample('scroll', fraction);
+      assert(run.lastRenderedIndex > 1000 && run.visibleRows < 100 && run.scrollTop > run.start);
+      assert(run.p95ms <= budget, '条款深处滚动超出本机帧预算');
+      measurements.deepScroll.push(run);
+    }
     await verifyRenameDuringAssessment(fileName);
+    measurements.panels = await verifyPanels(page);
     await verifyInteractions();
+    await page.getByTitle('切换功能模块').click();
+    await page.getByRole('button', { name: '法规合规智能体检系统', exact: true }).click();
+    measurements.reportCharacters = await openLongReport(page);
+    measurements.reportScroll = await sample('report');
+    measurements.reportDeepScroll = await sample('report', 0.9);
+    assert(measurements.reportDeepScroll.start > 10000 && measurements.reportDeepScroll.p95ms <= budget, '长报告末段滚动超出本机帧预算');
+    assert(measurements.reportScroll.scrollTop >= 5700 && measurements.reportScroll.p95ms <= measurements.idle.p50ms * 1.35 + 1, '长报告滚动超出本机帧预算');
   }
   assert.deepEqual(errors, []);
   console.log(JSON.stringify(measurements));

@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelHandle } from 'react-resizable-panels';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelGroupHandle, type ImperativePanelHandle } from 'react-resizable-panels';
 import LeftPanel from './LeftPanel';
 import CenterPanel from './CenterPanel';
 import { useUIStore } from '../store/uiStore';
@@ -7,6 +7,8 @@ import { RiskLeftPanel, RiskCenterPanel, RiskRightPanel } from './RiskControlMod
 import { WorkPermitLeftPanel, WorkPermitCenterPanel, WorkPermitRightPanel } from './workpermit/WorkPermitModule';
 import { SafetyTrainingLeftPanel, SafetyTrainingCenterPanel, SafetyTrainingRightPanel } from './safety-training/SafetyTrainingModule';
 import DocumentWorkspace from './documents/DocumentWorkspace';
+import { useWorkspacePanelMotion } from './workspacePanelMotion';
+import './workspacePanelMotion.css';
 
 const RightPanel = lazy(() => import('./RightPanel'));
 const SettingsDialog = lazy(() => import('./SettingsDialog'));
@@ -37,24 +39,40 @@ function hiddenPanel(hidden: boolean) {
   return hidden ? { 'aria-hidden': true as const, inert: '' } : {};
 }
 
+function hasActiveDialog() {
+  return [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]')].some(dialog =>
+    !dialog.closest('[inert], [aria-hidden="true"], [hidden]')
+    && dialog.getClientRects().length > 0
+    && getComputedStyle(dialog).visibility === 'visible'
+  );
+}
+
 const PanelFallback = () => (
   <div className="h-full bg-bg-dark flex items-center justify-center">
     <div role="status" className="text-text-muted text-sm">加载中...</div>
   </div>
 );
 
-function DesktopSplitter({ side, collapsed, onToggle }: { side: Side; collapsed: boolean; onToggle: () => void }) {
+function DesktopSplitter({ side, collapsed, buttonRef, onToggle, onDragging }: {
+  side: Side;
+  collapsed: boolean;
+  buttonRef: React.RefObject<HTMLButtonElement>;
+  onToggle: () => void;
+  onDragging: (active: boolean) => void;
+}) {
   const isLeft = side === 'left';
   const label = isLeft ? '导航面板' : '信息面板';
   const shortcut = isLeft ? 'Ctrl+B' : 'Ctrl+Shift+B';
   return (
     <div className="workspace-splitter relative flex-shrink-0 h-full">
-      <PanelResizeHandle id={`workspace-resize-${side}`} className="workspace-resize cursor-col-resize" aria-label={`调整${label}尺寸`} />
+      <PanelResizeHandle id={`workspace-resize-${side}`} className="workspace-resize cursor-col-resize" aria-label={`调整${label}尺寸`} onDragging={onDragging} />
       <button
+        ref={buttonRef}
         type="button"
         onClick={onToggle}
         className="motion-control absolute top-1/2 -translate-y-1/2 z-20 w-5 h-8 flex items-center justify-center rounded-full bg-bg-card/80 border border-border text-text-muted hover:text-accent-primary hover:border-accent-primary/40 shadow-sm"
-        style={{ [(isLeft === collapsed) ? 'left' : 'right']: -10 }}
+        style={{ [isLeft ? 'left' : 'right']: 0 }}
+        data-workspace-toggle={side}
         aria-expanded={!collapsed}
         aria-controls={panelIds[side]}
         title={`${collapsed ? '展开' : '隐藏'}${label} (${shortcut})`}
@@ -84,9 +102,30 @@ const MainLayout: React.FC = () => {
   const navigationButton = useRef<HTMLButtonElement>(null);
   const workspaceButton = useRef<HTMLButtonElement>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const leftToggleButton = useRef<HTMLButtonElement>(null);
+  const rightToggleButton = useRef<HTMLButtonElement>(null);
+  const groupContainer = useRef<HTMLDivElement>(null);
+  const groupHandle = useRef<ImperativePanelGroupHandle>(null);
   const leftPanelRef = useRef<ImperativePanelHandle>(null);
   const rightPanelRef = useRef<ImperativePanelHandle>(null);
+  const { onLayout, onDragging, runWithMotion } = useWorkspacePanelMotion(groupContainer, groupHandle, compact);
   const [Left, Center, Right] = workspaceComponents[activeModule];
+
+  const toggleDesktopPanel = useCallback((side: Side) => {
+    const panel = side === 'left' ? leftPanelRef.current : rightPanelRef.current;
+    if (!panel) return;
+    const expanding = panel.isCollapsed();
+    runWithMotion(expanding ? 'enter' : 'exit', () => {
+      if (expanding) panel.expand();
+      else {
+        if (document.getElementById(panelIds[side])?.contains(document.activeElement)) {
+          const button = side === 'left' ? leftToggleButton : rightToggleButton;
+          button.current?.focus({ preventScroll: true });
+        }
+        panel.collapse();
+      }
+    });
+  }, [runWithMotion]);
 
   useLayoutEffect(() => {
     const panel = leftPanelRef.current;
@@ -130,23 +169,23 @@ const MainLayout: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
-      if (event.key === ',') {
-        event.preventDefault();
-        setShowSettings(true);
-      }
-      if (event.key.toLowerCase() !== 'b' || event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (event.key !== ',' && event.key.toLowerCase() !== 'b') return;
       event.preventDefault();
+      if (hasActiveDialog()) return;
+      if (event.key === ',') {
+        setShowSettings(true);
+        return;
+      }
+      const side = event.shiftKey ? 'right' : 'left';
       if (compact) {
-        const side = event.shiftKey ? 'right' : 'left';
         setCompactSide(compactSide === side ? null : side);
         const button = compactSide === side ? workspaceButton : side === 'left' ? navigationButton : detailsButton;
         button.current?.focus();
-      } else if (event.shiftKey) toggleRightPanel();
-      else toggleLeftPanel();
+      } else toggleDesktopPanel(side);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [compact, compactSide, toggleLeftPanel, toggleRightPanel, setShowSettings]);
+  }, [compact, compactSide, toggleDesktopPanel, setShowSettings]);
 
   const compactButton = 'motion-control min-h-10 px-2 rounded-lg text-sm font-medium text-text-muted hover:bg-bg-hover hover:text-text-primary aria-pressed:bg-bg-active aria-pressed:text-text-heading';
 
@@ -167,8 +206,8 @@ const MainLayout: React.FC = () => {
         <button type="button" className={`ml-auto ${compactButton}`} onClick={() => setShowSettings(true)}>设置</button>
       </nav>
 
-      <div className="min-h-0 flex-1">
-        <PanelGroup direction="horizontal" autoSaveId="compliance-vault-layout" className="relative">
+      <div ref={groupContainer} className="min-h-0 flex-1">
+        <PanelGroup ref={groupHandle} direction="horizontal" autoSaveId="compliance-vault-layout" onLayout={onLayout} className="relative">
           <Panel
             ref={leftPanelRef}
             className="workspace-side workspace-panel"
@@ -181,11 +220,11 @@ const MainLayout: React.FC = () => {
             onCollapse={() => { if (!useUIStore.getState().leftPanelCollapsed) toggleLeftPanel(); }}
             onExpand={() => { if (useUIStore.getState().leftPanelCollapsed) toggleLeftPanel(); }}
           >
-            <section id={panelIds.left} aria-label="导航" className="h-full">
+            <section id={panelIds.left} aria-label="导航" className="workspace-panel-body h-full">
               <Left />
             </section>
           </Panel>
-          <DesktopSplitter side="left" collapsed={leftPanelCollapsed} onToggle={toggleLeftPanel} />
+          <DesktopSplitter side="left" collapsed={leftPanelCollapsed} buttonRef={leftToggleButton} onToggle={() => toggleDesktopPanel('left')} onDragging={onDragging} />
 
           <Panel
             className="workspace-center workspace-panel"
@@ -194,12 +233,12 @@ const MainLayout: React.FC = () => {
             defaultSize={48}
             minSize={30}
           >
-            <main id={panelIds.center} aria-label="工作区" className="h-full" tabIndex={-1}>
+            <main id={panelIds.center} aria-label="工作区" className="workspace-panel-body h-full" tabIndex={-1}>
               <Center />
             </main>
           </Panel>
 
-          <DesktopSplitter side="right" collapsed={rightPanelCollapsed} onToggle={toggleRightPanel} />
+          <DesktopSplitter side="right" collapsed={rightPanelCollapsed} buttonRef={rightToggleButton} onToggle={() => toggleDesktopPanel('right')} onDragging={onDragging} />
           <Panel
             ref={rightPanelRef}
             className="workspace-side workspace-panel"
@@ -212,7 +251,7 @@ const MainLayout: React.FC = () => {
             onCollapse={() => { if (!useUIStore.getState().rightPanelCollapsed) toggleRightPanel(); }}
             onExpand={() => { if (useUIStore.getState().rightPanelCollapsed) toggleRightPanel(); }}
           >
-            <section id={panelIds.right} aria-label="详情" className="h-full">
+            <section id={panelIds.right} aria-label="详情" className="workspace-panel-body h-full">
               <Suspense fallback={<PanelFallback />}>
                 <Right />
               </Suspense>

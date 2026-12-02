@@ -2,7 +2,7 @@
 
 **面向企业 EHS 管理的本地桌面工作台。** 将法规原文、条款评价、版本复核、风险分级、隐患整改、危险作业许可和安全培训放在同一个企业资料库中。
 
-[v1.1.1 正式版](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.1) · [快速开始](#快速开始) · [功能说明](#功能说明) · [数据与备份](#数据与备份) · [开发与验证](#开发与验证)
+[v1.1.3 正式版](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.3) · [快速开始](#快速开始) · [功能说明](#功能说明) · [数据与备份](#数据与备份) · [开发与验证](#开发与验证)
 
 ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌面端确认法规入库、采纳建议、复查整改和审核作业票。法规与业务记录按企业保存。日常录入、离线 OCR、检索、人工评价、版本比较和报告导出可以在本机完成。需要外部 AI 的环节由用户在设置中配置并启用。
 
@@ -10,11 +10,11 @@ ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌�
 
 ### Windows 安装
 
-[下载 ComplianceVault 1.1.1 Windows x64 安装包](https://github.com/skyverse-han/ComplianceVault/releases/download/v1.1.1/ComplianceVault-1.1.1-Windows-x64-Setup.exe)
+[下载 ComplianceVault 1.1.3 Windows x64 安装包](https://github.com/skyverse-han/ComplianceVault/releases/download/v1.1.3/ComplianceVault-1.1.3-Windows-x64-Setup.exe)
 
 安装包是 Windows x64 的 NSIS `.exe`，按当前用户安装。登录有该仓库访问权限的 GitHub 账号，下载并运行安装器。安装后从开始菜单打开 **EHS management system**，首次使用时创建企业或选择已有企业。
 
-- 发布源码为 [`v1.1.1` 标签](https://github.com/skyverse-han/ComplianceVault/tree/v1.1.1)。
+- 发布源码为 [`v1.1.3` 标签](https://github.com/skyverse-han/ComplianceVault/tree/v1.1.3)。
 - 安装包的大小与 SHA-256 见该版本的 GitHub Release。
 - 该安装包未作 Authenticode 代码签名。
 
@@ -25,7 +25,7 @@ ComplianceVault 使用 Electron、React、TypeScript 和 SQLite。用户在桌�
 ```powershell
 git clone https://github.com/skyverse-han/ComplianceVault.git
 cd ComplianceVault
-git checkout v1.1.1
+git checkout v1.1.3
 npm ci
 npm run dev
 ```
@@ -193,4 +193,4 @@ Electron 主进程 / 企业会话门禁 / 业务服务
 | [src/domain](src/domain)、[src/reasoning](src/reasoning)、[src/templates](src/templates) | 评价口径、推理实现、模型接入配置与报告模板。 |
 | [scripts](scripts) 与 [docs](docs) | 源码端到端验证、演练样本说明、阶段验收与路线图。 |
 
-更详细的维护说明见 [AGENTS.md](AGENTS.md) 和 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.1 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.1) 获取。
+更详细的维护说明见 [AGENTS.md](AGENTS.md) 和 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.3 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.3) 获取。

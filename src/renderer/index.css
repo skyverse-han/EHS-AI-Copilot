@@ -177,15 +177,18 @@ code {
 .motion-number {
   font-variant-numeric: tabular-nums;
 }
-.motion-control {
+.motion-control,
+.document-tab {
   transition: background-color var(--motion-press) ease, color var(--motion-press) ease,
     border-color var(--motion-press) ease, opacity var(--motion-press) ease,
     scale var(--motion-press) var(--motion-ease);
 }
-.motion-control:active:not(:disabled) {
+.motion-control:active:not(:disabled),
+.document-tab:active:not(:disabled) {
   scale: 0.97;
 }
 .motion-control:focus-visible,
+.document-tab:focus-visible,
 .motion-field:focus-visible,
 .workspace-resize:focus-visible {
   outline: 2px solid var(--accent-primary);
@@ -286,7 +289,8 @@ code {
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .motion-control:active:not(:disabled) {
+  .motion-control:active:not(:disabled),
+  .document-tab:active:not(:disabled) {
     scale: none;
   }
 }
@@ -329,14 +333,9 @@ code {
   box-shadow: 0 0 0 2px var(--bg-darkest), 0 0 0 4px var(--accent-primary);
 }
 
-/* Article highlight animation for gravity navigation */
-@keyframes glow-highlight {
-  0%   { box-shadow: 0 0 0 2px var(--accent-primary), 0 0 16px rgba(217,119,87,0.5); }
-  60%  { box-shadow: 0 0 0 2px var(--accent-primary), 0 0 16px rgba(217,119,87,0.5); }
-  100% { box-shadow: 0 0 0 0px transparent, 0 0 0px transparent; }
-}
-.animate-glow-highlight {
-  animation: glow-highlight 2.5s ease-out forwards;
+/* 定位提示使用条款行已有的边框，不改变行高。 */
+.article-row[data-located="true"] {
+  border-color: var(--accent-primary);
 }
 
 /* Report content rendering */

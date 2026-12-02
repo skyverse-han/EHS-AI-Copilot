@@ -1,6 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useRemediationStore } from '../../store/remediationStore';
 import type { CreateRemediationInput } from '../../contracts/remediation';
+import { captureCompanySession, isCompanySessionCurrent } from '../../renderer/api/companySession';
+import { toast } from '../ui/Toast';
 
 const fields = {
     title: '工单标题',
@@ -53,6 +55,7 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
             ref={formRef}
             role="dialog"
             aria-label="创建整改工单"
+            aria-busy={busy || undefined}
             aria-hidden={closing || undefined}
             data-presence={closing ? 'exiting' : 'visible'}
             {...(closing ? { inert: '' } : undefined)}
@@ -61,12 +64,16 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
                 if (event.key !== 'Escape') return;
                 event.preventDefault();
                 event.stopPropagation();
-                setClosing(true);
+                if (!useRemediationStore.getState().busy) setClosing(true);
             }}
             onSubmit={async event => {
                 event.preventDefault();
-                if (closing || busy) return;
-                if (await create({ ...form, requestId, sourceKind, sourceId }) && mounted.current) setClosing(true);
+                if (closing || useRemediationStore.getState().busy) return;
+                const session = captureCompanySession();
+                if (await create({ ...form, requestId, sourceKind, sourceId }) && mounted.current && isCompanySessionCurrent(session)) {
+                    toast('整改工单已创建', 'success');
+                    setClosing(true);
+                }
             }}
         >
             <h3 className="font-semibold text-text-heading">创建整改工单</h3>
@@ -74,6 +81,7 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
                 <label className="block" key={key}>{fields[key]}
                     <input
                         required
+                        disabled={busy}
                         aria-label={fields[key]}
                         className="block w-full bg-bg-card border border-border rounded p-2"
                         type={key === 'deadline' ? 'date' : 'text'}
@@ -86,7 +94,7 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
             {error && <p role="alert" className="motion-feedback text-danger">{error}</p>}
             <div className="flex flex-wrap gap-2">
                 <button className="motion-control min-h-10 rounded bg-accent-primary px-4 text-white enabled:hover:bg-accent-primary/90 disabled:opacity-50" disabled={busy}>创建工单</button>
-                <button className="motion-control min-h-10 rounded border border-border px-4 hover:bg-bg-hover" type="button" onClick={() => setClosing(true)}>取消</button>
+                <button className="motion-control min-h-10 rounded border border-border px-4 enabled:hover:bg-bg-hover disabled:opacity-50" disabled={busy} type="button" onClick={() => setClosing(true)}>取消</button>
             </div>
         </form>
     );

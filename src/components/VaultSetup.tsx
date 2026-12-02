@@ -28,8 +28,11 @@ const VaultSetup: React.FC = () => {
 
   const handleContinue = async () => {
     if (!vaultPath) return;
-    await saveSettings({ vaultPath });
-    navigate('/');
+    try {
+      if (await saveSettings({ vaultPath })) navigate('/');
+    } catch (error) {
+      console.error('保存存储路径失败:', error);
+    }
   };
 
   return (

@@ -1,0 +1,31 @@
+@media (min-width: 1100px) {
+  /* 让手柄的实际命中目标覆盖原生拖动热区，以便按下时交接当前栏宽。 */
+  [data-panel-group]:has(> .workspace-panel[data-panel-motion]) .workspace-resize::before {
+    content: '';
+    position: absolute;
+    inset: 0 calc(0px - var(--workspace-resize-hit-margin, 5px));
+  }
+
+  @media (pointer: coarse) {
+    .workspace-resize {
+      --workspace-resize-hit-margin: 15px;
+    }
+  }
+
+  .workspace-panel[data-panel-motion] {
+    display: flex;
+  }
+
+  .workspace-panel[data-panel-motion][aria-hidden="true"] {
+    visibility: visible;
+  }
+
+  .workspace-panel[data-panel-motion] > .workspace-panel-body {
+    flex: none;
+    width: var(--workspace-panel-body-width);
+  }
+
+  .workspace-panel[data-panel-motion]:last-child {
+    justify-content: flex-end;
+  }
+}

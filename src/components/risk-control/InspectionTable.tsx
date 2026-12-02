@@ -1,10 +1,13 @@
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import RecordInspection from '../remediation/RecordInspection';
-import React, { useState, useLayoutEffect, useRef } from 'react';
+import React, { useState } from 'react';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
 import { useDualPreventionStore, type InspectionItem, type RiskItem } from '../../store/dualPreventionStore';
 import RiskFollowupCandidatePanel from './RiskFollowupCandidatePanel';
-import { followupSelectClass, RiskFollowupSelection } from './RiskFollowupSelection';
+import { followupSelectClass, RiskFollowupSelection, useFollowupScope } from './RiskFollowupSelection';
 import { useFollowupMutation, useFollowupRows } from './useFollowupRows';
+import { RiskExportButton } from './RiskExportButton';
 
 // 排查频次配置
 const FREQUENCY_LEVELS = [
@@ -31,62 +34,14 @@ interface InspectionTableProps {
 const InspectionTable: React.FC<InspectionTableProps> = ({ onNext, onPrev }) => {
   const { exportInspectionExcel, exportPdfReport } = useDualPreventionStore();
 
-  const [exportBusy, setExportBusy] = useState(false);
-  const handleExportExcel = async () => {
-    if (exportBusy) return;
-    setExportBusy(true);
-    try {
-      const path = await exportInspectionExcel();
-      if (path) alert(`已导出：${path}`);
-    } catch (error) {
-      alert(`导出失败：${error.message}`);
-    } finally {
-      setExportBusy(false);
-    }
-  };
-
-  // 导出PDF报告
-  const [pdfBusy, setPdfBusy] = useState(false);
-  const pdfPending = useRef(false);
-  const pdfMounted = useRef(false);
-  useLayoutEffect(() => {
-    pdfMounted.current = true;
-    return () => { pdfMounted.current = false; };
-  }, []);
-
-  const handleExportPdf = async () => {
-    if (pdfPending.current) return;
-    pdfPending.current = true;
-    setPdfBusy(true);
-    try {
-      const path = await exportPdfReport();
-      if (pdfMounted.current && path) alert(`已导出：${path}`);
-    } catch (error: any) {
-      if (pdfMounted.current) alert(`导出失败：${error.message}`);
-    } finally {
-      pdfPending.current = false;
-      if (pdfMounted.current) setPdfBusy(false);
-    }
-  };
+  const exportButtonClass = 'px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
     <div className="max-w-6xl mx-auto p-6">
       <h2 className="text-2xl font-bold text-text-heading mb-6">隐患排查表生成</h2>
       <div className="flex flex-wrap gap-2 mb-4">
-        <button
-          onClick={handleExportExcel}
-          disabled={exportBusy}
-          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          导出企业隐患排查表 XLSX
-        </button>
-        <button
-          onClick={handleExportPdf}
-          disabled={pdfBusy}
-          className="px-4 py-2 border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          导出PDF报告
-        </button>
+        <RiskExportButton label="导出企业隐患排查表 XLSX" exportFile={exportInspectionExcel} className={exportButtonClass} />
+        <RiskExportButton label="导出PDF报告" exportFile={exportPdfReport} className={exportButtonClass} />
       </div>
 
       <RiskFollowupSelection>
@@ -129,6 +84,8 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
   const sourceMeasure = sourceMeasures.rows.find(measure => measure.id === sourceMeasureId);
   const [activeFrequency, setActiveFrequency] = useState<string>('daily');
   const [newItem, setNewItem] = useState(emptyItem);
+  const captureScope = useFollowupScope();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; isCurrent: () => boolean } | null>(null);
 
   const getFrequencyConfig = (frequency: string) => {
     return FREQUENCY_LEVELS.find(f => f.value === frequency) || FREQUENCY_LEVELS[0];
@@ -152,15 +109,17 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
     };
 
     await mutation.run(() => addInspectionItem(item), () => {
+      toast('排查项已保存', 'success');
       setNewItem(current => current === newItem ? emptyItem : current);
       setActiveFrequency(item.frequency);
     });
   };
 
-  const handleDeleteItem = async (id: number) => {
-    if (window.confirm('确定要删除这条排查项吗？')) {
-      await mutation.run(() => deleteInspectionItem(id));
-    }
+  const handleDeleteItem = () => {
+    if (!deleteTarget?.isCurrent() || mutation.busy) return;
+    const { id } = deleteTarget;
+    setDeleteTarget(null);
+    void mutation.run(() => deleteInspectionItem(id));
   };
 
   // 按频次分组排查项
@@ -221,6 +180,8 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         </p>
       )}
       {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
+      <ConfirmDialog open={!!deleteTarget} title="删除排查项" message="确定要删除这条排查项吗？" confirmText="删除"
+        onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteItem} />
 
       {/* 统计卡片 */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5.5rem),1fr))] gap-3 mb-6">
@@ -297,7 +258,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
                         )}
                       </div>
                       <button
-                        onClick={() => handleDeleteItem(item.id!)}
+                        onClick={() => setDeleteTarget({ id: item.id!, isCurrent: captureScope() })}
                         disabled={mutation.busy}
                         aria-label="删除排查项"
                         className="p-1 text-text-muted hover:text-red-500 transition-colors"

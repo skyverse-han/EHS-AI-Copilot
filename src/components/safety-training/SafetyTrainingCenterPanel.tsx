@@ -3,6 +3,8 @@ import { captureCompanySession, isCompanySessionCurrent } from '../../renderer/a
 import React, { useState } from 'react';
 import { nextTrainingStage, useSafetyTrainingStore } from '../../store/safetyTrainingStore';
 import { TrainingJobInput, TrainingAudience, TrainingDuration, Stage3Output, OutlineChapter } from '../../types';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
 
 // ==================== 常量 ====================
 
@@ -32,10 +34,11 @@ const DURATION_OPTIONS: { value: TrainingDuration; label: string }[] = [
 const SafetyTrainingCenterPanel: React.FC = () => {
   const job = useSafetyTrainingStore(s => s.currentJob);
   const draftRevision = useSafetyTrainingStore(s => s.draftRevision);
-  return <TrainingContent key={job ? job.id + ':' + (job.outlineRevision ?? 0) : 'draft:' + draftRevision} />;
+  const operation = useBusinessOperation(() => useSafetyTrainingStore.getState().currentJob?.id === job?.id);
+  return <TrainingContent key={job ? job.id + ':' + (job.outlineRevision ?? 0) : 'draft:' + draftRevision} run={operation.run} />;
 };
 
-const TrainingContent: React.FC = () => {
+const TrainingContent: React.FC<{ run: ReturnType<typeof useBusinessOperation>['run'] }> = ({ run }) => {
   const currentJob = useSafetyTrainingStore(s => s.currentJob);
   const activeChapter = useSafetyTrainingStore(s => s.activeChapter);
   const isLoading = useSafetyTrainingStore(s => s.isLoading);
@@ -215,9 +218,12 @@ const TrainingContent: React.FC = () => {
                   <div className="flex gap-2">
                     <button
                       disabled={isLoading}
-                      onClick={async () => {
-                        if (await updateStage3Output(currentJob.id, editingOutline)) setEditingOutline(null);
-                      }}
+                      onClick={() => run(async isCurrent => {
+                        if (await updateStage3Output(currentJob.id, editingOutline) && isCurrent()) {
+                          toast('培训大纲已保存', 'success');
+                          setEditingOutline(null);
+                        }
+                      })}
                       className="px-3 py-1.5 text-xs bg-accent-purple/20 text-accent-purple rounded-lg hover:bg-accent-purple/30 motion-control"
                     >
                       保存修改
@@ -286,6 +292,14 @@ const TrainingContent: React.FC = () => {
           {canProceed && (
             <ContinueButton
               onClick={() => {
+                if (nextStage === 5) {
+                  void run(async isCurrent => {
+                    await runStage(currentJob.id, 5);
+                    const path = useSafetyTrainingStore.getState().currentJob?.stage5Outputs?.packagePath;
+                    if (path && isCurrent()) toast(`已导出：${path}`, 'success');
+                  });
+                  return;
+                }
                 if (nextStage !== 2) { void runStage(currentJob.id, nextStage); return; }
                 const session = captureCompanySession();
                 const jobId = currentJob.id;
