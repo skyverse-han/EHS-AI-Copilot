@@ -9,6 +9,7 @@ import CategoryBadge from './CategoryBadge';
 import FileInfoEditDialog from './FileInfoEditDialog';
 import ReportRenderer from './ReportRenderer';
 import { StatusBadge, toast } from './ui';
+import { useBusinessOperation } from './ui/useBusinessOperation';
 import {
   captureCompanySession,
   getCompanyScopedAPI,
@@ -41,6 +42,7 @@ const CenterPanel: React.FC = () => {
   const [showEditDialog, setShowEditDialog] = useState(false);
   const assessmentRequest = useRef(0);
   const detailRequest = useRef(0);
+  const exportOperation = useBusinessOperation();
 
   const activeTab = openTabs.find(t => t.id === activeTabId);
   const activeReportId = activeTab?.type === 'report' ? activeTab.reportId : undefined;
@@ -148,27 +150,18 @@ const CenterPanel: React.FC = () => {
     }
   }, [batchUpdateStatus]);
 
-  const handleExportExcel = useCallback(async () => {
+  const handleExportExcel = () => {
     if (!currentFile) return;
-    const token = captureCompanySession();
-    if (!token.companyId) return;
-    const api = getCompanyScopedAPI(window.electronAPI, token);
-    if (!api) return;
-    try {
-      const result = await api.exportArticlesExcel(currentFile.id);
-      if (!isCompanySessionCurrent(token)) return;
-      if (result && !result.success && result.error !== '用户取消' && result.code !== 'USER_CANCELED') {
-        await api.showMessageBox({
-          type: 'error',
-          title: '导出失败',
-          message: result.error || '导出 Excel 失败',
-        });
+    void exportOperation.run(async (isCurrent, token) => {
+      try {
+        const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+        await api.exportArticlesExcel(currentFile.id);
+      } catch (error) {
+        if (!isCurrent() || error instanceof StaleCompanySessionError) return;
+        toast(`条款导出失败：${error instanceof Error ? error.message : '请重试'}`, 'error');
       }
-    } catch (error) {
-      if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      console.error('导出Excel失败:', error);
-    }
-  }, [currentFile]);
+    });
+  };
 
   const handleArticleExpand = useCallback((articleId: string | null) => {
     setActiveArticle(articleId).catch(err => {
@@ -365,6 +358,7 @@ const CenterPanel: React.FC = () => {
                 onAddArticle={handleAddArticle}
                 onBatchUpdateStatus={handleBatchUpdateStatus}
                 onExportExcel={handleExportExcel}
+                exportingExcel={exportOperation.busy}
                 onArticleExpand={handleArticleExpand}
                 scrollToArticleId={scrollToArticleId}
               />

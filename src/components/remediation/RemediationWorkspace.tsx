@@ -1,10 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useRemediationStore } from '../../store/remediationStore';
-import { useCompanyStore } from '../../store/companyStore';
 import { useSafetyTrainingStore } from '../../store/safetyTrainingStore';
 import CreateOrder from './CreateOrder';
 import type { RemediationOrderSummary } from '../../contracts/remediation';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
+import { captureCompanySession, getSessionEpoch, isCompanySessionCurrent, subscribeCompanySession } from '../../renderer/api/companySession';
+import type { SessionToken } from '../../renderer/api/companySession';
 const actionLabels = { create: '创建工单', start: '开始整改', add_evidence: '添加证据', submit: '提交复查', return: '退回整改', close: '通过并关闭', remove_evidence: '移除证据' };
 const labels = { open: '待整改', in_progress: '整改中', pending_review: '待复查', closed: '已关闭' };
 type QueueFilter = 'all' | 'review' | 'upcoming' | 'overdue';
@@ -32,7 +36,10 @@ export function buildRemediationQueues(orders: RemediationOrderSummary[], now = 
     queues.overdue.sort(byDeadline);
     return queues;
 }
-export default function RemediationWorkspace() { const company = useCompanyStore(s => s.activeCompany?.id); return <Workspace key={company || 'none'}/>; }
+export default function RemediationWorkspace() {
+    const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+    return <Workspace key={epoch} />;
+}
 function Workspace() {
     const s = useRemediationStore();
     const [filter, setFilter] = useState<QueueFilter>('all');
@@ -41,10 +48,32 @@ function Workspace() {
     const [source, setSource] = useState<string | null>(null);
     const [actor, setActor] = useState('');
     const [note, setNote] = useState('');
+    const [deleteTarget, setDeleteTarget] = useState<{ id: string; orderId: string; fileName: string; session: SessionToken } | null>(null);
+    const operation = useBusinessOperation();
     useEffect(() => { void s.load(); }, []);
     const o = s.selected;
-    const download = async (id: string) => { const data = await s.read(id); if (!data)
-        return; const url = URL.createObjectURL(new Blob([new Uint8Array(data.bytes)])); const a = document.createElement('a'); a.href = url; a.download = data.fileName; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+    const activeDeleteTarget = deleteTarget?.orderId === o?.id ? deleteTarget : null;
+    const download = (id: string, orderId: string) => operation.run(async isCurrent => {
+        if (useRemediationStore.getState().busy) return;
+        const data = await s.read(id);
+        if (!data || !isCurrent() || useRemediationStore.getState().selectedId !== orderId) return;
+        const url = URL.createObjectURL(new Blob([new Uint8Array(data.bytes)]));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = data.fileName;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast(`已发起下载：${data.fileName}`, 'success');
+    }, '下载失败');
+
+    const remove = () => {
+        if (!activeDeleteTarget || !isCompanySessionCurrent(activeDeleteTarget.session) || operation.busy) return;
+        const { id, orderId } = activeDeleteTarget;
+        const state = useRemediationStore.getState();
+        if (state.busy || state.selectedId !== orderId) return;
+        setDeleteTarget(null);
+        void operation.run(() => s.remove(id).then(() => undefined));
+    };
     return <section className="p-4 sm:p-5 space-y-4 text-text-primary [container-type:inline-size]">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg">检查与整改</h2>
@@ -52,7 +81,10 @@ function Workspace() {
                 disabled={s.busy} onClick={() => void s.load()}>刷新</button>
         </div>
         {s.busy && <p role="status" className="motion-feedback text-sm text-text-secondary">正在处理整改数据…</p>}
-        {s.error && <p role="alert" className="motion-feedback text-danger">{s.error}</p>}
+        {(operation.error || s.error) && <p role="alert" className="motion-feedback text-danger">{operation.error || s.error}</p>}
+        <ConfirmDialog open={!!activeDeleteTarget} title="移除整改附件"
+            message={`确定移除附件“${activeDeleteTarget?.fileName ?? ''}”？`} confirmText="移除"
+            onCancel={() => setDeleteTarget(null)} onConfirm={remove} />
         <h3>检查发现</h3>{s.executions.map(execution => (
             <div key={execution.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2">
                 <span className="min-w-0 break-words">
@@ -77,7 +109,7 @@ function Workspace() {
             {queues[filter].length === 0 && <p role="status" className="p-3 text-text-muted">{filter === 'all' ? '暂无整改工单' : `暂无${queueLabels[filter]}工单`}</p>}
             {queues[filter].map(x => <button type="button" aria-pressed={s.selectedId === x.id}
                 className="motion-control block w-full rounded border border-border p-3 text-left hover:bg-bg-hover aria-pressed:border-accent-primary aria-pressed:bg-accent-primary/10"
-                key={x.id} onClick={() => { setActor(''); setNote(''); void s.select(x.id); }}>
+                key={x.id} onClick={() => { setActor(''); setNote(''); setDeleteTarget(null); operation.clearError(); void s.select(x.id); }}>
                 <span className="block break-words">{x.title} · {labels[x.status]}{isOverdue(x.deadline, x.status) && ' · 已逾期'}</span>
                 <span className="block mt-1 text-sm text-text-muted">截止日期：{x.deadline || '未设置'}</span>
                 <span className="block text-sm text-text-muted break-words">负责人：{x.responsiblePerson}</span>
@@ -87,11 +119,21 @@ function Workspace() {
             onClick={() => useSafetyTrainingStore.getState().setPrefill({
                 source: { kind: 'remediation', id: o.id }, topic: `${o.title}安全培训`,
             })}>发起安全培训</button>
-        <p>{o.description}</p><p>负责人：{o.responsiblePerson} · 期限：{o.deadline}</p><p>方案：{o.plan}</p><h4>来源快照</h4><p>{o.sourceSnapshot.title}</p><p className="whitespace-pre-wrap break-words">{o.sourceSnapshot.content}</p><h4>附件</h4>{o.evidence.map(e => <div key={e.id}><button onClick={() => void download(e.id)}>{e.fileName} ({e.byteSize}字节)</button> · {e.note}{['open', 'in_progress'].includes(o.status) && <button disabled={s.busy} onClick={() => void s.remove(e.id)}>移除</button>}</div>)}{['open', 'in_progress'].includes(o.status) && <label>添加证据（最多20MB）<input type="file" className="block max-w-full" disabled={s.busy} onChange={async (event) => {
+        <p>{o.description}</p><p>负责人：{o.responsiblePerson} · 期限：{o.deadline}</p><p>方案：{o.plan}</p><h4>来源快照</h4><p>{o.sourceSnapshot.title}</p><p className="whitespace-pre-wrap break-words">{o.sourceSnapshot.content}</p>
+        <h4>附件</h4>
+        {o.evidence.map(e => <div key={e.id}>
+            <button disabled={s.busy || operation.busy} onClick={() => void download(e.id, o.id)}>{e.fileName} ({e.byteSize}字节)</button> · {e.note}
+            {['open', 'in_progress'].includes(o.status) && <button disabled={s.busy || operation.busy}
+                aria-label={`移除附件 ${e.fileName}`} onClick={() => setDeleteTarget({ id: e.id, orderId: o.id, fileName: e.fileName, session: captureCompanySession() })}>移除</button>}
+        </div>)}
+        {['open', 'in_progress'].includes(o.status) && <label>添加证据（最多20MB）<input type="file" className="block max-w-full" disabled={s.busy || operation.busy} onChange={(event) => {
             const input = event.currentTarget;
             const file = input.files?.[0];
-            if (file) await s.attach(file, note);
+            if (!file || useRemediationStore.getState().busy) return;
             input.value = '';
+            void operation.run(async isCurrent => {
+                if (await s.attach(file, note) && isCurrent()) toast('整改证据已保存', 'success');
+            });
         }}/></label>}{o.status !== 'closed' && <><label className="block">{o.status === 'pending_review' ? '复查人' : '操作人'}<input aria-label="操作人" value={actor} onChange={e => setActor(e.target.value)} className="block bg-bg-card border border-border"/></label><label className="block">完成／复查说明<textarea aria-label="操作说明" value={note} onChange={e => setNote(e.target.value)} className="block w-full bg-bg-card border border-border"/></label></>}{(o.status === 'open' ? ['start'] : o.status === 'in_progress' ? ['submit'] : o.status === 'pending_review' ? ['close', 'return'] : []).map((a: 'start' | 'submit' | 'close' | 'return') => <button className="motion-content motion-control mr-3 min-h-10 border border-border rounded px-2 hover:bg-bg-hover disabled:opacity-50" key={a} disabled={s.busy || !actor.trim() || (a !== 'start' && !note.trim()) || (a === 'submit' && !o.evidence.length)} onClick={async () => { if (await s.transition(a, actor, note))
         setNote(''); }}>{{ start: '开始整改', submit: '提交复查', close: '通过并关闭', return: '退回整改' }[a]}</button>)}<h4>操作历史</h4>{o.events.map(e => <p key={e.id}>{new Date(e.createdAt).toLocaleString()} · {e.actor} · {actionLabels[e.action] || e.action} · {e.note}</p>)}<p className="text-xs text-text-muted">关闭工单不会自动变更法规合规评价。</p></div>}</div></section>;
 }

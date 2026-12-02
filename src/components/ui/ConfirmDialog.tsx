@@ -31,7 +31,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         <h3 id={titleId} className="text-base font-semibold text-text-heading">{title}</h3>
       </div>
       <div className="p-5">
-        <p id={messageId} className="text-sm text-text-secondary leading-relaxed">{message}</p>
+        <p id={messageId} className="whitespace-pre-line break-words text-sm text-text-secondary leading-relaxed">{message}</p>
       </div>
       <div className="p-5 border-t border-border flex justify-end gap-2">
         <button type="button" data-dialog-autofocus onClick={onCancel} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">

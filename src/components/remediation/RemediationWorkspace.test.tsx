@@ -3,7 +3,7 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import RemediationWorkspace, { buildRemediationQueues, isOverdue } from './RemediationWorkspace';
 import { useRemediationStore } from '../../store/remediationStore';
-import { useCompanyStore } from '../../store/companyStore';
+import { applyCompanySession, getCurrentCompanySession } from '../../renderer/api/companySession';
 import type { RemediationOrder } from '../../contracts/remediation';
 
 const order = (id: string, deadline: string, status: RemediationOrder['status'] = 'open') => ({
@@ -26,10 +26,11 @@ it('用本地日历日期跨月筛选，排除关闭项并稳定排序，不改�
     expect(buildRemediationQueues([order('跨年', '2027-01-04')], new Date(2026, 11, 28)).upcoming).toHaveLength(1);
 });
 
-it('筛选更新数量和空提示，关闭后保留详情，切换企业重置筛选', async () => {
+it.each([['切换企业', 'other-company'], ['恢复同一企业', 'remediation-company']])('%s重置筛选并重新加载，关闭工单时保留当前详情', async (_, nextCompanyId) => {
     vi.useFakeTimers(); vi.setSystemTime(new Date(2026, 10, 19, 23, 30));
+    const revision = getCurrentCompanySession().revision + 1;
+    await applyCompanySession({ companyId: 'remediation-company', revision });
     const current = order('需要复查', '2026-11-19', 'pending_review');
-    const initialCompany = useCompanyStore.getState().activeCompany;
     const originalLoad = useRemediationStore.getState().load;
     const originalSelect = useRemediationStore.getState().select;
     const originalTransition = useRemediationStore.getState().transition;
@@ -53,11 +54,13 @@ it('筛选更新数量和空提示，关闭后保留详情，切换企业重置�
         expect(screen.getByRole('button', { name: /^待复查（0）/ })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: /^即将到期（0）/ })).toBeInTheDocument();
         expect(screen.getByText('暂无待复查工单')).toBeInTheDocument();
-        act(() => useCompanyStore.setState({ activeCompany: { id: 'other-company' } as any }));
+        await act(async () => { await applyCompanySession({ companyId: nextCompanyId, revision: revision + 1 }); });
         expect(screen.getByRole('button', { name: /^全部/ })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.queryByRole('heading', { name: '需要复查 · 已关闭' })).not.toBeInTheDocument();
+        expect(screen.getByText('暂无整改工单')).toBeInTheDocument();
         expect(load).toHaveBeenCalledTimes(2);
     } finally {
+        cleanup();
         useRemediationStore.setState({ orders: [], selected: null, selectedId: null, load: originalLoad, select: originalSelect, transition: originalTransition });
-        useCompanyStore.setState({ activeCompany: initialCompany });
     }
 });

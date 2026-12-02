@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import type { WorkPermit } from '../../types';
 import type { WorkPermitAction, WorkPermitStatus } from '../../contracts/workPermits';
 import WorkPermitStatusBadge from './WorkPermitStatusBadge';
 import PersonnelManager from './PersonnelManager';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
 
 const availableActions: Partial<Record<WorkPermitStatus, WorkPermitAction[]>> = {
   draft: ['cancel'],
@@ -55,11 +57,10 @@ const WorkPermitCenterPanel: React.FC = () => {
 
 function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit; selection: number }) {
   const { workTypes, isOperating, updatePermit, transitionPermit } = useWorkPermitStore();
-  const busyRef = useRef(false);
-  const [busy, setBusy] = useState(false);
+  const operation = useBusinessOperation(() => useWorkPermitStore.getState().selection === selection);
+  const { busy, error: localError } = operation;
   const [actor, setActor] = useState('');
   const [note, setNote] = useState('');
-  const [localError, setLocalError] = useState('');
   const [isEditing, setIsEditing] = useState(true);
   const [edits, setFormData] = useState<Partial<WorkPermit>>({});
   const [activeSection, setActiveSection] = useState<'basic' | 'personnel' | 'review'>('basic');
@@ -70,45 +71,36 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
   const disabled = busy || isOperating;
   const missingOperator = !actor.trim() || !note.trim();
 
-  const run = async (action: () => Promise<void>) => {
-    if (busyRef.current || useWorkPermitStore.getState().isOperating) return;
-    busyRef.current = true;
-    setBusy(true);
-    setLocalError('');
-    try {
-      await action();
-    } catch (error) {
-      setLocalError(error.message);
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
+  const run: typeof operation.run = (action, failureLabel) => {
+    if (useWorkPermitStore.getState().isOperating) return Promise.resolve();
+    return operation.run(action, failureLabel);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (isCurrent: () => boolean) => {
     if (!Number.isFinite(formData.workStartTime) || !Number.isFinite(formData.workEndTime)) {
       throw new Error('请填写完整的计划起止时间');
     }
     await updatePermit(currentPermit.id, edits);
-    setFormData({});
+    if (isCurrent()) setFormData({});
   };
 
-  const transition = async (action: WorkPermitAction) => {
-    if (useWorkPermitStore.getState().selection !== selection) return;
+  const transition = async (action: WorkPermitAction, isCurrent: () => boolean) => {
+    if (!isCurrent()) return;
     await transitionPermit(currentPermit.id, action, actor, note);
+    if (!isCurrent()) return;
     setNote('');
     if (action === 'reject') setIsEditing(true);
   };
 
-  const handleSubmit = async () => {
-    await handleSave();
-    await transition('submit');
+  const handleSubmit = async (isCurrent: () => boolean) => {
+    await handleSave(isCurrent);
+    await transition('submit', isCurrent);
   };
 
   const handleCancel = () => {
     setFormData({});
     setIsEditing(false);
-    setLocalError('');
+    operation.clearError();
   };
 
   return (
@@ -141,7 +133,10 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                       取消
                     </button>
                     <button
-                      disabled={disabled} onClick={() => run(handleSave)}
+                      disabled={disabled} onClick={() => run(async isCurrent => {
+                        await handleSave(isCurrent);
+                        if (isCurrent()) toast('作业申请已保存', 'success');
+                      })}
                       className="px-3 py-1.5 text-sm bg-bg-card text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                     >
                       保存
@@ -168,7 +163,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             <input aria-label="操作人" placeholder="操作人姓名（本机记录）" value={actor} onChange={e => setActor(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary" />
             <input aria-label="操作说明" placeholder="填写操作说明" value={note} onChange={e => setNote(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary flex-1" />
             {actions.map(action => (
-              <button key={action} disabled={missingOperator} onClick={() => run(() => transition(action))} className="motion-control min-h-10 px-3 py-2 rounded bg-bg-card text-text-primary hover:bg-bg-hover disabled:opacity-50">
+              <button key={action} disabled={missingOperator} onClick={() => run(isCurrent => transition(action, isCurrent))} className="motion-control min-h-10 px-3 py-2 rounded bg-bg-card text-text-primary hover:bg-bg-hover disabled:opacity-50">
                 {actionLabels[action]}
               </button>
             ))}
@@ -365,7 +360,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
 
         {activeSection === 'personnel' && (
           <div className="motion-content">
-            <PersonnelManager key={String(editable)} permitId={currentPermit.id} isEditing={editable} disabled={disabled} />
+            <PersonnelManager key={String(editable)} permitId={currentPermit.id} selection={selection} isEditing={editable} disabled={disabled} />
           </div>
         )}
 

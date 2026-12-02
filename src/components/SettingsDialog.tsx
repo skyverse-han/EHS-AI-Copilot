@@ -1,15 +1,15 @@
-import React, { useState, useEffect, useCallback, useId } from 'react';
+import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { useSettingsStore } from '../store/settingsStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
-import { useCompanyStore } from '../store/companyStore';
+import { useCompanyStore, type CompanyInfo } from '../store/companyStore';
 import { useThemeStore } from '../store/themeStore';
-import { toast } from './ui';
-import { ApiTestResult } from '../ipc/ipcTypes';
+import { ConfirmDialog, toast } from './ui';
+import type { ApiTestResult, AppSettings } from '../ipc/ipcTypes';
 import { PROVIDER_LIST, getProviderConfig, getActiveMode, requiresUserBaseUrl } from '../reasoning/apiProviders';
-import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
-import { captureCompanySession, isCompanySessionCurrent } from '../renderer/api/companySession';
+import { getCompanyScopedAPI, getCurrentCompanySession, isCompanySessionCurrent, refreshCompanySession, type SessionToken } from '../renderer/api/companySession';
 import { ModalSurface } from './ui/ModalSurface';
+import { useBusinessOperation } from './ui/useBusinessOperation';
 
 interface ToggleProps {
   checked: boolean;
@@ -41,7 +41,20 @@ function Toggle({ checked, onChange, label, description }: ToggleProps) {
   );
 }
 
-function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => void }) {
+interface DataPathRequest {
+  company: CompanyInfo;
+  token: SessionToken;
+  basePath: string;
+  destination: string;
+}
+
+type DataAction = 'export' | 'import' | 'restore' | 'sync';
+
+function SettingsForm({ titleId, onClose, saving }: {
+  titleId: string;
+  onClose: () => void;
+  saving: React.MutableRefObject<boolean>;
+}) {
   const settings = useSettingsStore(s => s.settings);
   const saveSettings = useSettingsStore(s => s.saveSettings);
   const loadSettings = useSettingsStore(s => s.loadSettings);
@@ -51,76 +64,80 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
   const updateCompanyDataPath = useCompanyStore(s => s.updateCompanyDataPath);
   const isDarkMode = useThemeStore(s => s.isDarkMode);
   const setTheme = useThemeStore(s => s.setTheme);
-  const [localSettings, setLocalSettings] = useState(settings);
+  const [draft, setDraft] = useState<Partial<AppSettings>>({});
+  const localSettings = { ...settings, ...draft };
   const [activeTab, setActiveTab] = useState<'general' | 'api' | 'model' | 'data'>('general');
-  const [dataPathSuccess, setDataPathSuccess] = useState<string | null>(null);
+  const [dataPathRequest, setDataPathRequest] = useState<DataPathRequest | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ApiTestResult | null>(null);
   const [showCredential, setShowCredential] = useState(false);
+  const browseDataPath = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     loadSettings();
     refreshModelStatus();
   }, []);
 
-  useEffect(() => {
-    setLocalSettings(settings);
-  }, [settings]);
-
+  const saveOperation = useBusinessOperation(() => useUIStore.getState().showSettings);
+  const dataPathOperation = useBusinessOperation(() => useUIStore.getState().showSettings);
+  const dataOperation = useBusinessOperation(() => useUIStore.getState().showSettings);
+  const [dataAction, setDataAction] = useState<DataAction>();
   const activeMode = getActiveMode(getProviderConfig(localSettings.apiProvider), localSettings.apiAuthMethod);
 
-  const handleSave = useCallback(async () => {
-    const session = captureCompanySession();
-    await saveSettings(localSettings);
-    if (isCompanySessionCurrent(session)) onClose();
-  }, [saveSettings, localSettings, onClose]);
+  const handleSave = () => {
+    if (dataPathOperation.busy || dataPathRequest || dataOperation.busy) return;
+    void saveOperation.run(async isCurrent => {
+      saving.current = true;
+      let committed: boolean;
+      try {
+        committed = await saveSettings(draft);
+      } finally {
+        saving.current = false;
+      }
+      if (committed && isCurrent()) onClose();
+    }, '保存设置失败');
+  };
 
-  const handleSelectDataPath = useCallback(async () => {
-    if (!activeCompany || !window.electronAPI) return;
-
-    const result = await window.electronAPI.showOpenDialog({
-      title: '选择新的数据存储路径',
-      properties: ['openDirectory', 'createDirectory'],
-    });
-
-    if (!result.success) {
-      if (result.code !== 'USER_CANCELED') toast(result.error || '选择数据路径失败', 'error');
-      return;
-    }
-    if (result.data.canceled || result.data.filePaths.length === 0) return;
-
-    const newPath = result.data.filePaths[0];
-
-    const confirmResult = await window.electronAPI.showMessageBox({
-      type: 'warning',
-      title: '确认修改数据路径',
-      message: '确定要更改数据存储路径吗？',
-      detail: `新路径: ${newPath}\n\n此操作将移动所有公司数据到新位置，包括数据库和文件。操作完成后可能需要重启应用。`,
-      buttons: ['取消', '确认修改'],
-      defaultId: 0,
-      cancelId: 0,
-    });
-
-    if (!confirmResult.success) {
-      if (confirmResult.code !== 'USER_CANCELED') toast(confirmResult.error || '无法确认数据路径修改', 'error');
-      return;
-    }
-    if (confirmResult.data.response !== 1) return;
-
-    try {
-      await updateCompanyDataPath(activeCompany.id, newPath);
-      setDataPathSuccess('数据路径修改成功！数据已自动迁移到新位置。');
-      setTimeout(() => setDataPathSuccess(null), 5000);
-    } catch (error: any) {
-      await window.electronAPI.showMessageBox({
-        type: 'error',
-        title: '修改失败',
-        message: '数据路径修改失败',
-        detail: error.message || '请检查路径权限或文件是否被占用。',
-        buttons: ['确定'],
+  const handleSelectDataPath = () => {
+    if (!activeCompany || saving.current || dataPathRequest || dataOperation.busy) return;
+    void dataPathOperation.run(async (isCurrent, token) => {
+      if (token.companyId !== activeCompany.id) return;
+      const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+      const result = await api.showOpenDialog({
+        title: '选择新的数据存储路径',
+        properties: ['openDirectory', 'createDirectory'],
       });
-    }
-  }, [activeCompany, updateCompanyDataPath]);
+      if (!isCurrent() || !result.success || result.data.canceled || !result.data.filePaths[0]) return;
+
+      const basePath = result.data.filePaths[0];
+      const folderName = activeCompany.dataPath.split(/[\\/]/).filter(Boolean).at(-1);
+      if (!folderName) throw new Error('无法识别当前企业的数据目录');
+      const separator = /^[A-Za-z]:|^[\\/]{2}/.test(basePath) ? '\\' : '/';
+      const destination = [basePath.replace(/[\\/]+$/, ''), folderName].join(separator);
+      setDataPathRequest({ company: activeCompany, token, basePath, destination });
+    }, '选择数据路径失败');
+  };
+
+  const closeDataPathConfirmation = () => {
+    setDataPathRequest(null);
+    browseDataPath.current?.focus({ preventScroll: true });
+  };
+
+  const confirmDataPath = () => {
+    const request = dataPathRequest;
+    closeDataPathConfirmation();
+    if (!request || !isCompanySessionCurrent(request.token) ||
+        useCompanyStore.getState().activeCompany?.dataPath !== request.company.dataPath) return;
+
+    void dataPathOperation.run(async () => {
+      const updated = await updateCompanyDataPath(request.company.id, request.basePath);
+      // 本次迁移会更新会话版本并重建工作区，成功通知需归属迁移后的会话。
+      const session = getCurrentCompanySession();
+      if (session.companyId === updated.id && session.revision === request.token.revision + 1) {
+        toast(`${updated.name}的数据已迁移到 ${updated.dataPath}`, 'success');
+      }
+    }, '数据路径修改失败');
+  };
 
   const handleSelectModelPath = useCallback(async () => {
     if (!window.electronAPI) return;
@@ -134,52 +151,88 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
       return;
     }
     if (!result.data.canceled && result.data.filePaths.length > 0) {
-      setLocalSettings(prev => ({ ...prev, modelPath: result.data.filePaths[0] }));
+      setDraft(prev => ({ ...prev, modelPath: result.data.filePaths[0] }));
     }
   }, []);
 
-  const handleExportData = useCallback(async () => {
-    if (!window.electronAPI) return;
-    const result = await window.electronAPI.exportData();
-    if (result.success) {
-      toast(`数据已导出到: ${result.data}`, 'success');
-    } else if (result.code !== 'USER_CANCELED') {
-      toast(result.error || '数据导出失败', 'error');
-    }
-  }, []);
-
-  const handleImportData = useCallback(async () => {
-    if (!window.electronAPI) return;
-    const result = await window.electronAPI.showOpenDialog({
-      title: '选择备份文件',
-      filters: [{ name: 'ZIP 文件', extensions: ['zip'] }],
-      properties: ['openFile'],
-    });
-    if (!result.success) {
-      if (result.code !== 'USER_CANCELED') toast(result.error || '选择备份文件失败', 'error');
-      return;
-    }
-    if (!result.data.canceled && result.data.filePaths.length > 0) {
-      const importResult = await window.electronAPI.importData(result.data.filePaths[0]);
-      if (importResult.success) {
-        toast('数据导入成功，应用将重新加载', 'success');
-        window.location.reload();
-      } else {
-        if (importResult.code !== 'USER_CANCELED') toast(`导入失败: ${importResult.error}`, 'error');
+  const runDataAction = (
+    action: DataAction,
+    failureLabel: string,
+    run: (isCurrent: () => boolean, token: SessionToken, wasClosed: () => boolean) => Promise<void>,
+  ) => {
+    if (saving.current || dataPathOperation.busy || dataPathRequest) return;
+    void dataOperation.run(async (isCurrent, token) => {
+      setDataAction(action);
+      let closed = false;
+      const unsubscribe = useUIStore.subscribe((state, previous) => {
+        // 恢复成功会重置设置面板。只记录发生在原会话中的主动关闭。
+        if (previous.showSettings && !state.showSettings && isCompanySessionCurrent(token)) closed = true;
+      });
+      const canContinue = () => !closed && isCurrent();
+      try {
+        await run(canContinue, token, () => closed);
+      } catch (error) {
+        if (canContinue()) throw error;
+      } finally {
+        unsubscribe();
+        if (canContinue()) setDataAction(undefined);
       }
-    }
-  }, []);
+    }, failureLabel);
+  };
 
-  const handleRestoreAsCompany = useCallback(async () => {
-    const restored = await restoreCompanyFromBackup(message => toast(message, 'error'));
-    if (restored) toast('企业备份已恢复并已切换到该企业。', 'success');
-  }, []);
+  const handleExportData = () => runDataAction('export', '数据导出失败', async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const result = await api.exportData();
+    if (isCurrent() && result.success) toast(`数据已导出到: ${result.data}`, 'success');
+  });
+
+  const handleRestoreData = (asCompany: boolean) => runDataAction(
+    asCompany ? 'restore' : 'import',
+    asCompany ? '恢复企业备份失败' : '数据导入失败',
+    async (isCurrent, token, wasClosed) => {
+      const bridge = window.electronAPI;
+      const api = getCompanyScopedAPI(bridge, token, { allowUserCanceled: true });
+      const selection = await api.showOpenDialog({
+        title: asCompany ? '选择要恢复的企业备份' : '选择备份文件',
+        filters: [{ name: asCompany ? 'ComplianceVault 备份' : 'ZIP 文件', extensions: ['zip'] }],
+        properties: ['openFile'],
+      });
+      if (!isCurrent() || !selection.success || selection.data.canceled || !selection.data.filePaths[0]) return;
+
+      const filePath = selection.data.filePaths[0];
+      // 主进程校验备份和目标并确认覆盖。成功会主动切换会话版本。
+      const result = await (asCompany ? bridge.restoreBackupAsCompany(filePath) : bridge.importData(filePath));
+      if (!result.success) {
+        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '请重试');
+        return;
+      }
+      if (wasClosed()) return;
+
+      await refreshCompanySession();
+      const session = getCurrentCompanySession();
+      const restoredCompanyId = asCompany ? (result.data as CompanyInfo | undefined)?.id : token.companyId;
+      if (!wasClosed() && session.companyId === restoredCompanyId && session.revision === token.revision + 1) {
+        toast(asCompany ? '企业备份已恢复并已切换到该企业。' : '当前企业数据已恢复。', 'success');
+      }
+    },
+  );
+
+  const handleSyncData = () => runDataAction('sync', '数据同步失败', async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const fileIds = useRegulationStore.getState().regulationFiles.map(file => file.id);
+    for (const id of fileIds) {
+      if (!isCurrent()) return;
+      const result = await api.syncToVault(id);
+      if (!result.success) return;
+    }
+    if (isCurrent()) toast('同步完成', 'success');
+  });
 
   return (
     <>
         <div className="shrink-0 px-4 py-3 sm:p-5 border-b border-border flex items-center justify-between">
           <h3 id={titleId} className="text-base font-semibold text-text-heading">设置</h3>
-          <button type="button" data-dialog-autofocus aria-label="关闭设置" onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control">
+          <button type="button" data-dialog-autofocus aria-label="关闭设置" onClick={onClose} aria-disabled={saveOperation.busy} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control aria-disabled:opacity-50">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
@@ -206,7 +259,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
           ))}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        <fieldset disabled={saveOperation.busy} className="min-w-0 min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {activeTab === 'general' && (
             <div className="motion-content space-y-5">
               {/* 主题切换 */}
@@ -243,19 +296,19 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                     className="min-w-0 flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary cursor-not-allowed opacity-75"
                     placeholder="未设置数据路径"
                   />
-                  <button onClick={handleSelectDataPath} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
-                    浏览
+                  <button ref={browseDataPath} onClick={handleSelectDataPath} aria-disabled={!activeCompany || dataPathOperation.busy} className="px-4 py-2.5 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control aria-disabled:opacity-50">
+                    {dataPathOperation.busy ? '处理中…' : '浏览'}
                   </button>
                 </div>
                 <p className="text-xs text-text-muted mt-2">此路径在创建公司时设定，可通过"浏览"按钮修改</p>
-                {dataPathSuccess && (
-                  <p role="status" className="motion-feedback text-xs text-success mt-2">{dataPathSuccess}</p>
+                {dataPathOperation.error && (
+                  <p role="alert" className="motion-feedback break-words text-xs text-danger mt-2">{dataPathOperation.error}</p>
                 )}
               </div>
 
               <Toggle
                 checked={localSettings.autoReasoning}
-                onChange={(checked) => setLocalSettings(prev => ({ ...prev, autoReasoning: checked }))}
+                onChange={(checked) => setDraft(prev => ({ ...prev, autoReasoning: checked }))}
                 label="上传文件后自动执行推理"
               />
 
@@ -267,7 +320,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                     min="0"
                     max="100"
                     value={localSettings.confidenceThreshold}
-                    onChange={e => setLocalSettings(prev => ({ ...prev, confidenceThreshold: parseInt(e.target.value) }))}
+                    onChange={e => setDraft(prev => ({ ...prev, confidenceThreshold: parseInt(e.target.value) }))}
                     className="flex-1 accent-accent-primary"
                   />
                   <span className="motion-number text-sm text-text-primary w-12 text-right font-medium">{localSettings.confidenceThreshold}%</span>
@@ -281,7 +334,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
             <div className="motion-content space-y-5">
               <Toggle
                 checked={localSettings.apiEnabled}
-                onChange={(checked) => setLocalSettings(prev => ({ ...prev, apiEnabled: checked }))}
+                onChange={(checked) => setDraft(prev => ({ ...prev, apiEnabled: checked }))}
                 label="启用 API 模式"
                 description="启用后将使用外部 API 进行推理"
               />
@@ -290,7 +343,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                 <label className="block text-sm text-text-secondary mb-2 font-medium">API 提供商</label>
                 <select
                   value={localSettings.apiProvider}
-                  onChange={e => setLocalSettings(prev => ({ ...prev, apiProvider: e.target.value as any, apiModel: '', apiBaseUrl: '' }))}
+                  onChange={e => setDraft(prev => ({ ...prev, apiProvider: e.target.value as any, apiModel: '', apiBaseUrl: '' }))}
                   className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                 >
                   {PROVIDER_LIST.map(item => (
@@ -308,7 +361,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                   ].map(method => (
                     <button
                       key={method.key}
-                      onClick={() => setLocalSettings(prev => ({ ...prev, apiAuthMethod: method.key as any, apiModel: '', apiBaseUrl: '' }))}
+                      onClick={() => setDraft(prev => ({ ...prev, apiAuthMethod: method.key as any, apiModel: '', apiBaseUrl: '' }))}
                       className={`flex-1 px-4 py-2.5 rounded-xl text-sm font-medium border motion-control ${
                         localSettings.apiAuthMethod === method.key
                           ? 'bg-accent-primary/15 border-accent-primary text-accent-primary'
@@ -326,7 +379,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                 <input
                   type="text"
                   value={localSettings.apiModel}
-                  onChange={e => setLocalSettings(prev => ({ ...prev, apiModel: e.target.value }))}
+                  onChange={e => setDraft(prev => ({ ...prev, apiModel: e.target.value }))}
                   className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                   placeholder={activeMode.defaultModel || '请输入模型名'}
                 />
@@ -338,7 +391,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                 <input
                   type="text"
                   value={localSettings.apiBaseUrl}
-                  onChange={e => setLocalSettings(prev => ({ ...prev, apiBaseUrl: e.target.value }))}
+                  onChange={e => setDraft(prev => ({ ...prev, apiBaseUrl: e.target.value }))}
                   className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                   placeholder={activeMode.baseUrl || '请填写端点 URL'}
                 />
@@ -367,9 +420,9 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                     onChange={e => {
                       const v = e.target.value;
                       if (localSettings.apiAuthMethod === 'token_plan') {
-                        setLocalSettings(prev => ({ ...prev, apiTokenPlan: v }));
+                        setDraft(prev => ({ ...prev, apiTokenPlan: v }));
                       } else {
-                        setLocalSettings(prev => ({ ...prev, apiKey: v }));
+                        setDraft(prev => ({ ...prev, apiKey: v }));
                       }
                     }}
                     className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
@@ -382,7 +435,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                     onClick={() => setShowCredential(prev => !prev)}
                     className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
                     title={showCredential ? '隐藏令牌' : '显示令牌'}
-                    tabIndex={-1}
+                    aria-label={showCredential ? '隐藏 API 凭证' : '显示 API 凭证'}
                   >
                     {showCredential ? (
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -444,7 +497,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                     <input
                       type={showCredential ? 'text' : 'password'}
                       value={localSettings.openWeatherMapApiKey || ''}
-                      onChange={e => setLocalSettings(prev => ({ ...prev, openWeatherMapApiKey: e.target.value }))}
+                      onChange={e => setDraft(prev => ({ ...prev, openWeatherMapApiKey: e.target.value }))}
                       className="w-full px-4 py-2.5 pr-11 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                       placeholder="输入 OpenWeatherMap API Key..."
                       autoComplete="off"
@@ -455,7 +508,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                       onClick={() => setShowCredential(prev => !prev)}
                       className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
                       title={showCredential ? '隐藏' : '显示'}
-                      tabIndex={-1}
+                      aria-label={showCredential ? '隐藏天气服务凭证' : '显示天气服务凭证'}
                     >
                       {showCredential ? (
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -507,7 +560,7 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
                   <input
                     type="text"
                     value={localSettings.modelPath}
-                    onChange={e => setLocalSettings(prev => ({ ...prev, modelPath: e.target.value }))}
+                    onChange={e => setDraft(prev => ({ ...prev, modelPath: e.target.value }))}
                     className="min-w-0 flex-1 px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary motion-field focus:border-accent-primary"
                     placeholder="all-MiniLM-L6-v2/model.onnx"
                   />
@@ -525,56 +578,66 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">数据导出</h4>
                 <p className="text-xs text-text-muted mb-3">导出所有法规数据为 ZIP 压缩包</p>
-                <button onClick={handleExportData} className="px-4 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
-                  导出数据
+                <button type="button" onClick={handleExportData} disabled={dataOperation.busy} className="px-4 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90 disabled:opacity-50" style={{ background: 'var(--brand-gradient)' }}>
+                  {dataOperation.busy && dataAction === 'export' ? '正在导出…' : '导出数据'}
                 </button>
               </div>
 
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">数据导入</h4>
                 <p className="text-xs text-text-muted mb-3">从 ZIP 备份文件恢复数据（将覆盖当前数据）</p>
-                <button onClick={handleImportData} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
-                  导入数据
+                <button type="button" onClick={() => handleRestoreData(false)} disabled={dataOperation.busy} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control disabled:opacity-50">
+                  {dataOperation.busy && dataAction === 'import' ? '正在导入…' : '导入数据'}
                 </button>
               </div>
 
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">恢复为新企业</h4>
                 <p className="text-xs text-text-muted mb-3">将备份恢复到独立企业，不覆盖当前企业数据。</p>
-                <button onClick={handleRestoreAsCompany} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
-                  从 ZIP 备份恢复企业
+                <button type="button" onClick={() => handleRestoreData(true)} disabled={dataOperation.busy} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control disabled:opacity-50">
+                  {dataOperation.busy && dataAction === 'restore' ? '正在恢复…' : '从 ZIP 备份恢复企业'}
                 </button>
               </div>
 
               <div className="bg-bg-dark rounded-xl p-4 border border-border">
                 <h4 className="text-sm font-medium text-text-primary mb-2">数据同步</h4>
                 <p className="text-xs text-text-muted mb-3">手动同步所有法规数据到存储目录</p>
-                <button
-                  onClick={async () => {
-                    if (!window.electronAPI) return;
-                    const files = useRegulationStore.getState().regulationFiles;
-                    for (const file of files) {
-                      await window.electronAPI.syncToVault(file.id);
-                    }
-                    toast('同步完成', 'success');
-                  }}
-                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control"
-                >
-                  立即同步
+                <button type="button" onClick={handleSyncData} disabled={dataOperation.busy} aria-busy={dataOperation.busy && dataAction === 'sync'}
+                  className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control disabled:opacity-50">
+                  {dataOperation.busy && dataAction === 'sync' ? '正在同步…' : '立即同步'}
                 </button>
               </div>
+              {dataOperation.busy && <p role="status" className="motion-feedback text-sm text-text-secondary">{dataAction === 'sync' ? '正在同步当前企业法规…' : dataAction === 'export' ? '正在导出当前企业数据…' : dataAction === 'import' ? '正在恢复当前企业数据…' : '正在处理当前企业数据…'}</p>}
+              {dataOperation.error && <p role="alert" className="motion-feedback text-sm text-danger">{dataOperation.error}</p>}
             </div>
           )}
-        </div>
+        </fieldset>
 
-        <div className="shrink-0 px-4 py-3 sm:p-5 border-t border-border flex justify-end gap-2">
-          <button onClick={() => { setLocalSettings(settings); onClose(); }} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control">
-            取消
-          </button>
-          <button onClick={handleSave} className="px-5 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>
-            保存设置
-          </button>
+        <div className="shrink-0 px-4 py-3 sm:p-5 border-t border-border">
+          {saveOperation.error && <p role="alert" className="motion-feedback mb-3 break-words text-sm text-danger">{saveOperation.error}</p>}
+          <div className="flex justify-end gap-2">
+            <button onClick={onClose} aria-disabled={saveOperation.busy} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary motion-control aria-disabled:opacity-50">
+              取消
+            </button>
+            <button onClick={handleSave} aria-disabled={saveOperation.busy || dataPathOperation.busy} className="px-5 py-2 rounded-xl text-sm font-medium text-white motion-control hover:opacity-90 aria-disabled:opacity-50" style={{ background: 'var(--brand-gradient)' }}>
+              {saveOperation.busy ? '保存中…' : '保存设置'}
+            </button>
+          </div>
         </div>
+        <ConfirmDialog
+          open={!!dataPathRequest && isCompanySessionCurrent(dataPathRequest.token)}
+          title="确认迁移企业数据"
+          message={dataPathRequest ? [
+            `企业：${dataPathRequest.company.name}`,
+            `当前目录：${dataPathRequest.company.dataPath}`,
+            `迁移目标：${dataPathRequest.destination}`,
+            '数据库和文件将移动到目标目录。',
+          ].join('\n') : ''}
+          variant="warning"
+          confirmText="确认迁移"
+          onCancel={closeDataPathConfirmation}
+          onConfirm={confirmDataPath}
+        />
     </>
   );
 }
@@ -582,7 +645,10 @@ function SettingsForm({ titleId, onClose }: { titleId: string; onClose: () => vo
 export default function SettingsDialog() {
   const showSettings = useUIStore(s => s.showSettings);
   const setShowSettings = useUIStore(s => s.setShowSettings);
-  const close = useCallback(() => setShowSettings(false), [setShowSettings]);
+  const saving = useRef(false);
+  const close = useCallback(() => {
+    if (!saving.current) setShowSettings(false);
+  }, [setShowSettings]);
   const titleId = useId();
 
   return (
@@ -592,7 +658,7 @@ export default function SettingsDialog() {
       labelledBy={titleId}
       className="bg-bg-darkest border border-border rounded-2xl w-full max-w-xl max-h-full flex flex-col overflow-hidden shadow-claude-lg"
     >
-      <SettingsForm titleId={titleId} onClose={close} />
+      <SettingsForm titleId={titleId} onClose={close} saving={saving} />
     </ModalSurface>
   );
 }

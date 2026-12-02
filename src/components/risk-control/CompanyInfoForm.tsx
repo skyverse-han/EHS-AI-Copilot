@@ -1,7 +1,9 @@
 import type { RiskCompanyProfile } from '../../contracts/remediation';
-import { captureCompanySession, isCompanySessionCurrent } from '../../renderer/api/companySession';
-import React, { useState, useEffect } from 'react';
+import { getSessionEpoch, subscribeCompanySession } from '../../renderer/api/companySession';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { useDualPreventionStore } from '../../store/dualPreventionStore';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
 
 // 行业分类选项（参照GB/T 4754）
 const INDUSTRY_OPTIONS = [
@@ -54,7 +56,12 @@ interface CompanyInfoFormProps {
   onNext: () => void;
 }
 
-const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
+const CompanyInfoForm: React.FC<CompanyInfoFormProps> = props => {
+  const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+  return <CompanyProfileEditor key={epoch} {...props} />;
+};
+
+function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
   const companyProfile = useDualPreventionStore(state => state.companyProfile);
   const saveCompanyProfile = useDualPreventionStore(state => state.saveCompanyProfile);
   const isGenerating = useDualPreventionStore(state => state.isGenerating);
@@ -72,6 +79,10 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
   });
 
   const [customChemical, setCustomChemical] = useState('');
+  const [showValidation, setShowValidation] = useState(false);
+  const operation = useBusinessOperation();
+  const missingFields = !formData.name.trim() || !formData.industry || !formData.scale;
+  const feedback = showValidation && missingFields ? '请填写企业名称、行业分类和企业规模' : operation.error || error;
 
   // 加载已有数据
   useEffect(() => {
@@ -116,30 +127,27 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
   };
 
   // 提交表单
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     // 验证必填字段
-    if (!formData.name || !formData.industry || !formData.scale) {
-      alert('请填写企业名称、行业分类和企业规模');
+    if (missingFields) {
+      setShowValidation(true);
       return;
     }
 
-    const session = captureCompanySession();
-    // 保存企业信息
-    if (!await saveCompanyProfile(formData)) return;
-
-    // 生成作业活动
-    await generateActivities();
-    if (!isCompanySessionCurrent(session) || useDualPreventionStore.getState().error) return;
-
-    // 进入下一步
-    onNext();
+    setShowValidation(false);
+    void operation.run(async isCurrent => {
+      if (!await saveCompanyProfile({ ...formData, name: formData.name.trim() }) || !isCurrent()) return;
+      toast('企业风险资料已保存', 'success');
+      await generateActivities();
+      if (isCurrent() && !useDualPreventionStore.getState().error) onNext();
+    }, '保存失败');
   };
 
   return (
     <div className="max-w-4xl mx-auto p-6">
-      {error && <p role="alert" className="motion-feedback text-danger">{error}</p>}
+      {feedback && <p role="alert" className="motion-feedback text-danger">{feedback}</p>}
       <div className="mb-8">
         <h2 className="text-2xl font-bold text-text-heading mb-2">企业信息录入</h2>
         <p className="text-text-muted">
@@ -147,7 +155,8 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form noValidate onSubmit={handleSubmit} aria-busy={operation.busy || isGenerating} className="space-y-6">
+        <fieldset disabled={operation.busy || isGenerating} className="min-w-0 space-y-6 border-0 p-0">
         {/* 企业名称 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
@@ -159,6 +168,7 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
             onChange={(e) => handleChange('name', e.target.value)}
             className="w-full px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
             placeholder="请输入企业名称"
+            aria-invalid={showValidation && !formData.name.trim()}
             required
           />
         </div>
@@ -370,7 +380,7 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
         <div className="flex justify-end pt-6">
           <button
             type="submit"
-            disabled={isGenerating}
+            disabled={operation.busy || isGenerating}
             className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isGenerating ? (
@@ -386,6 +396,7 @@ const CompanyInfoForm: React.FC<CompanyInfoFormProps> = ({ onNext }) => {
             )}
           </button>
         </div>
+        </fieldset>
       </form>
     </div>
   );

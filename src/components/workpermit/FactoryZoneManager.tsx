@@ -1,5 +1,10 @@
 import { Presence } from '../ui/Presence';
-import React, { useState, useEffect, useCallback } from 'react';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
+import { captureCompanySession, getCompanyScopedAPI, getSessionEpoch, isCompanySessionCurrent, subscribeCompanySession } from '../../renderer/api/companySession';
+import type { SessionToken } from '../../renderer/api/companySession';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import { FactoryZone } from '../../types';
 
@@ -8,7 +13,12 @@ interface FactoryZoneManagerProps {
   selectedZoneId?: string;
 }
 
-const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, selectedZoneId }) => {
+const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = props => {
+  const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+  return <ZoneEditor key={epoch} {...props} />;
+};
+
+function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
   const {
     factoryZones,
     loadFactoryZones,
@@ -17,9 +27,10 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
     deleteFactoryZone,
   } = useWorkPermitStore();
 
+  const operation = useBusinessOperation();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; session: SessionToken } | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
-  const [importType, setImportType] = useState<'cad' | 'image' | 'json' | null>(null);
   const [editingZone, setEditingZone] = useState<FactoryZone | null>(null);
 
   // 新区域表单
@@ -37,9 +48,10 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
     loadFactoryZones();
   }, []);
 
-  const handleAddZone = async () => {
+  const handleAddZone = () => operation.run(async isCurrent => {
     if (!newZone.zoneName) return;
 
+    useWorkPermitStore.getState().clearError();
     await createFactoryZone({
       zoneName: newZone.zoneName,
       zoneType: newZone.zoneType,
@@ -47,14 +59,19 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
       description: newZone.description,
       riskLevel: newZone.riskLevel,
     });
+    if (!isCurrent()) return;
+    const error = useWorkPermitStore.getState().error;
+    if (error) throw new Error(error);
+    toast('区域已保存', 'success');
 
     setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
     setShowAddForm(false);
-  };
+  }, '保存失败');
 
-  const handleUpdateZone = async () => {
+  const handleUpdateZone = () => operation.run(async isCurrent => {
     if (!editingZone) return;
 
+    useWorkPermitStore.getState().clearError();
     await updateFactoryZone(editingZone.id, {
       zoneName: newZone.zoneName,
       zoneType: newZone.zoneType,
@@ -62,120 +79,68 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
       description: newZone.description,
       riskLevel: newZone.riskLevel,
     });
+    if (!isCurrent()) return;
+    const error = useWorkPermitStore.getState().error;
+    if (error) throw new Error(error);
+    toast('区域已保存', 'success');
 
     setEditingZone(null);
     setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
-  };
+  }, '保存失败');
 
-  const handleDeleteZone = async (id: string) => {
-    if (confirm('确定要删除此区域吗？')) {
+  const handleDeleteZone = () => {
+    if (!deleteTarget || !isCompanySessionCurrent(deleteTarget.session) || operation.busy) return;
+    const { id } = deleteTarget;
+    setDeleteTarget(null);
+    void operation.run(async isCurrent => {
+      useWorkPermitStore.getState().clearError();
       await deleteFactoryZone(id);
-    }
+      if (!isCurrent()) return;
+      const error = useWorkPermitStore.getState().error;
+      if (error) throw new Error(error);
+    }, '删除失败');
   };
 
-  const handleImportCAD = async () => {
-    try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择 CAD 文件',
-        filters: [
-          { name: 'CAD 文件', extensions: ['dxf', 'json'] },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-        properties: ['openFile'],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择 CAD 文件失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePaths.length > 0) {
-        const imported = await window.electronAPI.importFactoryMapCAD(result.data.filePaths[0]);
-        if (!imported.success) throw new Error(imported.error || 'CAD 导入失败');
-        await loadFactoryZones();
-        setShowImportDialog(false);
-      }
-    } catch (error: any) {
-      alert(`导入失败: ${error.message}`);
+  const handleImport = (kind: 'cad' | 'image' | 'json') => operation.run(async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const titles = { cad: '选择 CAD 文件', image: '选择标注数据文件', json: '选择工厂地图文件' };
+    const result = await api.showOpenDialog({
+      title: titles[kind],
+      filters: [
+        kind === 'cad' ? { name: 'CAD 文件', extensions: ['dxf', 'json'] } : { name: 'JSON 文件', extensions: ['json'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (!result.success || result.data.canceled || !result.data.filePaths.length || !isCurrent()) return;
+    const path = result.data.filePaths[0];
+    if (kind === 'cad') {
+      await api.importFactoryMapCAD(path);
+    } else if (kind === 'image') {
+      const annotation = await api.readFile(path);
+      if (!annotation.success || !isCurrent()) return;
+      await api.importFactoryMapImage(annotation.data);
+    } else {
+      await api.importFactoryMapJson(path);
     }
-  };
+    if (!isCurrent()) return;
+    await loadFactoryZones();
+    if (!isCurrent()) return;
+    toast('工厂地图已导入', 'success');
+    setShowImportDialog(false);
+  }, '导入失败');
 
-  const handleImportImage = async () => {
-    try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择标注数据文件',
-        filters: [
-          { name: 'JSON 文件', extensions: ['json'] },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-        properties: ['openFile'],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择标注文件失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePaths.length > 0) {
-        const fs = require('fs-extra');
-        const annotationJson = await fs.readFile(result.data.filePaths[0], 'utf-8');
-        const imported = await window.electronAPI.importFactoryMapImage(annotationJson);
-        if (!imported.success) throw new Error(imported.error || '标注数据导入失败');
-        await loadFactoryZones();
-        setShowImportDialog(false);
-      }
-    } catch (error: any) {
-      alert(`导入失败: ${error.message}`);
-    }
-  };
-
-  const handleImportJson = async () => {
-    try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择工厂地图文件',
-        filters: [
-          { name: 'JSON 文件', extensions: ['json'] },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-        properties: ['openFile'],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择地图文件失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePaths.length > 0) {
-        const imported = await window.electronAPI.importFactoryMapJson(result.data.filePaths[0]);
-        if (!imported.success) throw new Error(imported.error || '地图导入失败');
-        await loadFactoryZones();
-        setShowImportDialog(false);
-      }
-    } catch (error: any) {
-      alert(`导入失败: ${error.message}`);
-    }
-  };
-
-  const handleExport = async () => {
-    try {
-      const result = await window.electronAPI.showSaveDialog({
-        title: '导出工厂地图',
-        defaultPath: 'factory-map.json',
-        filters: [
-          { name: 'JSON 文件', extensions: ['json'] },
-        ],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择导出路径失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePath) {
-        const exported = await window.electronAPI.exportFactoryMap(result.data.filePath);
-        if (!exported.success) throw new Error(exported.error || '工厂地图导出失败');
-        alert('导出成功');
-      }
-    } catch (error: any) {
-      alert(`导出失败: ${error.message}`);
-    }
-  };
+  const handleExport = () => operation.run(async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const result = await api.showSaveDialog({
+      title: '导出工厂地图',
+      defaultPath: 'factory-map.json',
+      filters: [{ name: 'JSON 文件', extensions: ['json'] }],
+    });
+    if (!result.success || result.data.canceled || !result.data.filePath || !isCurrent()) return;
+    await api.exportFactoryMap(result.data.filePath);
+    if (isCurrent()) toast('已导出：' + result.data.filePath, 'success');
+  }, '导出失败');
 
   const getRiskLevelColor = (level: number) => {
     if (level <= 1) return 'bg-green-500';
@@ -242,7 +207,7 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleDeleteZone(zone.id);
+                  setDeleteTarget({ id: zone.id, session: captureCompanySession() });
                 }}
                 className="p-1 text-text-muted hover:text-red-400"
               >
@@ -261,7 +226,10 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
   const rootZones = buildZoneTree(factoryZones);
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={operation.busy} className="space-y-4">
+      {operation.error && <p role="alert" className="motion-feedback text-sm text-danger">{operation.error}</p>}
+      <ConfirmDialog open={!!deleteTarget} title="删除区域" message="确定要删除此区域吗？" confirmText="删除"
+        onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteZone} />
       {/* 标题和操作栏 */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-text-heading">
@@ -294,7 +262,7 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
         <h4 className="text-sm font-medium text-text-heading mb-3">选择导入方式</h4>
         <div className="grid grid-cols-3 gap-3">
           <button
-            onClick={handleImportCAD}
+            onClick={() => handleImport('cad')}
             className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
@@ -306,7 +274,7 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
           </button>
 
           <button
-            onClick={handleImportImage}
+            onClick={() => handleImport('image')}
             className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
@@ -319,7 +287,7 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
           </button>
 
           <button
-            onClick={handleImportJson}
+            onClick={() => handleImport('json')}
             className="p-4 bg-bg-darkest rounded-xl text-center hover:bg-bg-hover motion-control"
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mx-auto mb-2 text-accent-primary">
@@ -427,8 +395,8 @@ const FactoryZoneManager: React.FC<FactoryZoneManagerProps> = ({ onSelectZone, s
           {renderZoneTree(rootZones)}
         </div>
       )}
-    </div>
+    </fieldset>
   );
-};
+}
 
 export default FactoryZoneManager;

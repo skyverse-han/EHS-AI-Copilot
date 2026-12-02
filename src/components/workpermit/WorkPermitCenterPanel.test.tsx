@@ -7,6 +7,7 @@ import { applyCompanySession } from '../../renderer/api/companySession';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import type { WorkPermit } from '../../types';
 import WorkPermitCenterPanel from './WorkPermitCenterPanel';
+import { ToastContainer } from '../ui/Toast';
 
 const store = useWorkPermitStore;
 let sessionRevision = 0;
@@ -35,10 +36,10 @@ function installAPI(overrides: Partial<Window['electronAPI']> = {}) {
   } as Window['electronAPI'];
 }
 
-async function show(current = permit('1')) {
+async function show(current = permit('1'), withToasts = false) {
   store.setState({ permits: [current] });
   store.getState().setCurrentPermit(current);
-  await act(async () => { render(<WorkPermitCenterPanel />); });
+  await act(async () => { render(<><WorkPermitCenterPanel />{withToasts && <ToastContainer />}</>); });
 }
 
 beforeEach(async () => {
@@ -147,11 +148,11 @@ describe('C2a 作业许可界面', () => {
       .mockResolvedValueOnce(ok(fresh))
       .mockResolvedValueOnce(failed('暂时无法读取'));
     installAPI({ showOpenDialog, importPersonnelExcel, getWorkPermitById });
-    await show();
+    await show(permit('1'), true);
     click('作业人员');
     for (let index = 0; index < 2; index += 1) {
       await act(async () => { click('导入 XLSX'); });
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     }
     expect(importPersonnelExcel).not.toHaveBeenCalled();
@@ -164,10 +165,12 @@ describe('C2a 作业许可界面', () => {
     expect(importPersonnelExcel).toHaveBeenLastCalledWith('1', 'C:/temp/人员.xlsx');
     expect(getWorkPermitById).toHaveBeenCalledExactlyOnceWith('1');
     expect(store.getState().currentPermit.revision).toBe(2);
+    click('关闭通知');
+    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
 
     click('导入 XLSX');
     expect(await screen.findByRole('alert')).toHaveTextContent('人员与资质已写入，但刷新失败');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('选择文件期间更换作业票，旧文件选择结果不会发起导入', async () => {

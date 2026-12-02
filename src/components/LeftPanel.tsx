@@ -12,6 +12,8 @@ import { toast, ConfirmDialog } from '@/components/ui';
 import FileInfoEditDialog from '@/components/FileInfoEditDialog';
 import { useRegulationScopeRequest } from '@/components/RegulationScopeDialog';
 import { useDocumentImportStore } from '@/store/documentImportStore';
+import { captureCompanySession, isCompanySessionCurrent } from '@/renderer/api/companySession';
+import { useBusinessOperation } from '@/components/ui/useBusinessOperation';
 
 import BrandHeader from '@/components/leftpanel/BrandHeader';
 import TabSwitcher from '@/components/leftpanel/TabSwitcher';
@@ -28,6 +30,7 @@ import { useFileDrop } from '@/components/leftpanel/useFileDrop';
 
 interface ConfirmState extends ConfirmRequest {
   open: boolean;
+  confirmText?: string;
 }
 
 const LeftPanel: React.FC = () => {
@@ -66,6 +69,7 @@ const LeftPanel: React.FC = () => {
   const companies = useCompanyStore(s => s.companies);
   const switchCompany = useCompanyStore(s => s.switchCompany);
   const deleteCompany = useCompanyStore(s => s.deleteCompany);
+  const deleteCompanyOperation = useBusinessOperation();
 
   const { isUploading, uploadProgress, handleFileSelect, handleDrop, fileInputRef } = useFileUpload();
   const { isDragging, dropHandlers } = useFileDrop(handleDrop);
@@ -146,36 +150,32 @@ const LeftPanel: React.FC = () => {
     if (activeGroup === 'reports') loadReports();
   }, [activeGroup, loadReports]);
 
-  const handleDeleteCompany = useCallback(async (company: CompanyInfo) => {
-    if (!window.electronAPI) { toast('当前环境不支持此操作', 'error'); return; }
-    const confirmation = await window.electronAPI.showMessageBox({
-      type: 'warning',
-      title: '确认删除公司',
-      message: `确认删除「${company.name}」吗？`,
-      detail: '删除后该公司的所有相关文件将被永久删除，建议在删除前进行数据备份。',
-      buttons: ['取消', '确认删除'],
-      defaultId: 0,
-      cancelId: 0,
-    });
-    if (!confirmation.success) {
-      if (confirmation.code !== 'USER_CANCELED') toast(confirmation.error || '无法确认删除操作', 'error');
-      return;
-    }
-    if (confirmation.data.response === 1) {
-      try {
-        await deleteCompany(company.id);
-        setShowCompanyMenu(false);
-      } catch (err: any) {
-        await window.electronAPI.showMessageBox({
-          type: 'error',
-          title: '删除失败',
-          message: '删除公司时发生错误',
-          detail: err.message || '未知错误',
-          buttons: ['确定'],
+  const handleDeleteCompany = (company: CompanyInfo) => {
+    if (deleteCompanyOperation.busy) return;
+    const token = captureCompanySession();
+    setConfirmState({
+      open: true,
+      title: '确认删除企业',
+      message: `确认删除「${company.name}」吗？\n数据目录：${company.dataPath}\n此操作将永久删除该目录及其中的数据库和文件。`,
+      variant: 'danger',
+      confirmText: '确认删除',
+      onConfirm: () => {
+        const state = useCompanyStore.getState();
+        const target = state.companies.find(item => item.id === company.id);
+        if (!isCompanySessionCurrent(token) || target?.dataPath !== company.dataPath ||
+            target.name !== company.name || state.activeCompany?.id === company.id) return;
+
+        void deleteCompanyOperation.run(async isCurrent => {
+          try {
+            await deleteCompany(company.id);
+            if (isCurrent()) setShowCompanyMenu(false);
+          } catch (error) {
+            if (isCurrent()) toast(`删除「${company.name}」失败：${error instanceof Error ? error.message : '请重试'}`, 'error');
+          }
         });
-      }
-    }
-  }, [deleteCompany]);
+      },
+    });
+  };
 
   const handleAddCompany = useCallback(() => {
     setShowCompanyMenu(false);
@@ -281,7 +281,7 @@ const LeftPanel: React.FC = () => {
           activeCompany={activeCompany}
           companies={companies}
           showMenu={showCompanyMenu}
-          onToggleMenu={() => setShowCompanyMenu(!showCompanyMenu)}
+          onToggleMenu={() => setShowCompanyMenu(open => !open)}
           onSwitch={switchCompany}
           onDeleteCompany={handleDeleteCompany}
           onAddCompany={handleAddCompany}
@@ -310,6 +310,7 @@ const LeftPanel: React.FC = () => {
         open={confirmState.open}
         title={confirmState.title}
         message={confirmState.message}
+        confirmText={confirmState.confirmText}
         variant={confirmState.variant}
         onConfirm={() => {
           setConfirmState(prev => ({ ...prev, open: false }));

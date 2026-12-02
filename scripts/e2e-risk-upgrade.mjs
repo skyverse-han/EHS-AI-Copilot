@@ -166,6 +166,8 @@ async function exportFromUi(label, filePath, canceled = false) {
   const before = Buffer.from('Existing synthetic target');
   await writeFile(filePath, before);
   const alertCount = alerts.length;
+  const message = '已导出：' + filePath;
+  const announcement = page.getByRole('status').filter({ hasText: message });
   await enqueueSave({ canceled, filePath });
   await button(label).click();
   await button(label).and(page.locator(':enabled')).waitFor();
@@ -174,10 +176,17 @@ async function exportFromUi(label, filePath, canceled = false) {
   if (canceled) {
     assert.deepEqual(bytes, before);
     assert.equal(alerts.length, alertCount);
+    assert.equal(await announcement.count(), 0);
+    assert.equal(await page.getByRole('alert').filter({ hasText: '导出失败：' }).count(), 0);
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
     return;
   }
-  assert.deepEqual(alerts.slice(alertCount), ['已导出：' + filePath]);
+  await announcement.waitFor();
+  const toast = page.getByRole('button', { name: '关闭通知' }).locator('..').filter({ hasText: message });
+  await toast.getByRole('button', { name: '关闭通知' }).click();
+  await toast.waitFor({ state: 'hidden' });
+  await announcement.waitFor({ state: 'hidden' });
+  assert.equal(alerts.length, alertCount);
   assert.notDeepEqual(bytes, before);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
   assert.deepEqual((await readdir(userData)).filter(name => /^\.cv-(?:c2a|pdf)-/.test(name)), []);
@@ -472,6 +481,7 @@ async function main() {
   await page.getByText(sourceTitle, { exact: true }).waitFor();
   await shot('candidate-restart');
   assert.deepEqual(pageErrors, []);
+  assert.deepEqual(alerts, []);
   assert.deepEqual(dialogErrors, []);
   assert.deepEqual(responses, []);
   await writeFile(path.join(out, 'candidate-audit.json'), JSON.stringify(adopted.after.adoptions[0], null, 2));

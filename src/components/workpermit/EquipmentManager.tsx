@@ -1,14 +1,24 @@
 import { Presence } from '../ui/Presence';
-import React, { useState, useEffect, useCallback } from 'react';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { toast } from '../ui/Toast';
+import { useBusinessOperation } from '../ui/useBusinessOperation';
+import { captureCompanySession, getCompanyScopedAPI, getSessionEpoch, isCompanySessionCurrent, subscribeCompanySession } from '../../renderer/api/companySession';
+import type { SessionToken } from '../../renderer/api/companySession';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
-import { EquipmentAsset, FactoryZone } from '../../types';
+import { EquipmentAsset } from '../../types';
 
 interface EquipmentManagerProps {
   onSelectEquipment?: (equipment: EquipmentAsset) => void;
   selectedEquipmentId?: string;
 }
 
-const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, selectedEquipmentId }) => {
+const EquipmentManager: React.FC<EquipmentManagerProps> = props => {
+  const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
+  return <EquipmentEditor key={epoch} {...props} />;
+};
+
+function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentManagerProps) {
   const {
     equipmentAssets,
     factoryZones,
@@ -19,6 +29,8 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
     deleteEquipmentAsset,
   } = useWorkPermitStore();
 
+  const operation = useBusinessOperation();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; session: SessionToken } | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showExternalSync, setShowExternalSync] = useState(false);
@@ -55,9 +67,10 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
     loadFactoryZones();
   }, []);
 
-  const handleAddEquipment = async () => {
+  const handleAddEquipment = () => operation.run(async isCurrent => {
     if (!newEquipment.equipmentName) return;
 
+    useWorkPermitStore.getState().clearError();
     await createEquipmentAsset({
       equipmentName: newEquipment.equipmentName,
       equipmentCode: newEquipment.equipmentCode || undefined,
@@ -68,6 +81,10 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
       nextMaintenanceDate: newEquipment.nextMaintenanceDate ? new Date(newEquipment.nextMaintenanceDate).getTime() : undefined,
       description: newEquipment.description || undefined,
     });
+    if (!isCurrent()) return;
+    const error = useWorkPermitStore.getState().error;
+    if (error) throw new Error(error);
+    toast('设备已保存', 'success');
 
     setNewEquipment({
       equipmentName: '',
@@ -80,11 +97,12 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
       description: '',
     });
     setShowAddForm(false);
-  };
+  }, '保存失败');
 
-  const handleUpdateEquipment = async () => {
+  const handleUpdateEquipment = () => operation.run(async isCurrent => {
     if (!editingEquipment) return;
 
+    useWorkPermitStore.getState().clearError();
     await updateEquipmentAsset(editingEquipment.id, {
       equipmentName: newEquipment.equipmentName,
       equipmentCode: newEquipment.equipmentCode || undefined,
@@ -95,6 +113,10 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
       nextMaintenanceDate: newEquipment.nextMaintenanceDate ? new Date(newEquipment.nextMaintenanceDate).getTime() : undefined,
       description: newEquipment.description || undefined,
     });
+    if (!isCurrent()) return;
+    const error = useWorkPermitStore.getState().error;
+    if (error) throw new Error(error);
+    toast('设备已保存', 'success');
 
     setEditingEquipment(null);
     setNewEquipment({
@@ -107,111 +129,82 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
       nextMaintenanceDate: '',
       description: '',
     });
-  };
+  }, '保存失败');
 
-  const handleDeleteEquipment = async (id: string) => {
-    if (confirm('确定要删除此设备吗？')) {
+  const handleDeleteEquipment = () => {
+    if (!deleteTarget || !isCompanySessionCurrent(deleteTarget.session) || operation.busy) return;
+    const { id } = deleteTarget;
+    setDeleteTarget(null);
+    void operation.run(async isCurrent => {
+      useWorkPermitStore.getState().clearError();
       await deleteEquipmentAsset(id);
-    }
+      if (!isCurrent()) return;
+      const error = useWorkPermitStore.getState().error;
+      if (error) throw new Error(error);
+    }, '删除失败');
   };
 
-  const handleImportFile = async () => {
-    try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择设备数据文件',
-        filters: [
-          { name: '支持的格式', extensions: ['json', 'csv', 'xlsx'] },
-          { name: 'JSON 文件', extensions: ['json'] },
-          { name: 'CSV 文件', extensions: ['csv'] },
-          { name: 'Excel 文件', extensions: ['xlsx'] },
-        ],
-        properties: ['openFile'],
-      });
+  const handleImportFile = () => operation.run(async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const result = await api.showOpenDialog({
+      title: '选择设备数据文件',
+      filters: [
+        { name: '支持的格式', extensions: ['json', 'csv', 'xlsx'] },
+        { name: 'JSON 文件', extensions: ['json'] },
+        { name: 'CSV 文件', extensions: ['csv'] },
+        { name: 'Excel 文件', extensions: ['xlsx'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (!result.success || result.data.canceled || !result.data.filePaths.length || !isCurrent()) return;
+    const imported = await api.importEquipmentData(result.data.filePaths[0]);
+    if (!imported.success || !isCurrent()) return;
+    const count = Array.isArray(imported.data) ? imported.data.length : 0;
+    await loadEquipmentAssets();
+    if (!isCurrent()) return;
+    toast('成功导入 ' + count + ' 个设备', 'success');
+    setShowImportDialog(false);
+  }, '导入失败');
 
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择设备文件失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePaths.length > 0) {
-        const imported = await window.electronAPI.importEquipmentData(result.data.filePaths[0]);
-        if (!imported.success) throw new Error(imported.error || '设备导入失败');
-        const importedRows = Array.isArray(imported.data) ? imported.data : [];
-        alert(`成功导入 ${importedRows.length} 个设备`);
-        await loadEquipmentAssets();
-        setShowImportDialog(false);
-      }
-    } catch (error: any) {
-      alert(`导入失败: ${error.message}`);
+  const handleExport = (format: 'json' | 'csv' | 'xlsx') => operation.run(async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const result = await api.showSaveDialog({
+      title: '导出设备数据',
+      defaultPath: 'equipment-data.' + format,
+      filters: [{ name: format.toUpperCase() + ' 文件', extensions: [format] }],
+    });
+    if (!result.success || result.data.canceled || !result.data.filePath || !isCurrent()) return;
+    await api.exportEquipmentData(result.data.filePath, format);
+    if (isCurrent()) toast('已导出：' + result.data.filePath, 'success');
+  }, '导出失败');
+
+  const handleSyncExternal = () => operation.run(async (isCurrent, token) => {
+    setSyncResult(null);
+    const api = getCompanyScopedAPI(window.electronAPI, token);
+    const result = await api.syncEquipmentExternal({
+      ...externalConfig,
+      id: 'external-' + Date.now(),
+      enabled: true,
+    });
+    if (!isCurrent()) return;
+    if (!result.data) throw new Error('未收到同步结果');
+    setSyncResult(result.data);
+    await loadEquipmentAssets();
+    if (isCurrent() && result.data.success) {
+      toast('同步成功：导入 ' + result.data.imported + ' 个，更新 ' + result.data.updated + ' 个', 'success');
     }
-  };
+  }, '同步失败');
 
-  const handleExport = async (format: 'json' | 'csv' | 'xlsx') => {
-    try {
-      const result = await window.electronAPI.showSaveDialog({
-        title: '导出设备数据',
-        defaultPath: `equipment-data.${format}`,
-        filters: [
-          { name: `${format.toUpperCase()} 文件`, extensions: [format] },
-        ],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') throw new Error(result.error || '选择导出路径失败');
-        return;
-      }
-      if (!result.data.canceled && result.data.filePath) {
-        const exported = await window.electronAPI.exportEquipmentData(result.data.filePath, format);
-        if (!exported.success) throw new Error(exported.error || '导出失败');
-        alert('导出成功');
-      }
-    } catch (error: any) {
-      alert(`导出失败: ${error.message}`);
-    }
-  };
-
-  const handleSyncExternal = async () => {
-    try {
-      const result = await window.electronAPI.syncEquipmentExternal({
-        ...externalConfig,
-        id: `external-${Date.now()}`,
-        enabled: true,
-      });
-
-      if (!result.success) throw new Error(result.error || '同步失败');
-      setSyncResult(result.data);
-      await loadEquipmentAssets();
-
-      if (result.data?.success) {
-        alert(`同步成功: 导入 ${result.data.imported} 个，更新 ${result.data.updated} 个`);
-      } else {
-        alert(`同步完成，但有 ${result.data?.failed ?? 0} 个失败`);
-      }
-    } catch (error: any) {
-      alert(`同步失败: ${error.message}`);
-    }
-  };
-
-  const handleSelectFile = async () => {
-    try {
-      const result = await window.electronAPI.showOpenDialog({
-        title: '选择数据文件',
-        filters: [
-          { name: '数据文件', extensions: ['json', 'csv', 'xlsx'] },
-        ],
-        properties: ['openFile'],
-      });
-
-      if (!result.success) {
-        if (result.code !== 'USER_CANCELED') alert(`选择文件失败: ${result.error || '未知错误'}`);
-        return;
-      }
-      if (!result.data.canceled && result.data.filePaths.length > 0) {
-        setExternalConfig(prev => ({ ...prev, filePath: result.data.filePaths[0] }));
-      }
-    } catch (error) {
-      console.error('选择文件失败:', error);
-    }
-  };
+  const handleSelectFile = () => operation.run(async (isCurrent, token) => {
+    const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
+    const result = await api.showOpenDialog({
+      title: '选择数据文件',
+      filters: [{ name: '数据文件', extensions: ['json', 'csv', 'xlsx'] }],
+      properties: ['openFile'],
+    });
+    if (!result.success || result.data.canceled || !result.data.filePaths.length || !isCurrent()) return;
+    setExternalConfig(prev => ({ ...prev, filePath: result.data.filePaths[0] }));
+  }, '选择文件失败');
 
   const getStatusColor = (status: EquipmentAsset['status']) => {
     switch (status) {
@@ -244,7 +237,10 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
   });
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={operation.busy} className="space-y-4">
+      {operation.error && <p role="alert" className="motion-feedback text-sm text-danger">{operation.error}</p>}
+      <ConfirmDialog open={!!deleteTarget} title="删除设备" message="确定要删除此设备吗？" confirmText="删除"
+        onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteEquipment} />
       {/* 标题和操作栏 */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-text-heading">
@@ -407,7 +403,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
           )}
 
           {syncResult && (
-            <div className={`p-3 rounded-lg text-xs ${syncResult.success ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
+            <div role={syncResult.success ? undefined : 'alert'} className={`p-3 rounded-lg text-xs ${syncResult.success ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
               <p>导入: {syncResult.imported} | 更新: {syncResult.updated} | 失败: {syncResult.failed}</p>
               {syncResult.errors.length > 0 && (
                 <ul className="mt-1 list-disc list-inside">
@@ -605,7 +601,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDeleteEquipment(equipment.id);
+                      setDeleteTarget({ id: equipment.id, session: captureCompanySession() });
                     }}
                     className="p-1 text-text-muted hover:text-red-400"
                   >
@@ -657,8 +653,8 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ onSelectEquipment, 
           导出 Excel
         </button>
       </div>
-    </div>
+    </fieldset>
   );
-};
+}
 
 export default EquipmentManager;

@@ -6,6 +6,7 @@ import { useDualPreventionStore, RiskItem } from '../../store/dualPreventionStor
 import { getSessionEpoch, subscribeCompanySession } from '../../renderer/api/companySession';
 import { calculateRiskCandidateLec } from '../../contracts/riskCandidates';
 import RiskCandidatePanel, { HAZARD_CATEGORIES, LEC_PARAMS } from './RiskCandidatePanel';
+import { RiskExportButton } from './RiskExportButton';
 
 // 风险等级配置
 const RISK_LEVELS = [
@@ -30,19 +31,6 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
     updateRiskItem,
   } = useDualPreventionStore();
 
-  const [exportBusy, setExportBusy] = useState(false);
-  const handleExport = async () => {
-    if (exportBusy) return;
-    setExportBusy(true);
-    try {
-      const path = await exportRiskExcel();
-      if (path) alert(`已导出：${path}`);
-    } catch (error) {
-      alert(`导出失败：${error.message}`);
-    } finally {
-      setExportBusy(false);
-    }
-  };
   const epoch = useSyncExternalStore(subscribeCompanySession, getSessionEpoch);
   const [selection, setSelection] = useState<{ id: number; epoch: number } | null>(null);
   const selectedActivity = selection?.epoch === epoch ? activities.find(activity => activity.id === selection.id) : undefined;
@@ -130,7 +118,8 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
         </p>
       </div>
 
-      <button disabled={exportBusy} onClick={handleExport} className="px-3 py-2 bg-bg-card text-text-primary rounded mb-4">导出企业风险清单 XLSX</button>
+      <RiskExportButton label="导出企业风险清单 XLSX" exportFile={exportRiskExcel}
+        className="px-3 py-2 bg-bg-card text-text-primary rounded mb-4 motion-control disabled:opacity-50" />
       {/* 统计卡片 */}
       <div className="grid grid-cols-5 gap-4 mb-6">
         <div className="p-4 bg-bg-dark rounded-lg text-center">

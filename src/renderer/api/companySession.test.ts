@@ -350,6 +350,59 @@ describe('企业会话隔离', () => {
     expect(getCurrentCompanySession().companyId).toBe('company-a');
   });
 
+  it('删除非活动企业无需递增会话版本，旧删除回包不能改写再次进入同一企业后的状态', async () => {
+    const active = {
+      id: 'company-a', name: 'A', industry: '', contactPerson: '', contactEmail: '', dataPath: 'A', createdAt: 1,
+    };
+    const other = { ...active, id: 'company-b', name: 'B', dataPath: 'B' };
+    const session = getCurrentCompanySession();
+    const api = mockedApi();
+    api.deleteCompany = vi.fn(async () => ({ success: true, data: active }));
+    api.getCompanySession = vi.fn(async () => ({ success: true, data: session }));
+    useCompanyStore.setState({ activeCompany: active, companies: [active, other] });
+    await useCompanyStore.getState().deleteCompany(other.id);
+    expect(useCompanyStore.getState().companies).toEqual([active]);
+    expect(getCurrentCompanySession()).toEqual(session);
+
+    const deletion = deferred<{ success: true; data: typeof active }>();
+    api.deleteCompany = vi.fn(() => deletion.promise);
+    const result = useCompanyStore.getState().deleteCompany(other.id);
+    await moveToCompany('company-c');
+    await moveToCompany(active.id);
+    const refreshed = { ...active, dataPath: 'new-A' };
+    useCompanyStore.setState({ activeCompany: refreshed, companies: [refreshed, other] });
+    deletion.resolve({ success: true, data: active });
+    await expect(result).rejects.toBeInstanceOf(StaleCompanySessionError);
+    expect(useCompanyStore.getState().activeCompany).toEqual(refreshed);
+    expect(useCompanyStore.getState().companies).toEqual([refreshed, other]);
+  });
+
+  it('迁移活动企业接受本次递增，忽略同企业后续版本之前的旧迁移回包', async () => {
+    const active = {
+      id: 'company-a', name: 'A', industry: '', contactPerson: '', contactEmail: '', dataPath: 'A', createdAt: 1,
+    };
+    const moved = { ...active, dataPath: 'next/A' };
+    const api = mockedApi();
+    api.updateCompanyDataPath = vi.fn(async () => ({ success: true, data: moved }));
+    const next = { ...getCurrentCompanySession(), revision: getCurrentCompanySession().revision + 1 };
+    api.getCompanySession = vi.fn(async () => ({ success: true, data: next }));
+    useCompanyStore.setState({ activeCompany: active, companies: [active] });
+    await expect(useCompanyStore.getState().updateCompanyDataPath(active.id, 'next')).resolves.toEqual(moved);
+    expect(useCompanyStore.getState().activeCompany).toEqual(moved);
+    expect(getCurrentCompanySession()).toEqual(next);
+
+    const migration = deferred<{ success: true; data: typeof active }>();
+    api.updateCompanyDataPath = vi.fn(() => migration.promise);
+    const result = useCompanyStore.getState().updateCompanyDataPath(active.id, 'again');
+    await moveToCompany(active.id);
+    await moveToCompany(active.id);
+    const refreshed = { ...active, dataPath: 'fresh/A' };
+    useCompanyStore.setState({ activeCompany: refreshed, companies: [refreshed] });
+    migration.resolve({ success: true, data: { ...active, dataPath: 'again/A' } });
+    await expect(result).rejects.toBeInstanceOf(StaleCompanySessionError);
+    expect(useCompanyStore.getState().activeCompany).toEqual(refreshed);
+  });
+
   it('报告 hook 的旧企业延迟回调不会启动新企业报告读取', async () => {
     const generate = deferred<{ success: true; data: unknown }>();
     const api = mockedApi();

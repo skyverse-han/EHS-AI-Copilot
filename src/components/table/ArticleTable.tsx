@@ -22,6 +22,7 @@ interface ArticleTableProps {
   onAddArticle?: (articleNumber: string, content: string) => void;
   onBatchUpdateStatus?: (articleIds: string[], status: boolean | null | 'not_applicable') => void;
   onExportExcel?: () => void;
+  exportingExcel?: boolean;
   onArticleExpand?: (articleId: string | null) => void;
   scrollToArticleId?: string | null;
 }
@@ -39,7 +40,7 @@ const CONTENT_MIN_WIDTH_STYLE: React.CSSProperties = {
 };
 
 const ArticleTable: React.FC<ArticleTableProps> = ({
-  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel, onArticleExpand, scrollToArticleId
+  articles, onUpdateStatus, onUpdateNote, onUpdateContent, onDeleteArticle, onAddArticle, onBatchUpdateStatus, onExportExcel, exportingExcel, onArticleExpand, scrollToArticleId
 }) => {
   const [remediationArticle, setRemediationArticle] = React.useState<string | null>(null);
   const currentFileId = useRegulationStore(s => s.currentFile?.id);
@@ -59,7 +60,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
     open: false, title: '', message: '', onConfirm: () => {},
   });
   const parentRef = useRef<HTMLDivElement>(null);
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [locatedArticle, setLocatedArticle] = useState<{ id: string } | null>(null);
   const setScrollToArticleId = useGraphStore(s => s.setScrollToArticleId);
 
   const filteredArticles = React.useMemo(() => articles.filter(a => {
@@ -107,6 +108,12 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
     getItemKey: (index) => filteredArticles[index].id,
   });
 
+  useLayoutEffect(() => {
+    // 仅补偿视口上方整行的高度变化，保留部分可见首行与视口顶部的距离。
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) =>
+      item.end <= (instance.scrollOffset ?? 0);
+  }, [virtualizer]);
+
   useEffect(() => {
     const frame = requestAnimationFrame(() => virtualizer.measure());
     return () => cancelAnimationFrame(frame);
@@ -127,17 +134,17 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
 
     const frame = requestAnimationFrame(() => {
       virtualizer.scrollToIndex(idx, { align: 'center' });
-      setHighlightedId(scrollToArticleId);
+      setLocatedArticle({ id: scrollToArticleId });
       setScrollToArticleId(null);
     });
     return () => cancelAnimationFrame(frame);
   }, [scrollToArticleId, filteredArticles, filter, articles, virtualizer, setScrollToArticleId]);
 
   useEffect(() => {
-    if (!highlightedId) return;
-    const timer = window.setTimeout(() => setHighlightedId(null), 2500);
+    if (!locatedArticle) return;
+    const timer = window.setTimeout(() => setLocatedArticle(null), 1200);
     return () => window.clearTimeout(timer);
-  }, [highlightedId]);
+  }, [locatedArticle]);
 
   return (
     <div className="article-table h-full flex flex-col">
@@ -162,10 +169,10 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
           </button>
         ))}
         <div className="ml-auto flex items-center gap-2">
-          <button onClick={onExportExcel}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-text-secondary hover:bg-bg-hover transition-colors flex items-center gap-1">
+          <button onClick={onExportExcel} aria-disabled={exportingExcel}
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-text-secondary hover:bg-bg-hover motion-control aria-disabled:opacity-50 flex items-center gap-1">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            导出Excel
+            {exportingExcel ? '导出中…' : '导出Excel'}
           </button>
           <button onClick={() => setShowAddForm(!showAddForm)} aria-expanded={showAddForm}
             className="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:opacity-90"
@@ -251,7 +258,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
             const isExpanded = expandedId === article.id;
             const isSelected = selectedIds.has(article.id);
             const isEditingContent = editingContentId === article.id;
-            const isHighlighted = highlightedId === article.id;
+            const isLocated = locatedArticle?.id === article.id;
 
             return (
               <div key={article.id} data-index={virtualRow.index}
@@ -261,7 +268,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                   transform: `translateY(${virtualRow.start}px)`,
                 }}>
                 {/* Main row */}
-                <div className={`article-row flex items-start px-5 py-3 mx-2 my-1 rounded-xl bg-bg-card/40 border transition-colors ${isHighlighted ? 'animate-glow-highlight border-accent-primary' : 'border-transparent hover:border-border/30 hover:bg-bg-hover/30'} ${isExpanded ? 'bg-bg-active/30' : ''} ${isSelected ? 'bg-accent-primary/5' : ''}`}>
+                <div data-located={isLocated || undefined} className={`article-row flex items-start px-5 py-3 mx-2 my-1 rounded-xl bg-bg-card/40 border border-transparent transition-colors hover:bg-bg-hover/30 ${isLocated ? '' : 'hover:border-border/30'} ${isExpanded ? 'bg-bg-active/30' : ''} ${isSelected ? 'bg-accent-primary/5' : ''}`}>
                   <div className="article-row-select w-8 flex-shrink-0 flex items-center justify-center pt-1">
                     <input type="checkbox" checked={isSelected} aria-label={`选择 ${article.articleNumber}`} onChange={() => toggleSelect(article.id)}
                       className="w-3.5 h-3.5 rounded border-border accent-accent-primary cursor-pointer" onClick={e => e.stopPropagation()} />
