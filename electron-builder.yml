@@ -8,7 +8,8 @@ win:
     - nsis
     - msi
   files:
-    - dist/**/*
+    - dist/*.{html,js}
+    - dist/assets/**/*
     # ONNX 随包携带多平台二进制，Windows 安装包只需要目标架构。
     - '!node_modules/onnxruntime-node/bin/*/!(win32){,/**/*}'
     - '!node_modules/onnxruntime-node/bin/*/win32/!(${arch}){,/**/*}'
@@ -24,7 +25,9 @@ linux:
 
 # 资源文件
 files:
-  - dist/**/*
+  # 构建器也在 dist 中生成解包版和安装包，只收录应用入口与渲染资源。
+  - dist/*.{html,js}
+  - dist/assets/**/*
 
 # 模型位于 process.resourcesPath/models；放在 resources 外层以匹配 src/main/modelService.ts
 extraResources:

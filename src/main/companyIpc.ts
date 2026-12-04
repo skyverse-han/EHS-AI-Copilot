@@ -3,6 +3,7 @@ import fs from 'fs-extra';
 import log from 'electron-log';
 import type { StartupState } from '../types';
 import { closeDB } from '../db/database';
+import { prepareCompanyVaultForMove } from '../db/settings';
 import {
   readConfig, writeConfig, createCompany, switchCompany as configSwitchCompany,
   deleteCompany, stageCompanyDeletion, updateCompanyDataPath, rollbackCompanyDataPath,
@@ -190,13 +191,18 @@ export function registerCompanyIpc({
 
   ipcMain.handle('update-company-data-path', wrapIpcHandler('update-company-data-path', (_, id: string, newBasePath: string) => {
     const activeBefore = getActiveCompany();
-    if (activeBefore?.id !== id) return updateCompanyDataPath(id, newBasePath);
+    if (activeBefore?.id !== id) {
+      const company = readConfig().companies.find(item => item.id === id);
+      if (company) prepareCompanyVaultForMove(company.dataPath);
+      return updateCompanyDataPath(id, newBasePath);
+    }
 
     return companySessionGate.transition(id, async () => {
       await flushVaultSync();
       cancelVaultSync();
       closeDB();
       try {
+        prepareCompanyVaultForMove(activeBefore.dataPath);
         const company = updateCompanyDataPath(id, newBasePath);
         initializeCompanyDatabase(company);
         setStartupState({ type: 'ready' });

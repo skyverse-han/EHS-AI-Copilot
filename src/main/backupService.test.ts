@@ -151,6 +151,24 @@ describe('backup archive safety and restore', () => {
     expect(fs.readJsonSync(path.join(target, '.compliance-vault')).companyId).toBe(COMPANY_ID);
   });
 
+  it('treats historical literal vault as company-local assets and preserves restore path rewriting', async () => {
+    getDB().prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('vaultPath', 'vault');
+    await createBackupArchive(archivePath, COMPANY_ID);
+    const inspection = await inspectBackupArchive(archivePath);
+    expect(inspection.files.map(file => file.path)).toContain('vault/notes.md');
+    const target = path.join(root, 'legacy-vault-restored');
+    await restoreBackupArchive(archivePath, target, {
+      expectedCompanyId: COMPANY_ID,
+      targetCompany: { id: COMPANY_ID, name: '备份测试企业', industry: '测试', createdAt: 10 },
+    });
+    expect(fs.readFileSync(path.join(target, 'vault', 'notes.md'), 'utf8')).toBe('company vault');
+    const restored = new Database(path.join(target, 'compliance-vault.db'), { readonly: true });
+    try {
+      expect(restored.prepare("SELECT value FROM settings WHERE key = 'vaultPath'").get())
+        .toEqual({ value: path.join(target, 'vault') });
+    } finally { restored.close(); }
+  });
+
   it('removes historical credential bytes from archived and restored staging databases while preserving keyword settings', async () => {
     const historicalApiKey = `api-key-before-update-${'A'.repeat(1_200)}`;
     const deletedCredential = `api-token-deleted-${'B'.repeat(1_200)}`;

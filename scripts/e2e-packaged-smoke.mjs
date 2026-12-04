@@ -218,9 +218,13 @@ async function main() {
       onnxEntry: mainRequire.resolve('onnxruntime-node'),
       onnxVersion: mainRequire('onnxruntime-node/package.json').version,
       onnxBinaryTargets,
+      includesNestedPackage: fs.existsSync(pathApi.join(electronApp.getAppPath(), 'dist', 'win-unpacked')),
+      archiveRoot: fs.readdirSync(electronApp.getAppPath()).sort(),
     };
   });
   assert.equal(native.sqliteQuery, 1, 'Packaged better-sqlite3 native query failed');
+  assert.equal(native.includesNestedPackage, false, '解包版输出被重复收录到 app.asar');
+  assert.deepEqual(native.archiveRoot, ['dist', 'node_modules', 'package.json'], '应用包中出现了额外的工作区文件');
   assert(native.onnxExports > 0, 'Packaged onnxruntime-node failed to load');
   assert(native.betterSqliteEntry.toLowerCase().includes('app.asar'), `SQLite resolved outside packaged app: ${native.betterSqliteEntry}`);
   assert(native.onnxEntry.toLowerCase().includes('app.asar'), `ONNX resolved outside packaged app: ${native.onnxEntry}`);

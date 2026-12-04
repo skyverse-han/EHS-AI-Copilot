@@ -75,23 +75,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
         __setForCompanySession({ settings: loaded, isLoading: false });
 
-        // Auto-create default vault path if not set
-        if (!loaded.vaultPath) {
-          try {
-            const pathResult = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getVaultPath?.() || { success: false };
-            // Use documents folder as default vault
-            const defaultPath = 'vault'; // relative to app working directory
-            await getCompanyScopedAPI(getAPI(), __companySessionToken)?.setVaultPath?.(defaultPath);
-            // Reload to get the updated path
-            const reloaded = await getCompanyScopedAPI(getAPI(), __companySessionToken)?.getSettings();
-            if (reloaded?.success && reloaded.data?.vaultPath) {
-              __setForCompanySession({ settings: { ...DEFAULT_SETTINGS, ...reloaded.data } });
-            }
-          } catch (e) {
-      if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;
-            console.warn('自动创建 Vault 路径失败:', e);
-          }
-        }
       }
     } catch (error) {
       if (!isCompanySessionCurrent(__companySessionToken)) return undefined as never;

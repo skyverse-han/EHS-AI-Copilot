@@ -22,7 +22,7 @@ import { OCR_CHANNELS, OCR_MAX_IMAGE_BYTES, type OcrPageInput } from '../contrac
 import { recognizeOcrPage, cancelOcrPage, disposeOcrWorker } from './ocrService';
 import { generateTrainingPackage } from './trainingExport';
 import { initModel, getModelStatus, computeSimilarity, computeBatchSimilarity } from './modelService';
-import { syncRegulationToVault, scheduleVaultSync, flushVaultSync, cancelVaultSync } from './vaultSync';
+import { syncVaultImmediate, scheduleVaultSync, flushVaultSync, cancelVaultSync } from './vaultSync';
 import { RegulationFile, RegulationFileMetadataUpdate, RegulationArticle, ReasoningLog, DiscoveredCompany, StartupState } from '../types';
 import { readConfig, writeConfig, getActiveCompany, getActiveCompanyDataPath, scanForCompanyData, recoverCompany, writeCompanyMetadata } from './configManager';
 import { validateDatabaseIntegrity } from '../db/database';
@@ -256,7 +256,12 @@ function createWindow() {
   if (app.isPackaged || isolatedTestMode) {
     mainWindow.loadFile(path.join(__dirname, 'index.html'));
   } else {
-    mainWindow.loadURL('http://localhost:3000');
+    const devServer = new URL(process.env.VITE_DEV_SERVER_URL || 'http://localhost:3000');
+    if (!['http:', 'https:'].includes(devServer.protocol) ||
+        !['localhost', '127.0.0.1', '[::1]'].includes(devServer.hostname)) {
+      throw new Error('开发服务器必须使用本机回环地址');
+    }
+    mainWindow.loadURL(devServer.href);
   }
 
   if (!app.isPackaged && !isolatedTestMode) {
@@ -798,7 +803,7 @@ ipcMain.handle('get-model-status', wrapIpcHandler('get-model-status', () => {
 
 // ===== Vault 同步 IPC =====
 ipcMain.handle('sync-to-vault', wrapIpcHandler('sync-to-vault', async (_, regulationFileId: string) => {
-  await syncRegulationToVault(regulationFileId);
+  await syncVaultImmediate(regulationFileId);
 }));
 
 ipcMain.handle('set-vault-path', wrapIpcHandler('set-vault-path', (_, vaultPath: string) => {

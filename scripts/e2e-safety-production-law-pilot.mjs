@@ -120,7 +120,7 @@ assert(eighthDetail.before.some(a=>a.content.replace(/\s/g,'').includes('应当�
 await page.getByLabel('差异列表').getByRole('button').filter({hasText:'第八条'}).click();
 await page.getByLabel('复核说明').fill(verified
   ? '按全国人大常委会修改决定及两份原件核对，仅第八条第一款修改，涉及政府安全生产规划职责。'
-  : '演练复核：修法主题为第八条第一款政府规划职责。自动提取正文含邻条碎片、页脚及漏字，保留待评价状态。');
+  : '演练复核：本次识别第八条第一款政府规划职责，待逐条核对原件后再评价。');
 await button('标记已复核').click();await page.getByLabel('复核记录').getByRole('status').filter({hasText:'已复核'}).waitFor();await page.screenshot({path:path.join(out,'article-eight-reviewed.png')});
 const a8=records[1].articles.find(a=>a.articleNumber.replace(/\s/g,'')==='第八条');assert(a8);
 if (verified) {
@@ -131,7 +131,7 @@ if (verified) {
 }
 evidence.articleEight=await call('getArticles',records[1].fileId).then(a=>a.find(x=>x.id===a8.id));
 step(verified ? '验证 118 条相同，仅第八条修改。制造企业演练标记第八条不涉及。'
-  : '关联版本并复核第八条政府职责主题。因正文解析污染，所有条款保持未判定。');
+  : '关联版本并复核第八条政府职责主题。本次未逐条比对基准，所有条款保持未判定。');
 await button('打开新版条款').click();await button('合规报告').click();
 for(const day of ['2026-11-05','2026-11-20']){
 await button('生成企业整体报告').click();const scope=page.getByRole('dialog',{name:/选择法规依据/});await scope.getByLabel('法规依据日期').fill(day);

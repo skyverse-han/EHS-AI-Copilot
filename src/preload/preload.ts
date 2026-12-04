@@ -103,8 +103,11 @@ const electronAPI: ElectronAPI = {
       sessionContext = { companyId: session.companyId ?? null, revision: session.revision };
       listener(sessionContext);
     };
-    ipcRenderer.on('company-session-changed', wrapped);
-    return () => ipcRenderer.removeListener('company-session-changed', wrapped);
+    electronIpcRenderer.on('company-session-changed', wrapped);
+    return () => {
+      // removeListener 返回 ipcRenderer 自身。清理函数只在 preload 内执行，避免通过桥接返回该对象。
+      electronIpcRenderer.removeListener('company-session-changed', wrapped);
+    };
   },
   // 法规文件
   getRegulationFiles: () => ipcRenderer.invoke('get-regulation-files'),

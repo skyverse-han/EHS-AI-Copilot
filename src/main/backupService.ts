@@ -415,7 +415,8 @@ async function createSnapshot(root: string, companyId: string | null): Promise<{
     // Unrecognized/legacy files are deliberately neither guessed nor moved.
     if (companyId) {
       const setting = currentDb.prepare('SELECT value FROM settings WHERE key = ?').get('vaultPath') as { value?: unknown } | undefined;
-      const configuredVault = typeof setting?.value === 'string' && setting.value.trim()
+      // 旧版字面值 vault 表示企业本地目录，已由上面的资产目录复制覆盖。
+      const configuredVault = typeof setting?.value === 'string' && setting.value.trim() && setting.value !== 'vault'
         ? ensureAbsolutePath(setting.value, 'Vault')
         : '';
       const localVault = path.resolve(path.join(root, 'vault'));

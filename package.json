@@ -16,6 +16,8 @@
     "test:ui": "vitest --ui --config vitest.config.ts",
     "test:e2e": "node scripts/e2e-smoke.mjs",
     "test:e2e:motion": "node scripts/e2e-motion.mjs",
+    "test:e2e:renderer": "node scripts/e2e-renderer.mjs",
+    "test:e2e:vault": "node scripts/e2e-vault-lifecycle.mjs",
     "test:e2e:ab": "node scripts/e2e-ab.mjs",
     "test:e2e:c1": "node scripts/e2e-c1.mjs",
     "test:e2e:c2a": "node scripts/e2e-c2a.mjs",
