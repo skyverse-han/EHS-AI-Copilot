@@ -146,7 +146,10 @@ it('提交退回复查关闭与事件事务及revision', () => {
     expect(o.events.map(e => e.action)).toEqual([
         'create', 'start', 'add_evidence', 'submit', 'return', 'submit', 'close'
     ]);
-    expect((getDB().prepare("SELECT is_compliant FROM articles WHERE id='a'").get() as any).is_compliant).toBe(0);
+    expect(getDB().prepare("SELECT is_compliant, assessment_status FROM articles WHERE id='a'").get()).toEqual({
+        is_compliant: 0,
+        assessment_status: 'non_compliant',
+    });
 });
 it('附件篡改或缺失拒绝且状态不变', () => {
     let o = S.createRemediation('c1', input);
