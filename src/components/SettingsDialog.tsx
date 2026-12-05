@@ -354,7 +354,7 @@ function SettingsForm({ titleId, onClose, saving }: {
                   />
                   <span className="motion-number text-sm text-text-primary w-12 text-right font-medium">{localSettings.confidenceThreshold}%</span>
                 </div>
-                <p className="text-xs text-text-muted mt-2">{translate("低于此置信度的推理结果将标记为\"建议人工复核\"")}</p>
+                <p className="break-words text-xs leading-relaxed text-text-muted mt-2">{translate('低于此置信度的推理结果将标记为「建议人工复核」')}</p>
               </div>
             </div>
           )}

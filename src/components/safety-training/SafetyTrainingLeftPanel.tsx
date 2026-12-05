@@ -114,7 +114,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
               <path d="M22 10l-10-5L2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
             </svg>
             <p className="text-xs text-text-muted text-center">{translate("暂无培训任务")}</p>
-            <p className="text-[10px] text-text-muted text-center mt-1">{translate("点击上方\"新建\"开始")}</p>
+            <p className="mx-auto max-w-[12rem] break-words text-center text-[10px] leading-snug text-text-muted mt-1">{translate('点击上方「新建」开始')}</p>
           </div>
         ) : (
           <div className="p-2 space-y-1">

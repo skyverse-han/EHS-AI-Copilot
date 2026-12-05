@@ -128,6 +128,8 @@ const EXTRA: Record<string, string> = {
   '200-500人': '200–500 employees',
   '>500人': 'More than 500 employees',
   '测试': 'Test',
+  '低于此置信度的推理结果将标记为「建议人工复核」': 'Results below this confidence level are marked “Manual review suggested”.',
+  '点击上方「新建」开始': 'Use New above to start',
   '本地模型': 'Local model',
   '本地模型:': 'Local model:',
   '安全类': 'Safety',
