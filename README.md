@@ -193,4 +193,4 @@ Electron 主进程 / 企业会话门禁 / 业务服务
 | [src/domain](src/domain)、[src/reasoning](src/reasoning)、[src/templates](src/templates) | 评价口径、推理实现、模型接入配置与报告模板。 |
 | [scripts](scripts) 与 [docs](docs) | 源码端到端验证、演练样本说明、阶段验收与路线图。 |
 
-更详细的维护说明见 [AGENTS.md](AGENTS.md) 和 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.3 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.3) 获取。
+维护约定见 [AGENTS.md](AGENTS.md)，排期见 [项目升级路线图](docs/upgrade-roadmap.md)。v1.1.3 的源码和 Windows x64 安装包均可从 [GitHub Release](https://github.com/skyverse-han/ComplianceVault/releases/tag/v1.1.3) 获取。

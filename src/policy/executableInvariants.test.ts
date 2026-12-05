@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -32,5 +32,15 @@ describe('可执行约束', () => {
       expect(block, name).toContain(`'${name}'`);
     }
     expect(statSync(path.join(root, 'vite.config.ts')).isFile()).toBe(true);
+  });
+
+  it('根说明不再承载过时架构或可执行规则', () => {
+    expect(existsSync(path.join(root, 'CLAUDE.md'))).toBe(false);
+    expect(existsSync(path.join(root, 'src/contracts/document-import-states.md'))).toBe(false);
+    const agents = readFileSync(path.join(root, 'AGENTS.md'));
+    expect(agents.byteLength).toBeLessThan(400);
+    const text = agents.toString('utf8');
+    expect(text).not.toMatch(/Electron 28|VaultSetup|六个表|6 tables/);
+    expect(text).toContain('界面文案用简体中文');
   });
 });
