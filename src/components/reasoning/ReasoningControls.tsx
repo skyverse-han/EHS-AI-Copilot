@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
 
 interface ReasoningControlsProps {
@@ -22,8 +23,8 @@ export const ReasoningControls: React.FC<ReasoningControlsProps> = ({
       {actionTaken ? '已处理' : '人工确认并采纳'}
     </button>
     <button onClick={(event) => { event.stopPropagation(); onReReason(); }} disabled={actionBusy} className="rounded-xl border border-border bg-bg-card px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-40">
-      重新生成建议
+      {translate("重新生成建议")}
     </button>
-    {!actionTaken && <button onClick={(event) => { event.stopPropagation(); onSkip(); }} disabled={actionBusy} className="rounded-xl border border-border bg-bg-card px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-40">跳过</button>}
+    {!actionTaken && <button onClick={(event) => { event.stopPropagation(); onSkip(); }} disabled={actionBusy} className="rounded-xl border border-border bg-bg-card px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-40">{translate("跳过")}</button>}
   </div>
 );

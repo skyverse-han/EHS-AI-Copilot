@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useRef, useState } from 'react';
 import { toast } from '../ui';
 import { StaleDocumentRequestError, useDocumentImportStore } from '../../store/documentImportStore';
@@ -87,8 +88,8 @@ const ArticleEvidencePanel: React.FC<{ articleId: string }> = ({ articleId }) =>
     <section className="mt-4 rounded-xl border border-border bg-bg-darkest/60 p-3" aria-label="条款证据附件">
       <div className="flex items-center justify-between gap-3 mb-2">
         <div>
-          <h4 className="text-xs font-semibold text-text-primary">企业证据</h4>
-          <p className="text-[10px] text-text-muted">附件只作为人工核对材料保存，不会自动改变合规状态。</p>
+          <h4 className="text-xs font-semibold text-text-primary">{translate("企业证据")}</h4>
+          <p className="text-[10px] text-text-muted">{translate("附件只作为人工核对材料保存，不会自动改变合规状态。")}</p>
         </div>
         <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} className="px-2.5 py-1.5 rounded-lg bg-accent-primary/15 text-accent-primary text-[11px] disabled:opacity-50">
           {busy ? '保存中…' : '添加附件'}
@@ -99,7 +100,7 @@ const ArticleEvidencePanel: React.FC<{ articleId: string }> = ({ articleId }) =>
         <input value={note} onChange={event => setNote(event.target.value)} maxLength={4000} placeholder="附件备注（可选）" className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-bg-dark border border-border text-xs text-text-primary" />
       </div>
       {error && <p role="alert" className="mb-2 text-[11px] text-danger">{error}</p>}
-      {evidence.length === 0 ? <p className="text-[11px] text-text-muted py-2">暂无证据附件</p> : (
+      {evidence.length === 0 ? <p className="text-[11px] text-text-muted py-2">{translate("暂无证据附件")}</p> : (
         <ul className="space-y-2">
           {evidence.map(item => (
             <li key={item.id} className="flex items-start gap-3 rounded-lg border border-border/70 bg-bg-card/50 p-2">
@@ -109,8 +110,8 @@ const ArticleEvidencePanel: React.FC<{ articleId: string }> = ({ articleId }) =>
                 <div className="text-[10px] font-mono text-text-muted truncate">SHA-256 {item.sha256}</div>
                 {item.note && <p className="mt-1 text-[11px] text-text-secondary break-words">{item.note}</p>}
               </div>
-              <button type="button" onClick={() => void handleDownload(item.id, item.fileName, item.mimeType)} className="text-[10px] text-accent-primary hover:underline">下载</button>
-              <button type="button" onClick={() => void handleDelete(item.id)} className="text-[10px] text-danger hover:underline">删除</button>
+              <button type="button" onClick={() => void handleDownload(item.id, item.fileName, item.mimeType)} className="text-[10px] text-accent-primary hover:underline">{translate("下载")}</button>
+              <button type="button" onClick={() => void handleDelete(item.id)} className="text-[10px] text-danger hover:underline">{translate("删除")}</button>
             </li>
           ))}
         </ul>

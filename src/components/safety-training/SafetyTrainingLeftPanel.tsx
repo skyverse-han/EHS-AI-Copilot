@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useCallback, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useSafetyTrainingStore } from '../../store/safetyTrainingStore';
@@ -48,7 +49,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
       if (!isCurrent()) return;
       const error = useSafetyTrainingStore.getState().error;
       if (error) throw new Error(error);
-    }, '删除失败');
+    }, translate('删除失败'));
   };
 
   const handleSelectJob = useCallback((job: TrainingJob) => {
@@ -76,7 +77,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
           <button
             onClick={() => setShowSettings(true)}
             className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
-            title="设置"
+            title={translate("设置")}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
@@ -86,7 +87,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
 
         {/* 新建按钮 */}
         <div className="flex items-center justify-between gap-2 mb-1">
-          <h2 className="text-sm font-semibold text-text-heading">安全培训管理</h2>
+          <h2 className="text-sm font-semibold text-text-heading">{translate("安全培训管理")}</h2>
           <button
             onClick={handleNewJob}
             className="min-h-9 px-2.5 py-1 text-xs bg-accent-primary/10 text-accent-primary rounded-lg hover:bg-accent-primary/20 motion-control flex items-center gap-1"
@@ -94,10 +95,10 @@ const SafetyTrainingLeftPanel: React.FC = () => {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
             </svg>
-            新建
+            {translate("新建")}
           </button>
         </div>
-        <p className="text-[11px] text-text-muted">AI 驱动的培训内容生成器</p>
+        <p className="text-[11px] text-text-muted">{translate("AI 驱动的培训内容生成器")}</p>
       </div>
 
       {/* 任务列表 */}
@@ -105,15 +106,15 @@ const SafetyTrainingLeftPanel: React.FC = () => {
       <div className="flex-1 overflow-y-auto">
         {isLoading && jobs.length === 0 ? (
           <div className="flex items-center justify-center h-32">
-            <div role="status" className="motion-feedback text-text-muted text-xs">加载中...</div>
+            <div role="status" className="motion-feedback text-text-muted text-xs">{translate("加载中...")}</div>
           </div>
         ) : jobs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-32 px-4">
             <svg className="w-10 h-10 mb-2 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
               <path d="M22 10l-10-5L2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
             </svg>
-            <p className="text-xs text-text-muted text-center">暂无培训任务</p>
-            <p className="text-[10px] text-text-muted text-center mt-1">点击上方"新建"开始</p>
+            <p className="text-xs text-text-muted text-center">{translate("暂无培训任务")}</p>
+            <p className="text-[10px] text-text-muted text-center mt-1">{translate("点击上方\"新建\"开始")}</p>
           </div>
         ) : (
           <div className="p-2 space-y-1">
@@ -138,7 +139,7 @@ const SafetyTrainingLeftPanel: React.FC = () => {
                         <span className="text-[10px] text-text-muted">
                           {AUDIENCE_LABELS[job.input.audience] || job.input.audience}
                         </span>
-                        <span className="text-[10px] text-text-muted">{job.input.duration}分钟</span>
+                        <span className="text-[10px] text-text-muted">{job.input.duration}{translate("分钟")}</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
@@ -147,14 +148,14 @@ const SafetyTrainingLeftPanel: React.FC = () => {
                   </div>
                   <div className="flex items-center justify-between mt-1.5">
                     <span className="text-[10px] text-text-muted">{formatDate(job.createdAt)}</span>
-                    <span className="text-[10px] text-text-muted">阶段 {job.stage}/5</span>
+                    <span className="text-[10px] text-text-muted">{translate("阶段")} {job.stage}/5</span>
                   </div>
                   </button>
                   <button type="button"
                     disabled={isLoading || operation.busy}
                     onClick={() => setDeleteTarget({ id: job.id, topic: job.input.topic, session: captureCompanySession() })}
                     className="motion-control min-h-9 min-w-9 flex items-center justify-center rounded text-text-muted hover:text-danger hover:bg-danger/10"
-                    aria-label={`删除培训任务：${job.input.topic}`} title="删除"
+                    aria-label={translate(`删除培训任务：${job.input.topic}`)} title={translate("删除")}
                   >
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -167,14 +168,14 @@ const SafetyTrainingLeftPanel: React.FC = () => {
         )}
       </div>
 
-      <ConfirmDialog open={!!activeDeleteTarget} title="删除培训任务" message={`确定删除培训任务“${activeDeleteTarget?.topic ?? ''}”？`} confirmText="删除"
+      <ConfirmDialog open={!!activeDeleteTarget} title={translate("删除培训任务")} message={translate(`确定删除培训任务“${activeDeleteTarget?.topic ?? ''}”？`)} confirmText={translate('删除')}
         onCancel={() => setDeleteTarget(undefined)} onConfirm={handleDelete} />
 
       {/* 底部状态栏 */}
       <div className="px-4 py-2 border-t border-border flex-shrink-0">
         <div className="flex items-center justify-between text-[10px] text-text-muted motion-number">
-          <span>共 {jobs.length} 个任务</span>
-          <span>{jobs.filter(j => j.status === 'completed').length} 个已完成</span>
+          <span>{translate("共")} {jobs.length} {translate("个任务")}</span>
+          <span>{jobs.filter(j => j.status === 'completed').length} {translate("个已完成")}</span>
         </div>
       </div>
     </div>

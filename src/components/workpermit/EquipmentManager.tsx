@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { Presence } from '../ui/Presence';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { toast } from '../ui/Toast';
@@ -84,7 +85,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
     if (!isCurrent()) return;
     const error = useWorkPermitStore.getState().error;
     if (error) throw new Error(error);
-    toast('设备已保存', 'success');
+    toast(translate('设备已保存'), 'success');
 
     setNewEquipment({
       equipmentName: '',
@@ -116,7 +117,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
     if (!isCurrent()) return;
     const error = useWorkPermitStore.getState().error;
     if (error) throw new Error(error);
-    toast('设备已保存', 'success');
+    toast(translate('设备已保存'), 'success');
 
     setEditingEquipment(null);
     setNewEquipment({
@@ -141,18 +142,18 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
       if (!isCurrent()) return;
       const error = useWorkPermitStore.getState().error;
       if (error) throw new Error(error);
-    }, '删除失败');
+    }, translate('删除失败'));
   };
 
   const handleImportFile = () => operation.run(async (isCurrent, token) => {
     const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
     const result = await api.showOpenDialog({
-      title: '选择设备数据文件',
+      title: translate('选择设备数据文件'),
       filters: [
-        { name: '支持的格式', extensions: ['json', 'csv', 'xlsx'] },
-        { name: 'JSON 文件', extensions: ['json'] },
-        { name: 'CSV 文件', extensions: ['csv'] },
-        { name: 'Excel 文件', extensions: ['xlsx'] },
+        { name: translate('支持的格式'), extensions: ['json', 'csv', 'xlsx'] },
+        { name: translate('JSON 文件'), extensions: ['json'] },
+        { name: translate('CSV 文件'), extensions: ['csv'] },
+        { name: translate('Excel 文件'), extensions: ['xlsx'] },
       ],
       properties: ['openFile'],
     });
@@ -162,20 +163,20 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
     const count = Array.isArray(imported.data) ? imported.data.length : 0;
     await loadEquipmentAssets();
     if (!isCurrent()) return;
-    toast('成功导入 ' + count + ' 个设备', 'success');
+    toast(translate('成功导入 ') + count + translate(' 个设备'), 'success');
     setShowImportDialog(false);
   }, '导入失败');
 
   const handleExport = (format: 'json' | 'csv' | 'xlsx') => operation.run(async (isCurrent, token) => {
     const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
     const result = await api.showSaveDialog({
-      title: '导出设备数据',
+      title: translate('导出设备数据'),
       defaultPath: 'equipment-data.' + format,
-      filters: [{ name: format.toUpperCase() + ' 文件', extensions: [format] }],
+      filters: [{ name: format.toUpperCase() + translate(' 文件'), extensions: [format] }],
     });
     if (!result.success || result.data.canceled || !result.data.filePath || !isCurrent()) return;
     await api.exportEquipmentData(result.data.filePath, format);
-    if (isCurrent()) toast('已导出：' + result.data.filePath, 'success');
+    if (isCurrent()) toast(translate('已导出：') + result.data.filePath, 'success');
   }, '导出失败');
 
   const handleSyncExternal = () => operation.run(async (isCurrent, token) => {
@@ -187,19 +188,19 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
       enabled: true,
     });
     if (!isCurrent()) return;
-    if (!result.data) throw new Error('未收到同步结果');
+    if (!result.data) throw new Error(translate('未收到同步结果'));
     setSyncResult(result.data);
     await loadEquipmentAssets();
     if (isCurrent() && result.data.success) {
-      toast('同步成功：导入 ' + result.data.imported + ' 个，更新 ' + result.data.updated + ' 个', 'success');
+      toast(translate('同步成功：导入 ') + result.data.imported + translate(' 个，更新 ') + result.data.updated + translate(' 个'), 'success');
     }
   }, '同步失败');
 
   const handleSelectFile = () => operation.run(async (isCurrent, token) => {
     const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
     const result = await api.showOpenDialog({
-      title: '选择数据文件',
-      filters: [{ name: '数据文件', extensions: ['json', 'csv', 'xlsx'] }],
+      title: translate('选择数据文件'),
+      filters: [{ name: translate('数据文件'), extensions: ['json', 'csv', 'xlsx'] }],
       properties: ['openFile'],
     });
     if (!result.success || result.data.canceled || !result.data.filePaths.length || !isCurrent()) return;
@@ -217,10 +218,10 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
 
   const getStatusLabel = (status: EquipmentAsset['status']) => {
     switch (status) {
-      case 'normal': return '正常';
-      case 'maintenance': return '维护中';
-      case 'out_of_service': return '停用';
-      default: return '未知';
+      case 'normal': return translate('正常');
+      case 'maintenance': return translate('维护中');
+      case 'out_of_service': return translate('停用');
+      default: return translate('未知');
     }
   };
 
@@ -239,7 +240,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
   return (
     <fieldset disabled={operation.busy} className="space-y-4">
       {operation.error && <p role="alert" className="motion-feedback text-sm text-danger">{operation.error}</p>}
-      <ConfirmDialog open={!!deleteTarget} title="删除设备" message="确定要删除此设备吗？" confirmText="删除"
+      <ConfirmDialog open={!!deleteTarget} title={translate("删除设备")} message="确定要删除此设备吗？" confirmText="删除"
         onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteEquipment} />
       {/* 标题和操作栏 */}
       <div className="flex items-center justify-between">
@@ -251,19 +252,19 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
             aria-expanded={showImportDialog} onClick={() => setShowImportDialog(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
-            导入
+            {translate("导入")}
           </button>
           <button
             aria-expanded={showExternalSync} onClick={() => setShowExternalSync(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
-            外部同步
+            {translate("外部同步")}
           </button>
           <button
             aria-expanded={showAddForm} onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-xs bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg transition-colors"
           >
-            + 添加设备
+            {translate("+ 添加设备")}
           </button>
         </div>
       </div>
@@ -275,7 +276,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           onChange={e => setFilterZone(e.target.value)}
           className="flex-1 px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-text-primary text-xs"
         >
-          <option value="">所有区域</option>
+          <option value="">{translate("所有区域")}</option>
           {factoryZones.map(zone => (
             <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
           ))}
@@ -285,68 +286,68 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           onChange={e => setFilterStatus(e.target.value)}
           className="flex-1 px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-text-primary text-xs"
         >
-          <option value="">所有状态</option>
-          <option value="normal">正常</option>
-          <option value="maintenance">维护中</option>
-          <option value="out_of_service">停用</option>
+          <option value="">{translate("所有状态")}</option>
+          <option value="normal">{translate("正常")}</option>
+          <option value="maintenance">{translate("维护中")}</option>
+          <option value="out_of_service">{translate("停用")}</option>
         </select>
       </div>
 
       {/* 导入对话框 */}
       <Presence show={showImportDialog} className="p-4 bg-bg-card rounded-xl border border-border">
-        <h4 className="text-sm font-medium text-text-heading mb-3">导入设备数据</h4>
+        <h4 className="text-sm font-medium text-text-heading mb-3">{translate("导入设备数据")}</h4>
         <p className="text-xs text-text-muted mb-3">
-          支持 JSON、CSV、Excel 格式的设备数据文件
+          {translate("支持 JSON、CSV、Excel 格式的设备数据文件")}
         </p>
         <div className="flex gap-2">
           <button
             onClick={handleImportFile}
             className="flex-1 py-3 bg-accent-primary text-white rounded-lg text-sm font-medium"
           >
-            选择文件导入
+            {translate("选择文件导入")}
           </button>
           <button
             onClick={() => setShowImportDialog(false)}
             className="px-4 py-3 bg-bg-dark text-text-secondary rounded-lg text-sm"
           >
-            取消
+            {translate("取消")}
           </button>
         </div>
       </Presence>
 
       {/* 外部系统同步对话框 */}
       <Presence show={showExternalSync} className="p-4 bg-bg-card rounded-xl border border-border">
-        <h4 className="text-sm font-medium text-text-heading mb-3">外部系统同步</h4>
+        <h4 className="text-sm font-medium text-text-heading mb-3">{translate("外部系统同步")}</h4>
 
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-text-muted mb-1">系统名称</label>
+            <label className="block text-xs text-text-muted mb-1">{translate("系统名称")}</label>
             <input
               type="text"
               value={externalConfig.name}
               onChange={e => setExternalConfig(prev => ({ ...prev, name: e.target.value }))}
-              placeholder="设备管理系统"
+              placeholder={translate("设备管理系统")}
               className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-text-muted mb-1">连接类型</label>
+            <label className="block text-xs text-text-muted mb-1">{translate("连接类型")}</label>
             <select
               value={externalConfig.type}
               onChange={e => setExternalConfig(prev => ({ ...prev, type: e.target.value as any }))}
               className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
             >
-              <option value="api">API 接口</option>
-              <option value="file">数据文件</option>
-              <option value="database">数据库</option>
+              <option value="api">{translate("API 接口")}</option>
+              <option value="file">{translate("数据文件")}</option>
+              <option value="database">{translate("数据库")}</option>
             </select>
           </div>
 
           {externalConfig.type === 'api' && (
             <>
               <div>
-                <label className="block text-xs text-text-muted mb-1">API 端点</label>
+                <label className="block text-xs text-text-muted mb-1">{translate("API 端点")}</label>
                 <input
                   type="text"
                   value={externalConfig.endpoint}
@@ -361,7 +362,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
                   type="password"
                   value={externalConfig.apiKey}
                   onChange={e => setExternalConfig(prev => ({ ...prev, apiKey: e.target.value }))}
-                  placeholder="可选"
+                  placeholder={translate("可选")}
                   className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
                 />
               </div>
@@ -370,20 +371,20 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
 
           {externalConfig.type === 'file' && (
             <div>
-              <label className="block text-xs text-text-muted mb-1">文件路径</label>
+              <label className="block text-xs text-text-muted mb-1">{translate("文件路径")}</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={externalConfig.filePath}
                   readOnly
                   className="flex-1 px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
-                  placeholder="选择文件..."
+                  placeholder={translate("选择文件...")}
                 />
                 <button
                   onClick={handleSelectFile}
                   className="px-3 py-2 bg-bg-dark border border-border text-text-secondary rounded-lg text-sm"
                 >
-                  浏览
+                  {translate("浏览")}
                 </button>
               </div>
             </div>
@@ -391,7 +392,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
 
           {externalConfig.type === 'database' && (
             <div>
-              <label className="block text-xs text-text-muted mb-1">连接字符串</label>
+              <label className="block text-xs text-text-muted mb-1">{translate("连接字符串")}</label>
               <input
                 type="text"
                 value={externalConfig.connectionString}
@@ -404,7 +405,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
 
           {syncResult && (
             <div role={syncResult.success ? undefined : 'alert'} className={`p-3 rounded-lg text-xs ${syncResult.success ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
-              <p>导入: {syncResult.imported} | 更新: {syncResult.updated} | 失败: {syncResult.failed}</p>
+              <p>{translate("导入:")} {syncResult.imported} {translate("| 更新:")} {syncResult.updated} {translate("| 失败:")} {syncResult.failed}</p>
               {syncResult.errors.length > 0 && (
                 <ul className="mt-1 list-disc list-inside">
                   {syncResult.errors.slice(0, 3).map((err: string, i: number) => (
@@ -420,7 +421,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               onClick={handleSyncExternal}
               className="flex-1 py-2 bg-accent-primary text-white rounded-lg text-sm font-medium"
             >
-              开始同步
+              {translate("开始同步")}
             </button>
             <button
               onClick={() => {
@@ -429,7 +430,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               }}
               className="px-4 py-2 bg-bg-dark text-text-secondary rounded-lg text-sm"
             >
-              关闭
+              {translate("关闭")}
             </button>
           </div>
         </div>
@@ -444,14 +445,14 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           <div className="grid grid-cols-2 gap-3">
             <input
               type="text"
-              placeholder="设备名称 *"
+              placeholder={translate("设备名称 *")}
               value={newEquipment.equipmentName}
               onChange={e => setNewEquipment(prev => ({ ...prev, equipmentName: e.target.value }))}
               className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
             />
             <input
               type="text"
-              placeholder="设备编号"
+              placeholder={translate("设备编号")}
               value={newEquipment.equipmentCode}
               onChange={e => setNewEquipment(prev => ({ ...prev, equipmentCode: e.target.value }))}
               className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
@@ -461,7 +462,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           <div className="grid grid-cols-2 gap-3">
             <input
               type="text"
-              placeholder="设备类型"
+              placeholder={translate("设备类型")}
               value={newEquipment.equipmentType}
               onChange={e => setNewEquipment(prev => ({ ...prev, equipmentType: e.target.value }))}
               className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
@@ -471,7 +472,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               onChange={e => setNewEquipment(prev => ({ ...prev, locationZoneId: e.target.value }))}
               className="px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
             >
-              <option value="">选择区域</option>
+              <option value="">{translate("选择区域")}</option>
               {factoryZones.map(zone => (
                 <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
               ))}
@@ -483,14 +484,14 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
             onChange={e => setNewEquipment(prev => ({ ...prev, status: e.target.value as EquipmentAsset['status'] }))}
             className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
           >
-            <option value="normal">正常</option>
-            <option value="maintenance">维护中</option>
-            <option value="out_of_service">停用</option>
+            <option value="normal">{translate("正常")}</option>
+            <option value="maintenance">{translate("维护中")}</option>
+            <option value="out_of_service">{translate("停用")}</option>
           </select>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-text-muted mb-1">上次维护日期</label>
+              <label className="block text-xs text-text-muted mb-1">{translate("上次维护日期")}</label>
               <input
                 type="date"
                 value={newEquipment.lastMaintenanceDate}
@@ -499,7 +500,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               />
             </div>
             <div>
-              <label className="block text-xs text-text-muted mb-1">下次维护日期</label>
+              <label className="block text-xs text-text-muted mb-1">{translate("下次维护日期")}</label>
               <input
                 type="date"
                 value={newEquipment.nextMaintenanceDate}
@@ -510,7 +511,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           </div>
 
           <textarea
-            placeholder="描述"
+            placeholder={translate("描述")}
             value={newEquipment.description}
             onChange={e => setNewEquipment(prev => ({ ...prev, description: e.target.value }))}
             rows={2}
@@ -535,7 +536,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               }}
               className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
             >
-              取消
+              {translate("取消")}
             </button>
             <button
               onClick={editingEquipment ? handleUpdateEquipment : handleAddEquipment}
@@ -551,7 +552,7 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
       {/* 设备列表 */}
       {filteredEquipment.length === 0 ? (
         <div className="text-center py-8 text-text-muted text-sm">
-          暂无设备数据，点击上方按钮添加或导入
+          {translate("暂无设备数据，点击上方按钮添加或导入")}
         </div>
       ) : (
         <div className="space-y-2">
@@ -613,17 +614,17 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
               </div>
 
               <div className="flex items-center gap-4 text-xs text-text-muted">
-                {equipment.equipmentType && <span>类型: {equipment.equipmentType}</span>}
-                {equipment.locationZoneId && <span>区域: {getZoneName(equipment.locationZoneId)}</span>}
+                {equipment.equipmentType && <span>{translate("类型:")} {equipment.equipmentType}</span>}
+                {equipment.locationZoneId && <span>{translate("区域:")} {getZoneName(equipment.locationZoneId)}</span>}
               </div>
 
               {(equipment.lastMaintenanceDate || equipment.nextMaintenanceDate) && (
                 <div className="flex items-center gap-4 text-xs text-text-muted mt-1">
                   {equipment.lastMaintenanceDate && (
-                    <span>上次维护: {new Date(equipment.lastMaintenanceDate).toLocaleDateString()}</span>
+                    <span>{translate("上次维护:")} {new Date(equipment.lastMaintenanceDate).toLocaleDateString()}</span>
                   )}
                   {equipment.nextMaintenanceDate && (
-                    <span>下次维护: {new Date(equipment.nextMaintenanceDate).toLocaleDateString()}</span>
+                    <span>{translate("下次维护:")} {new Date(equipment.nextMaintenanceDate).toLocaleDateString()}</span>
                   )}
                 </div>
               )}
@@ -638,19 +639,19 @@ function EquipmentEditor({ onSelectEquipment, selectedEquipmentId }: EquipmentMa
           onClick={() => handleExport('json')}
           className="flex-1 py-2 bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg text-sm transition-colors"
         >
-          导出 JSON
+          {translate("导出 JSON")}
         </button>
         <button
           onClick={() => handleExport('csv')}
           className="flex-1 py-2 bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg text-sm transition-colors"
         >
-          导出 CSV
+          {translate("导出 CSV")}
         </button>
         <button
           onClick={() => handleExport('xlsx')}
           className="flex-1 py-2 bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg text-sm transition-colors"
         >
-          导出 Excel
+          {translate("导出 Excel")}
         </button>
       </div>
     </fieldset>

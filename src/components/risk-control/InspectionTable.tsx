@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import RecordInspection from '../remediation/RecordInspection';
 import React, { useState } from 'react';
@@ -38,10 +39,10 @@ const InspectionTable: React.FC<InspectionTableProps> = ({ onNext, onPrev }) => 
 
   return (
     <div className="max-w-6xl mx-auto p-6">
-      <h2 className="text-2xl font-bold text-text-heading mb-6">隐患排查表生成</h2>
+      <h2 className="text-2xl font-bold text-text-heading mb-6">{translate("隐患排查表生成")}</h2>
       <div className="flex flex-wrap gap-2 mb-4">
-        <RiskExportButton label="导出企业隐患排查表 XLSX" exportFile={exportInspectionExcel} className={exportButtonClass} />
-        <RiskExportButton label="导出PDF报告" exportFile={exportPdfReport} className={exportButtonClass} />
+        <RiskExportButton label={translate('导出企业隐患排查表 XLSX')} exportFile={exportInspectionExcel} className={exportButtonClass} />
+        <RiskExportButton label={translate('导出PDF报告')} exportFile={exportPdfReport} className={exportButtonClass} />
       </div>
 
       <RiskFollowupSelection>
@@ -54,13 +55,13 @@ const InspectionTable: React.FC<InspectionTableProps> = ({ onNext, onPrev }) => 
           onClick={onPrev}
           className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
-          上一步
+          {translate("上一步")}
         </button>
         <button
           onClick={onNext}
           className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control"
         >
-          完成
+          {translate("完成")}
         </button>
       </div>
     </div>
@@ -109,7 +110,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
     };
 
     await mutation.run(() => addInspectionItem(item), () => {
-      toast('排查项已保存', 'success');
+      toast(translate('排查项已保存'), 'success');
       setNewItem(current => current === newItem ? emptyItem : current);
       setActiveFrequency(item.frequency);
     });
@@ -141,22 +142,22 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
   return (
     <>
       <label className="block p-4 mb-3 bg-bg-dark rounded-lg text-sm text-text-secondary">
-        来源管控措施
+        {translate("来源管控措施")}
         <select
           className={followupSelectClass}
           value={sourceMeasure?.id ?? ''}
           onChange={event => setSourceMeasureId(event.target.value ? Number(event.target.value) : null)}
           disabled={sourceMeasures.loading || !sourceMeasures.rows.length}
         >
-          <option value="">选择来源管控措施</option>
+          <option value="">{translate("选择来源管控措施")}</option>
           {sourceMeasures.rows.map(measure => <option key={measure.id} value={measure.id}>{measure.content}</option>)}
         </select>
       </label>
-      {sourceMeasures.loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载来源管控措施…</p>}
+      {sourceMeasures.loading && <p role="status" className="motion-feedback text-text-muted mb-3">{translate("正在加载来源管控措施…")}</p>}
       {sourceMeasures.error && (
         <p className="motion-feedback text-danger mb-3">
           <span role="alert">{sourceMeasures.error}</span>{' '}
-          <button type="button" className="motion-control min-h-8 underline" onClick={() => void sourceMeasures.refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void sourceMeasures.refresh()}>{translate("重试")}</button>
         </p>
       )}
       <RiskFollowupCandidatePanel
@@ -172,22 +173,22 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
         refresh={refresh}
         onAdopt={candidate => { if (candidate.kind === 'inspection') setActiveFrequency(candidate.frequency); }}
       />
-      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载排查项…</p>}
+      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">{translate("正在加载排查项…")}</p>}
       {error && (
         <p className="motion-feedback text-danger mb-3">
           <span role="alert">{error}</span>{' '}
-          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>{translate("重试")}</button>
         </p>
       )}
       {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
-      <ConfirmDialog open={!!deleteTarget} title="删除排查项" message="确定要删除这条排查项吗？" confirmText="删除"
+      <ConfirmDialog open={!!deleteTarget} title={translate("删除排查项")} message="确定要删除这条排查项吗？" confirmText="删除"
         onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteItem} />
 
       {/* 统计卡片 */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,5.5rem),1fr))] gap-3 mb-6">
         <div className="p-3 bg-bg-dark rounded-lg text-center">
           <div className="text-xl font-bold text-text-heading">{inspectionStats.total}</div>
-          <div className="text-xs text-text-muted">总排查项</div>
+          <div className="text-xs text-text-muted">{translate("总排查项")}</div>
         </div>
         {FREQUENCY_LEVELS.map(freq => (
           <div key={freq.value} className={`p-3 rounded-lg text-center ${freq.color}`}>
@@ -220,9 +221,9 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
       <div className="space-y-4">
         {/* 风险条目信息 */}
         <div className="p-4 bg-bg-dark rounded-lg">
-          <h3 className="text-sm font-medium text-text-heading mb-1">关联风险</h3>
+          <h3 className="text-sm font-medium text-text-heading mb-1">{translate("关联风险")}</h3>
           <p className="text-sm text-text-muted">{selectedRiskItem.hazardSource}</p>
-          <p className="text-xs text-text-muted mt-1">事故类型：{selectedRiskItem.accidentType}</p>
+          <p className="text-xs text-text-muted mt-1">{translate("事故类型：")}{selectedRiskItem.accidentType}</p>
         </div>
 
         {/* 当前频次的排查项 */}
@@ -236,7 +237,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
 
           {(groupedItems[activeFrequency] || []).length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-              <p className="text-sm text-text-muted mb-4">暂无{getFrequencyConfig(activeFrequency).label}项</p>
+              <p className="text-sm text-text-muted mb-4">{translate("暂无")}{getFrequencyConfig(activeFrequency).label}{translate("项")}</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -260,7 +261,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
                       <button
                         onClick={() => setDeleteTarget({ id: item.id!, isCurrent: captureScope() })}
                         disabled={mutation.busy}
-                        aria-label="删除排查项"
+                        aria-label={translate("删除排查项")}
                         className="p-1 text-text-muted hover:text-red-500 transition-colors"
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -271,13 +272,13 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
 
                     <div className="space-y-2">
                       <div>
-                        <label className="block text-xs text-text-muted mb-1">排查内容</label>
+                        <label className="block text-xs text-text-muted mb-1">{translate("排查内容")}</label>
                         <p className="text-sm text-text-primary">{item.content}</p>
-                        {item.regulationScope && <RegulationScopeDetails scope={item.regulationScope} label="采纳时法规依据" />}
+                        {item.regulationScope && <RegulationScopeDetails scope={item.regulationScope} label={translate('采纳时法规依据')} />}
                         <RecordInspection key={item.id} id={item.id!} />
                       </div>
                       <div>
-                        <label className="block text-xs text-text-muted mb-1">排查标准</label>
+                        <label className="block text-xs text-text-muted mb-1">{translate("排查标准")}</label>
                         <p className="text-sm text-text-primary">{item.standard}</p>
                       </div>
                       {item.sourceControlMeasureContent && (
@@ -290,7 +291,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
                       )}
                       {item.method && (
                         <div>
-                          <label className="block text-xs text-text-muted mb-1">排查方式</label>
+                          <label className="block text-xs text-text-muted mb-1">{translate("排查方式")}</label>
                           <p className="text-sm text-text-primary">{item.method}</p>
                         </div>
                       )}
@@ -304,7 +305,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
 
         {/* 添加新排查项 */}
         <div className="mt-6 p-4 bg-bg-dark rounded-lg">
-          <h4 className="text-sm font-medium text-text-heading mb-3">添加排查项</h4>
+          <h4 className="text-sm font-medium text-text-heading mb-3">{translate("添加排查项")}</h4>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 mb-3">
             <select
               value={newItem.frequency}
@@ -331,21 +332,21 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
               onChange={(e) => setNewItem(prev => ({ ...prev, content: e.target.value }))}
               className="w-full px-3 py-2 bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
               rows={2}
-              placeholder="排查内容"
+              placeholder={translate("排查内容")}
             />
             <textarea
               value={newItem.standard}
               onChange={(e) => setNewItem(prev => ({ ...prev, standard: e.target.value }))}
               className="w-full px-3 py-2 bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
               rows={2}
-              placeholder="排查标准"
+              placeholder={translate("排查标准")}
             />
             <input
               type="text"
               value={newItem.method}
               onChange={(e) => setNewItem(prev => ({ ...prev, method: e.target.value }))}
               className="w-full px-3 py-2 bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
-              placeholder="排查方式（选填）"
+              placeholder={translate("排查方式（选填）")}
             />
           </div>
           <div className="flex justify-end">
@@ -354,7 +355,7 @@ function RiskInspection({ selectedRiskItem }: { selectedRiskItem: RiskItem & { i
               disabled={mutation.busy || !newItem.content.trim() || !newItem.standard.trim()}
               className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              添加
+              {translate("添加")}
             </button>
           </div>
         </div>

@@ -1,9 +1,11 @@
+import { translate } from '@/i18n/translate';
 import React, { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { RegulationFile } from '@/types';
 import { useRegulationStore } from '@/store/regulationStore';
 import { useUIStore } from '@/store/uiStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useCompanyStore, CompanyInfo } from '@/store/companyStore';
+import { useLocaleStore } from '@/store/localeStore';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useReportOperations, ConfirmRequest } from '@/hooks/useReportOperations';
 import { useRegulationFileOperations } from '@/hooks/useRegulationFileOperations';
@@ -110,11 +112,11 @@ const LeftPanel: React.FC = () => {
   } = useReportOperations({ requestConfirm });
   const { requestScope, dialog: scopeDialog } = useRegulationScopeRequest();
   const requestSingleReport = useCallback(async (fileId: string) => {
-    requestScope({ title: '单法规报告', fileIds: [fileId], requiredFileId: fileId,
+    requestScope({ title: translate('单法规报告'), fileIds: [fileId], requiredFileId: fileId,
       onConfirm: scope => void handleGenerateSingleReport(fileId, scope) });
   }, [requestScope, handleGenerateSingleReport]);
   const requestEnterpriseReport = useCallback(async (fileIds?: string[]) => {
-    requestScope({ title: fileIds?.length ? '选中法规报告' : '企业整体报告', fileIds,
+    requestScope({ title: fileIds?.length ? translate('选中法规报告') : translate('企业整体报告'), fileIds,
       onConfirm: scope => void handleGenerateEnterpriseReport(fileIds, scope) });
   }, [requestScope, handleGenerateEnterpriseReport]);
 
@@ -155,10 +157,12 @@ const LeftPanel: React.FC = () => {
     const token = captureCompanySession();
     setConfirmState({
       open: true,
-      title: '确认删除企业',
-      message: `确认删除「${company.name}」吗？\n数据目录：${company.dataPath}\n此操作将永久删除该目录及其中的数据库和文件。`,
+      title: translate('确认删除企业'),
+      message: useLocaleStore.getState().language === 'en'
+        ? `Delete “${company.name}”?\nData directory: ${company.dataPath}\nThis permanently deletes that directory, including its database and files.`
+        : `确认删除「${company.name}」吗？\n数据目录：${company.dataPath}\n此操作将永久删除该目录及其中的数据库和文件。`,
       variant: 'danger',
-      confirmText: '确认删除',
+      confirmText: translate('确认删除'),
       onConfirm: () => {
         const state = useCompanyStore.getState();
         const target = state.companies.find(item => item.id === company.id);
@@ -170,7 +174,9 @@ const LeftPanel: React.FC = () => {
             await deleteCompany(company.id);
             if (isCurrent()) setShowCompanyMenu(false);
           } catch (error) {
-            if (isCurrent()) toast(`删除「${company.name}」失败：${error instanceof Error ? error.message : '请重试'}`, 'error');
+            if (isCurrent()) toast(useLocaleStore.getState().language === 'en'
+              ? `Failed to delete “${company.name}”: ${error instanceof Error ? error.message : 'Please try again'}`
+              : `删除「${company.name}」失败：${error instanceof Error ? error.message : '请重试'}`, 'error');
           }
         });
       },
@@ -213,7 +219,7 @@ const LeftPanel: React.FC = () => {
               onClick={() => openDocumentWorkspace(true)}
               className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-accent-primary/25 bg-accent-primary/5 text-xs text-text-secondary hover:text-text-primary hover:bg-accent-primary/10 transition-colors"
             >
-              <span>导入任务与法规搜索</span>
+              <span>{translate("导入任务与法规搜索")}</span>
               <span className="motion-number text-accent-primary">{importJobs.filter(job => ['pending', 'parsing', 'needs_review', 'failed', 'interrupted'].includes(job.status)).length}</span>
             </button>
             <RegulationToolbar

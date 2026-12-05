@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { Presence } from '../ui/Presence';
 import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useDualPreventionStore, Activity } from '../../store/dualPreventionStore';
@@ -82,7 +83,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
 
     if (await saveActivities([...activities, activity]) && isCurrent()) {
       setNewActivity(current => current === newActivity ? { name: '', activityType: 'regular' } : current);
-      toast('作业活动已保存', 'success');
+      toast(translate('作业活动已保存'), 'success');
     }
   }, '保存失败');
 
@@ -96,7 +97,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
         if (!isCurrent() || !await deleteActivity(id) || !isCurrent()) break;
         setSelectedActivities(current => current.filter(selected => selected !== id));
       }
-    }, '删除失败');
+    }, translate('删除失败'));
   };
 
   // 确认并进入下一步
@@ -107,7 +108,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
       status: 'confirmed' as const,
     }));
     if (await saveActivities(updatedActivities) && isCurrent()) {
-      toast('作业活动已保存', 'success');
+      toast(translate('作业活动已保存'), 'success');
       onNext();
     }
   }, '保存失败');
@@ -127,16 +128,16 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
   return (
     <div className="max-w-4xl mx-auto p-6">
       {(operation.error || storeError) && <p role="alert" className="motion-feedback mb-4 text-danger">{operation.error || storeError}</p>}
-      <ConfirmDialog open={!!deleteTarget} title="删除作业活动"
+      <ConfirmDialog open={!!deleteTarget} title={translate("删除作业活动")}
         message={`确定要删除选中的 ${deleteTarget?.ids.length ?? 0} 项活动吗？`} confirmText="删除"
         onCancel={() => {
           setDeleteTarget(null);
           deleteButton.current?.focus({ preventScroll: true });
         }} onConfirm={handleDeleteSelected} />
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-text-heading mb-2">作业活动梳理</h2>
+        <h2 className="text-2xl font-bold text-text-heading mb-2">{translate("作业活动梳理")}</h2>
         <p className="text-text-muted">
-          AI已根据企业信息推荐以下作业活动，请确认并完善。您可以勾选适用项、新增企业特有作业或删除不适用项。
+          {translate("AI已根据企业信息推荐以下作业活动，请确认并完善。您可以勾选适用项、新增企业特有作业或删除不适用项。")}
         </p>
       </div>
 
@@ -162,7 +163,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
               disabled={disabled} onClick={() => setDeleteTarget({ ids: selectedActivities, isCurrent: captureScope() })}
               className="px-3 py-1 text-sm text-red-500 hover:bg-red-500/10 rounded motion-control"
             >
-              删除选中
+              {translate("删除选中")}
             </button>
           )}
         </div>
@@ -183,7 +184,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
 
       {/* 添加新活动表单 */}
       <Presence show={editMode} className="mb-4 p-4 bg-bg-dark rounded-lg">
-        <h3 className="text-sm font-medium text-text-heading mb-3">添加新活动</h3>
+        <h3 className="text-sm font-medium text-text-heading mb-3">{translate("添加新活动")}</h3>
         <div className="flex flex-wrap gap-3">
           <input
             type="text"
@@ -191,7 +192,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
             value={newActivity.name}
             onChange={(e) => setNewActivity(prev => ({ ...prev, name: e.target.value }))}
             className="flex-1 px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
-            placeholder="输入作业活动名称"
+            placeholder={translate("输入作业活动名称")}
             onKeyPress={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -209,14 +210,14 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
             className="px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
           >
             {ACTIVITY_TYPES.map(type => (
-              <option key={type.value} value={type.value}>{type.label}</option>
+              <option key={type.value} value={type.value}>{translate(type.label)}</option>
             ))}
           </select>
           <button
             disabled={disabled || !newActivity.name.trim()} onClick={handleAddActivity}
             className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control"
           >
-            添加
+            {translate('添加')}
           </button>
         </div>
       </Presence>
@@ -228,7 +229,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/>
             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
           </svg>
-          <p className="text-text-muted">AI正在生成作业活动清单...</p>
+          <p className="text-text-muted">{translate("AI正在生成作业活动清单...")}</p>
         </div>
       ) : activities.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -238,15 +239,15 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
               <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
             </svg>
           </div>
-          <h3 className="text-lg font-medium text-text-heading mb-2">暂无作业活动</h3>
+          <h3 className="text-lg font-medium text-text-heading mb-2">{translate("暂无作业活动")}</h3>
           <p className="text-sm text-text-muted mb-4">
-            请先完成企业信息录入，AI将自动生成作业活动清单
+            {translate("请先完成企业信息录入，AI将自动生成作业活动清单")}
           </p>
           <button
             onClick={onPrev}
             className="px-4 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
           >
-            返回上一步
+            {translate("返回上一步")}
           </button>
         </div>
       ) : (
@@ -262,7 +263,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
                   <span className={`px-2 py-1 rounded text-xs font-medium ${typeConfig.color}`}>
                     {typeConfig.label}
                   </span>
-                  <span className="text-xs text-text-muted">{typeActivities.length} 项</span>
+                  <span className="text-xs text-text-muted">{typeActivities.length} {translate("项")}</span>
                 </div>
 
                 <div className="space-y-1">
@@ -285,7 +286,7 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
                       <div className="flex-1">
                         <span className="text-sm text-text-primary">{activity.name}</span>
                         {activity.source === 'manual' && (
-                          <span className="ml-2 text-xs text-text-muted">手动添加</span>
+                          <span className="ml-2 text-xs text-text-muted">{translate("手动添加")}</span>
                         )}
                       </div>
                       <span className={`px-2 py-0.5 rounded text-xs ${typeConfig.color}`}>
@@ -306,14 +307,14 @@ function ActivityEditor({ onNext, onPrev }: ActivityListProps) {
           onClick={onPrev}
           className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
-          上一步
+          {translate("上一步")}
         </button>
         <button
           onClick={handleConfirm}
           disabled={disabled || activities.length === 0}
           className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          确认并进入下一步
+          {translate("确认并进入下一步")}
         </button>
       </div>
     </div>

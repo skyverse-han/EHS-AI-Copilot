@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { subscribeCompanySession } from '../../renderer/api/companySession';
@@ -46,7 +47,7 @@ function ToastRow({ item, remove }: { item: ToastItem; remove: (id: number) => v
         <path d={style.icon} />
       </svg>
       <span className="min-w-0 flex-1 break-words text-sm text-text-primary">{item.message}</span>
-      <button type="button" aria-label="关闭通知" onClick={() => setOpen(false)} className="motion-control -m-1 shrink-0 rounded-md p-1 text-text-muted hover:text-text-primary">
+      <button type="button" aria-label={translate("关闭通知")} onClick={() => setOpen(false)} className="motion-control -m-1 shrink-0 rounded-md p-1 text-text-muted hover:text-text-primary">
         <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6L6 18M6 6l12 12" /></svg>
       </button>
     </Presence>

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ElectronAPI, IPCResult } from '../../contracts/electronApi';
 import { LEGAL_STATUSES, LEGAL_STATUS_LABELS } from '../../contracts/regulationVersions';
@@ -49,7 +50,7 @@ function requireData<T>(result: IPCResult<T>): T {
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : '操作失败，请重试。';
+  return error instanceof Error ? error.message : translate('操作失败，请重试。');
 }
 
 function useVersionData<T>(read: (api: ElectronAPI, id: string) => Promise<IPCResult<T>>, id = '') {
@@ -83,7 +84,7 @@ function LoadState({ text, error, retry }: { text: string; error: string; retry:
   return (
     <div className="flex items-center gap-3 p-4">
       <p role="alert" className="text-sm text-danger">{error}</p>
-      <button type="button" className={buttonClass} onClick={retry}>重试</button>
+      <button type="button" className={buttonClass} onClick={retry}>{translate("重试")}</button>
     </div>
   );
 }
@@ -112,20 +113,20 @@ function VersionMetadataForm({ file, busy, onSave, onCancel }: {
       });
     }}>
       <fieldset disabled={busy} className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <label className="space-y-1 text-xs">版本标签<input className={fieldClass} name="label" defaultValue={version.label} maxLength={200} required /></label>
-        <label className="space-y-1 text-xs">文号<input className={fieldClass} name="documentNumber" defaultValue={version.documentNumber} maxLength={300} /></label>
-        <label className="space-y-1 text-xs">地区<input className={fieldClass} name="jurisdiction" defaultValue={version.jurisdiction} maxLength={300} /></label>
-        <label className="space-y-1 text-xs">法律效力
+        <label className="space-y-1 text-xs">{translate("版本标签")}<input className={fieldClass} name="label" defaultValue={version.label} maxLength={200} required /></label>
+        <label className="space-y-1 text-xs">{translate("文号")}<input className={fieldClass} name="documentNumber" defaultValue={version.documentNumber} maxLength={300} /></label>
+        <label className="space-y-1 text-xs">{translate("地区")}<input className={fieldClass} name="jurisdiction" defaultValue={version.jurisdiction} maxLength={300} /></label>
+        <label className="space-y-1 text-xs">{translate("法律效力")}
           <select className={fieldClass} name="legalStatus" defaultValue={version.legalStatus}>
             {LEGAL_STATUSES.map(status => <option key={status} value={status}>{LEGAL_STATUS_LABELS[status]}</option>)}
           </select>
         </label>
-        <label className="space-y-1 text-xs">失效日期
+        <label className="space-y-1 text-xs">{translate("失效日期")}
           <input className={fieldClass} name="expiresOn" type="date" defaultValue={version.expiresOn} />
         </label>
         <div className="col-span-full flex gap-2">
-          <button type="submit" className={primaryClass}>保存版本资料</button>
-          <button type="button" className={buttonClass} onClick={onCancel}>取消编辑</button>
+          <button type="submit" className={primaryClass}>{translate("保存版本资料")}</button>
+          <button type="button" className={buttonClass} onClick={onCancel}>{translate("取消编辑")}</button>
         </div>
       </fieldset>
     </form>
@@ -140,8 +141,8 @@ function VersionHistory({ files, busy, onOpen, onSave }: {
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   return (
-    <section aria-label="版本历史">
-      <h2 className="mb-3 text-sm font-semibold text-text-heading">版本历史</h2>
+    <section aria-label={translate("版本历史")}>
+      <h2 className="mb-3 text-sm font-semibold text-text-heading">{translate("版本历史")}</h2>
       <ol className="space-y-3 border-l border-border pl-4">
         {files.map(file => {
           const version = file.version!;
@@ -150,25 +151,25 @@ function VersionHistory({ files, busy, onOpen, onSave }: {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="break-words text-sm font-semibold text-text-heading">
-                    {version.label} <span className="font-normal text-text-muted">· 第 {version.sequence} 版{version.isLatest ? ' · 最新关联版本' : ''}</span>
+                    {version.label} <span className="font-normal text-text-muted">{translate("· 第")} {version.sequence} {translate("版")}{version.isLatest ? translate(' · 最新关联版本') : ''}</span>
                   </h3>
                   <p className="mt-1 break-words text-xs text-text-secondary">{file.title || file.fileName}{file.fileName && file.fileName !== file.title ? ` · ${file.fileName}` : ''}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(file.id)}>打开法规</button>
-                  <button type="button" className={buttonClass} disabled={busy || editingId === file.id} onClick={() => setEditingId(file.id)}>编辑版本资料</button>
+                  <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(file.id)}>{translate("打开法规")}</button>
+                  <button type="button" className={buttonClass} disabled={busy || editingId === file.id} onClick={() => setEditingId(file.id)}>{translate("编辑版本资料")}</button>
                 </div>
               </div>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3 lg:grid-cols-4">
                 {[
-                  ['法律效力', LEGAL_STATUS_LABELS[version.legalStatus]],
-                  ['文号', version.documentNumber],
-                  ['地区', version.jurisdiction],
-                  ['发文机构', file.publishOrg],
-                  ['发布日期', file.publishDate],
-                  ['生效日期', file.effectiveDate],
-                  ['失效日期', version.expiresOn],
-                  ['来源', file.sourceUrl],
+                  [translate('法律效力'), LEGAL_STATUS_LABELS[version.legalStatus]],
+                  [translate('文号'), version.documentNumber],
+                  [translate('地区'), version.jurisdiction],
+                  [translate('发文机构'), file.publishOrg],
+                  [translate('发布日期'), file.publishDate],
+                  [translate('生效日期'), file.effectiveDate],
+                  [translate('失效日期'), version.expiresOn],
+                  [translate('来源'), file.sourceUrl],
                 ].map(([label, value]) => (
                   <div key={label} className="min-w-0">
                     <dt className="text-text-muted">{label}</dt>
@@ -189,23 +190,23 @@ function VersionHistory({ files, busy, onOpen, onSave }: {
 }
 
 function ArticleSide({ title, articles, busy, onOpen }: {
-  title: '旧版' | '新版';
+  title: string;
   articles: RegulationVersionArticle[];
   busy: boolean;
   onOpen: OpenVersion;
 }) {
   return (
     <section aria-label={`${title}条款`} className="min-w-0 rounded-lg border border-border bg-bg-darkest p-3">
-      <h4 className="text-xs font-semibold text-text-heading">{title}条款</h4>
-      {articles.length === 0 && <p className="mt-2 text-xs text-text-muted">此版本无对应条款。</p>}
+      <h4 className="break-words text-xs font-semibold text-text-heading">{title}{translate("条款")}</h4>
+      {articles.length === 0 && <p className="mt-2 text-xs text-text-muted">{translate("此版本无对应条款。")}</p>}
       {articles.map(article => (
         <article key={article.articleId} className="mt-3 border-t border-border pt-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 break-words">
               <h5 className="text-sm font-medium text-text-heading">{[article.number, article.title].filter(Boolean).join(' · ') || '无编号条款'}</h5>
-              <p className="mt-1 text-xs text-text-muted">关联时评价：{assessmentLabels[getAssessmentStatus(article)]}</p>
+              <p className="mt-1 text-xs text-text-muted">{translate("关联时评价：")}{translate(assessmentLabels[getAssessmentStatus(article)])}</p>
             </div>
-            <button className={buttonClass} type="button" disabled={busy} onClick={() => onOpen(article.fileId, article.articleId)}>打开{title}条款</button>
+            <button className={`${buttonClass} whitespace-normal text-left`} type="button" disabled={busy} onClick={() => onOpen(article.fileId, article.articleId)}>{translate("打开")}{title}{translate("条款")}</button>
           </div>
           <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-text-secondary">{article.content || '无正文'}</p>
         </article>
@@ -223,7 +224,7 @@ function ChangeDetail({ change, busy, runAction, onOpen, onReviewed }: {
 }) {
   const { data, error, retry } = useVersionData(readChange, change.id);
   const [note, setNote] = useState<string | null>(null);
-  if (!data) return <LoadState text="正在读取条款和影响…" error={error} retry={retry} />;
+  if (!data) return <LoadState text={translate('正在读取条款和影响…')} error={error} retry={retry} />;
   const saveReview = (status: RegulationVersionReviewStatus) => runAction(async (api, isCurrent) => {
     const updated = requireData(await api.setRegulationVersionReview({
       changeId: change.id, status, note: note ?? change.note,
@@ -234,49 +235,49 @@ function ChangeDetail({ change, busy, runAction, onOpen, onReviewed }: {
     }
   });
   const instruction = change.kind === 'ambiguous'
-    ? '条款编号缺失或重复，请阅读两侧条款并人工辨认对应关系。'
+    ? translate('条款编号缺失或重复，请阅读两侧条款并人工辨认对应关系。')
     : ['added', 'removed'].includes(change.kind)
-      ? '条款改号会分别列为删除与新增，请结合正文核对。'
+      ? translate('条款改号会分别列为删除与新增，请结合正文核对。')
       : null;
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-text-heading">{change.articleNumber || '无编号条款'} · {changeLabels[change.kind]}</h3>
+        <h3 className="text-sm font-semibold text-text-heading">{change.articleNumber || translate('无编号条款')} · {translate(changeLabels[change.kind])}</h3>
         {instruction && <p className="mt-1 text-xs text-text-muted">{instruction}</p>}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <ArticleSide title="旧版" articles={data.before} busy={busy} onOpen={onOpen} />
-        <ArticleSide title="新版" articles={data.after} busy={busy} onOpen={onOpen} />
+        <ArticleSide title={translate("旧版")} articles={data.before} busy={busy} onOpen={onOpen} />
+        <ArticleSide title={translate("新版")} articles={data.after} busy={busy} onOpen={onOpen} />
       </div>
-      <section aria-label="引用影响">
-        <h4 className="text-xs font-semibold text-text-heading">关联时的引用影响（{data.impacts.length}）</h4>
+      <section aria-label={translate("引用影响")}>
+        <h4 className="text-xs font-semibold text-text-heading">{translate("关联时的引用影响（")}{data.impacts.length}）</h4>
         {data.impacts.length > 0 ? (
           <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
             {data.impacts.map(impact => (
               <li key={`${impact.kind}:${impact.entityId}:${impact.articleId}`} className="flex gap-3 px-3 py-2 text-xs">
-                <span className="shrink-0 text-text-muted">{impactLabels[impact.kind]}</span>
+                <span className="shrink-0 text-text-muted">{translate(impactLabels[impact.kind])}</span>
                 <span title={impact.entityId} className="min-w-0 break-words text-text-primary">{impact.title || impact.entityId}</span>
               </li>
             ))}
           </ul>
-        ) : <p className="mt-1 text-xs text-text-muted">关联时没有找到该旧版条款的评价或引用记录。</p>}
+        ) : <p className="mt-1 text-xs text-text-muted">{translate("关联时没有找到该旧版条款的评价或引用记录。")}</p>}
       </section>
-      <section aria-label="复核记录" className="border-t border-border pt-3">
+      <section aria-label={translate("复核记录")} className="border-t border-border pt-3">
         <label className="block space-y-2 text-xs font-medium text-text-primary">
-          复核说明
+          {translate("复核说明")}
           <textarea className={fieldClass} rows={3} maxLength={10_000} disabled={busy} value={note ?? change.note}
             onChange={event => setNote(event.target.value)} />
         </label>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           {change.status === 'reviewed' ? (
             <>
-              <button type="button" className={buttonClass} disabled={busy} onClick={() => saveReview('pending')}>重新待复核</button>
+              <button type="button" className={buttonClass} disabled={busy} onClick={() => saveReview('pending')}>{translate("重新待复核")}</button>
               <button type="button" className={primaryClass} disabled={busy || note === null || note === change.note}
-                onClick={() => saveReview('reviewed')}>保存复核说明</button>
+                onClick={() => saveReview('reviewed')}>{translate("保存复核说明")}</button>
             </>
-          ) : <button type="button" className={primaryClass} disabled={busy} onClick={() => saveReview('reviewed')}>标记已复核</button>}
+          ) : <button type="button" className={primaryClass} disabled={busy} onClick={() => saveReview('reviewed')}>{translate("标记已复核")}</button>}
           <span role="status" className="text-xs text-text-muted">
-            {reviewLabels[change.status]}{change.reviewedAt ? ` · ${new Date(change.reviewedAt).toLocaleString('zh-CN')}` : ''}
+            {translate(reviewLabels[change.status])}{change.reviewedAt ? ` · ${new Date(change.reviewedAt).toLocaleString('zh-CN')}` : ''}
           </span>
         </div>
       </section>
@@ -306,38 +307,38 @@ function ComparisonPanel({ comparison, busy, onOpen, runAction, onReviewDelta }:
     filter === 'all' || change.kind === filter || change.status === filter
   )) ?? [], [changes, filter]);
   const selected = visible.find(change => change.id === selectedId) ?? visible[0];
-  if (!data) return <LoadState text="正在读取条款差异…" error={error} retry={retry} />;
+  if (!data) return <LoadState text={translate('正在读取条款差异…')} error={error} retry={retry} />;
   return (
-    <section aria-label="条款差异" className={sectionClass}>
+    <section aria-label={translate("条款差异")} className={sectionClass}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h2 className="text-sm font-semibold text-text-heading">条款差异</h2>
+          <h2 className="text-sm font-semibold text-text-heading">{translate("条款差异")}</h2>
           <p className="mt-1 text-xs text-text-muted">
-            {data.comparison.unchangedCount} 条未变 · {counts.changed} 条修改 · {counts.added} 条新增 · {counts.removed} 条删除
-            {counts.ambiguous > 0 ? ` · ${counts.ambiguous} 条待人工辨认` : ''} · {comparison.pendingCount} 条待复核
+            {data.comparison.unchangedCount} {translate("条未变 ·")} {counts.changed} {translate("条修改 ·")} {counts.added} {translate("条新增 ·")} {counts.removed} 条删除
+            {counts.ambiguous > 0 ? translate(` · ${counts.ambiguous} 条待人工辨认`) : ''} · {comparison.pendingCount} 条待复核
           </p>
         </div>
         {changes.length > 0 && (
           <label className="flex items-center gap-2 text-xs text-text-secondary">
-            <span className="shrink-0">筛选差异</span>
+            <span className="shrink-0">{translate("筛选差异")}</span>
             <select className={fieldClass} disabled={busy} value={filter} onChange={event => setFilter(event.target.value as ChangeFilter)}>
-              <option value="all">全部差异</option>
-              <option value="pending">待复核</option>
-              <option value="reviewed">已复核</option>
-              {Object.entries(changeLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+              <option value="all">{translate("全部差异")}</option>
+              <option value="pending">{translate("待复核")}</option>
+              <option value="reviewed">{translate("已复核")}</option>
+              {Object.entries(changeLabels).map(([kind, label]) => <option key={kind} value={kind}>{translate(label)}</option>)}
             </select>
           </label>
         )}
       </div>
       {selected ? (
         <div className="mt-4 grid items-start gap-4 md:grid-cols-[12rem_minmax(0,1fr)]">
-          <ul aria-label="差异列表" className="max-h-80 space-y-1 overflow-y-auto">
+          <ul aria-label={translate("差异列表")} className="max-h-80 space-y-1 overflow-y-auto">
             {visible.map(change => (
               <li key={change.id}>
                 <button type="button" className={`w-full rounded-lg border px-3 py-2 text-left text-xs disabled:opacity-60 ${change.id === selected.id ? 'border-accent-primary bg-bg-hover' : 'border-transparent hover:bg-bg-hover'}`}
                   aria-pressed={change.id === selected.id} disabled={busy} onClick={() => setSelectedId(change.id)}>
-                  <span className="block break-words font-medium text-text-primary">{change.articleNumber || '无编号条款'}</span>
-                  <span className="mt-1 block text-text-muted">{changeLabels[change.kind]} · {reviewLabels[change.status]}</span>
+                  <span className="block break-words font-medium text-text-primary">{change.articleNumber || translate('无编号条款')}</span>
+                  <span className="mt-1 block text-text-muted">{translate(changeLabels[change.kind])} · {translate(reviewLabels[change.status])}</span>
                 </button>
               </li>
             ))}
@@ -348,7 +349,7 @@ function ComparisonPanel({ comparison, busy, onOpen, runAction, onReviewDelta }:
               if (previous.status !== updated.status) onReviewDelta(updated.status === 'pending' ? 1 : -1);
             }} />
         </div>
-      ) : <p className="pt-4 text-sm text-text-muted">{changes.length ? '没有符合筛选条件的差异。' : '两版没有发现条款差异。'}</p>}
+      ) : <p className="pt-4 text-sm text-text-muted">{changes.length ? translate('没有符合筛选条件的差异。') : translate('两版没有发现条款差异。')}</p>}
     </section>
   );
 }
@@ -367,7 +368,7 @@ export default function RegulationVersionsPanel() {
     return () => { mounted.current = false; };
   }, []);
   const filesById = useMemo(() => new Map(data?.files.map(file => [file.id, file])), [data?.files]);
-  if (!data) return <LoadState text="正在读取法规版本…" error={error} retry={retry} />;
+  if (!data) return <LoadState text={translate('正在读取法规版本…')} error={error} retry={retry} />;
 
   const runAction: RunAction = action => {
     if (busyRef.current) return;
@@ -393,11 +394,11 @@ export default function RegulationVersionsPanel() {
     if (!isCurrent()) return;
     const store = useRegulationStore.getState();
     const file = store.regulationFiles.find(item => item.id === fileId);
-    if (!file) throw new Error('法规文件当前不可用。');
+    if (!file) throw new Error(translate('法规文件当前不可用。'));
     await store.loadArticles(fileId);
     if (!isCurrent()) return;
     if (articleId && !useRegulationStore.getState().articlesMap[fileId]?.some(article => article.id === articleId)) {
-      throw new Error('该条款当前无法定位，可打开法规查看现有条款。');
+      throw new Error(translate('该条款当前无法定位，可打开法规查看现有条款。'));
     }
     const ui = useUIStore.getState();
     if (ui.activeModule !== 'compliance') ui.setActiveModule('compliance');
@@ -451,38 +452,38 @@ export default function RegulationVersionsPanel() {
     <div className="flex min-h-0 flex-1 flex-col">
       {actionError && <p role="alert" className="border-b border-border bg-danger/5 px-5 py-2 text-xs text-danger">{actionError}</p>}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        <section aria-label="关联法规版本" className={sectionClass}>
-          <h2 className="mb-3 text-sm font-semibold text-text-heading">关联法规版本</h2>
-          {data.files.length < 2 ? <p className="text-xs text-text-muted">入库两份法规后即可关联版本。</p> : (
+        <section aria-label={translate("关联法规版本")} className={sectionClass}>
+          <h2 className="mb-3 text-sm font-semibold text-text-heading">{translate("关联法规版本")}</h2>
+          {data.files.length < 2 ? <p className="text-xs text-text-muted">{translate("入库两份法规后即可关联版本。")}</p> : (
             <form onSubmit={link}>
               <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
-                <label className="space-y-1 text-xs text-text-secondary">旧版法规
+                <label className="space-y-1 text-xs text-text-secondary">{translate("旧版法规")}
                   <select className={fieldClass} value={olderFileId} onChange={event => setOlderFileId(event.target.value)} required>
-                    <option value="">选择已入库法规</option>
+                    <option value="">{translate("选择已入库法规")}</option>
                     {data.files.filter(file => file.id !== newerFileId).map(file => (
                       <option key={file.id} value={file.id}>{fileOption(file)}</option>
                     ))}
                   </select>
                 </label>
-                <label className="space-y-1 text-xs text-text-secondary">新版法规
+                <label className="space-y-1 text-xs text-text-secondary">{translate("新版法规")}
                   <select className={fieldClass} value={newerFileId} onChange={event => setNewerFileId(event.target.value)} required>
-                    <option value="">选择已入库法规</option>
+                    <option value="">{translate("选择已入库法规")}</option>
                     {data.files.filter(file => file.id !== olderFileId).map(file => (
                       <option key={file.id} value={file.id}>{fileOption(file)}</option>
                     ))}
                   </select>
                 </label>
-                <label className="space-y-1 text-xs text-text-secondary">旧版标签（可选）
+                <label className="space-y-1 text-xs text-text-secondary">{translate("旧版标签（可选）")}
                   <input className={fieldClass} name="olderLabel" maxLength={200} disabled={!!filesById.get(olderFileId)?.version}
                     placeholder={filesById.get(olderFileId)?.version?.label} />
                 </label>
-                <label className="space-y-1 text-xs text-text-secondary">新版标签（可选）
+                <label className="space-y-1 text-xs text-text-secondary">{translate("新版标签（可选）")}
                   <input className={fieldClass} name="newerLabel" maxLength={200} disabled={!!filesById.get(newerFileId)?.version}
                     placeholder={filesById.get(newerFileId)?.version?.label} />
                 </label>
                 <div className="col-span-full flex flex-wrap items-center gap-3">
-                  <button type="submit" className={primaryClass} disabled={!canLink || busy}>关联版本</button>
-                  <p className="text-xs text-text-muted">{priorLink ? '这两份法规已关联，提交可打开现有对比。' : '已有版本链只能从最新关联版本添加未关联法规。'}</p>
+                  <button type="submit" className={primaryClass} disabled={!canLink || busy}>{translate("关联版本")}</button>
+                  <p className="text-xs text-text-muted">{priorLink ? translate('这两份法规已关联，提交可打开现有对比。') : translate('已有版本链只能从最新关联版本添加未关联法规。')}</p>
                 </div>
               </fieldset>
             </form>
@@ -490,7 +491,7 @@ export default function RegulationVersionsPanel() {
         </section>
         {comparison && (
           <>
-            <label className="block space-y-1 text-xs font-medium text-text-primary">版本对比
+            <label className="block space-y-1 text-xs font-medium text-text-primary">{translate("版本对比")}
               <select className={fieldClass} value={comparison.id} disabled={busy} onChange={event => {
                 setActionError('');
                 setComparisonId(event.target.value);

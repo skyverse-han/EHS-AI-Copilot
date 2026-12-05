@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useId } from 'react';
 import { ModalSurface } from './ModalSurface';
 
@@ -13,7 +14,7 @@ interface ConfirmDialogProps {
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
-  open, title, message, confirmText = '确认', cancelText = '取消', variant = 'danger', onConfirm, onCancel,
+  open, title, message, confirmText = translate('确认'), cancelText = translate('取消'), variant = 'danger', onConfirm, onCancel,
 }) => {
   const titleId = useId();
   const messageId = useId();

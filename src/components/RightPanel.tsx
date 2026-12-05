@@ -1,7 +1,9 @@
+import { translate } from '@/i18n/translate';
 import { useRegulationStore } from '../store/regulationStore';
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useGraphStore, MatchedArticle } from '../store/graphStore';
 import { captureCompanySession, isCompanySessionCurrent } from '../renderer/api/companySession';
+import { useLocaleStore } from '../store/localeStore';
 import { useUIStore } from '../store/uiStore';
 import { Presence } from './ui/Presence';
 
@@ -112,29 +114,31 @@ const RightPanel: React.FC = () => {
       {/* Header */}
       <div className="p-4 border-b border-border flex-shrink-0">
         <div className="flex items-center justify-between mb-2">
-          <h2 className="text-sm font-semibold text-text-heading">法条引力</h2>
+          <h2 className="text-sm font-semibold text-text-heading">{translate("法条引力")}</h2>
           <button
             onClick={() => setShowKeywordMgr(!showKeywordMgr)}
             aria-expanded={showKeywordMgr}
             className={`px-2 py-1 text-xs border rounded-lg transition-colors ${showKeywordMgr ? 'bg-bg-active border-accent-primary text-accent-primary' : 'text-text-muted hover:text-text-primary border-border hover:bg-bg-hover'}`}
-            title="管理引力关键词"
+            title={translate("管理引力关键词")}
           >
-            关键词设置
+            {translate("关键词设置")}
           </button>
         </div>
         <p role="status" className="motion-number text-[11px] text-text-muted">
-          {searchError ? `检索失败：${searchError}` : isSearching ? '正在检索当前企业全库…' : currentArticleId
-            ? `已检测到 ${detectedKeywords.length} 个引力关键词，找到 ${matchedArticles.length} 条关联条款`
-            : '展开任意条款后自动检测关键词并检索关联条款'}
+          {searchError ? translate(`检索失败：${searchError}`) : isSearching ? translate('正在检索当前企业全库…') : currentArticleId
+            ? (useLocaleStore.getState().language === 'en'
+              ? `Detected ${detectedKeywords.length} keywords and found ${matchedArticles.length} related articles`
+              : `已检测到 ${detectedKeywords.length} 个引力关键词，找到 ${matchedArticles.length} 条关联条款`)
+            : translate('展开任意条款后自动检测关键词并检索关联条款')}
         </p>
       </div>
 
-      {currentArticleId && <p className="px-4 py-1 text-[10px] text-text-muted">全库关联：最多8个关键词，每词200条，展示前100条。</p>}
+      {currentArticleId && <p className="px-4 py-1 text-[10px] text-text-muted">{translate("全库关联：最多8个关键词，每词200条，展示前100条。")}</p>}
       {/* Keyword management panel */}
       <Presence show={showKeywordMgr} className="border-b border-border bg-bg-darkest p-3 flex-shrink-0">
           <div className="flex items-center justify-between mb-2">
-            <p className="text-[11px] text-text-muted">共 {keywords.length} 个引力关键词</p>
-            <button onClick={resetKeywords} className="text-[10px] text-text-muted hover:text-accent-primary transition-colors">恢复默认</button>
+            <p className="text-[11px] text-text-muted">{translate("共")} {keywords.length} {translate("个引力关键词")}</p>
+            <button onClick={resetKeywords} className="text-[10px] text-text-muted hover:text-accent-primary transition-colors">{translate("恢复默认")}</button>
           </div>
           <div className="space-y-0.5 max-h-[min(200px,26vh)] overflow-y-auto mb-3">
             {keywords.map(kw => (
@@ -151,36 +155,36 @@ const RightPanel: React.FC = () => {
                       autoFocus
                       className="min-w-0 flex-1 px-2 py-0.5 bg-bg-dark border border-accent-primary/50 rounded text-[11px] text-text-primary focus:outline-none"
                     />
-                    <button onClick={() => { if (editText.trim()) { editKeyword(kw, editText); setEditingKeyword(null); } }} className="text-[10px] text-accent-primary hover:underline">确认</button>
-                    <button onClick={() => setEditingKeyword(null)} className="text-[10px] text-text-muted hover:text-text-primary">取消</button>
+                    <button onClick={() => { if (editText.trim()) { editKeyword(kw, editText); setEditingKeyword(null); } }} className="text-[10px] text-accent-primary hover:underline">{translate("确认")}</button>
+                    <button onClick={() => setEditingKeyword(null)} className="text-[10px] text-text-muted hover:text-text-primary">{translate("取消")}</button>
                   </>
                 ) : (
                   <>
                     <span className="text-[11px] flex-1 text-text-primary">{kw}</span>
-                    <button onClick={() => { setEditingKeyword(kw); setEditText(kw); }} className="motion-control size-7 rounded text-text-muted hover:bg-bg-hover hover:text-accent-primary text-[11px]" aria-label={`编辑关键词 ${kw}`}>✎</button>
-                    <button onClick={() => removeKeyword(kw)} className="motion-control size-7 rounded text-danger hover:bg-danger/10 text-[11px]" aria-label={`删除关键词 ${kw}`}>✕</button>
+                    <button onClick={() => { setEditingKeyword(kw); setEditText(kw); }} className="motion-control size-7 rounded text-text-muted hover:bg-bg-hover hover:text-accent-primary text-[11px]" aria-label={translate(`编辑关键词 ${kw}`)}>✎</button>
+                    <button onClick={() => removeKeyword(kw)} className="motion-control size-7 rounded text-danger hover:bg-danger/10 text-[11px]" aria-label={translate(`删除关键词 ${kw}`)}>✕</button>
                   </>
                 )}
               </div>
             ))}
-            {keywords.length === 0 && <p className="text-[11px] text-text-muted text-center py-2">暂无关键词</p>}
+            {keywords.length === 0 && <p className="text-[11px] text-text-muted text-center py-2">{translate("暂无关键词")}</p>}
           </div>
           <div className="flex gap-1.5">
             <input type="text" value={newKeyword} onChange={e => setNewKeyword(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && newKeyword.trim()) { addKeyword(newKeyword); setNewKeyword(''); } }}
-              placeholder="输入新关键词..."
+              placeholder={translate("输入新关键词...")}
               className="min-w-0 flex-1 px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-[11px] text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary/50"
             />
             <button onClick={() => { if (newKeyword.trim()) { addKeyword(newKeyword); setNewKeyword(''); } }}
               className="px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-[11px] hover:bg-bg-hover hover:text-text-primary transition-colors"
-            >添加</button>
+            >{translate("添加")}</button>
           </div>
       </Presence>
 
       {/* Detected keywords bar */}
       {detectedKeywords.length > 0 && (
         <div className="px-4 py-2.5 border-b border-border flex-shrink-0">
-          <p className="text-[10px] text-text-muted mb-1.5">当前条款检测到的关键词</p>
+          <p className="text-[10px] text-text-muted mb-1.5">{translate("当前条款检测到的关键词")}</p>
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => setActiveFilter(null)}
@@ -188,7 +192,7 @@ const RightPanel: React.FC = () => {
               className={`motion-control px-2 py-0.5 rounded-full text-[10px] font-medium border ${
                 effectiveFilter === null ? 'bg-accent-primary/20 border-accent-primary text-accent-primary' : 'border-border text-text-muted hover:text-text-secondary'
               }`}
-            >全部 (<span className="motion-number">{matchedArticles.length}</span>)</button>
+            >{translate("全部 (")}<span className="motion-number">{matchedArticles.length}</span>)</button>
             {detectedKeywords.map(kw => (
               <button key={kw} onClick={() => setActiveFilter(effectiveFilter === kw ? null : kw)} aria-pressed={effectiveFilter === kw}
                 className={`motion-control px-2 py-0.5 rounded-full text-[10px] font-medium border ${
@@ -208,17 +212,17 @@ const RightPanel: React.FC = () => {
               <svg className="w-12 h-12 mx-auto mb-3 opacity-30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2">
                 <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
-              <p className="text-sm mb-1">法条引力</p>
-              <p className="text-xs">在中间面板展开任意条款，<br />自动检测关键词并检索关联条款</p>
+              <p className="text-sm mb-1">{translate("法条引力")}</p>
+              <p className="text-xs">{translate("在中间面板展开任意条款，")}<br />{translate("自动检测关键词并检索关联条款")}</p>
             </div>
           </div>
         ) : searchError || isSearching ? (
-          <div className="motion-feedback p-6 text-xs text-text-muted">{searchError ? `检索失败：${searchError}` : '正在检索当前企业全库…'}</div>
+          <div className="motion-feedback p-6 text-xs text-text-muted">{searchError ? translate(`检索失败：${searchError}`) : translate('正在检索当前企业全库…')}</div>
         ) : matchedArticles.length === 0 ? (
           <div className="motion-feedback h-full flex items-center justify-center">
             <div className="text-center text-text-muted px-6">
-              <p className="text-sm mb-1">未找到关联条款</p>
-              <p className="text-xs">当前条款中没有匹配到引力关键词，<br />或数据库中无其他条款包含相同关键词</p>
+              <p className="text-sm mb-1">{translate("未找到关联条款")}</p>
+              <p className="text-xs">{translate("当前条款中没有匹配到引力关键词，")}<br />{translate("或数据库中无其他条款包含相同关键词")}</p>
             </div>
           </div>
         ) : (
@@ -231,7 +235,7 @@ const RightPanel: React.FC = () => {
                       <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><polyline points="14,2 14,8 20,8" />
                     </svg>
                     <span className="text-xs font-medium text-text-heading truncate">{items[0].regulationName}</span>
-                    <span className="text-[10px] text-text-muted ml-auto flex-shrink-0">{items.length} 条</span>
+                    <span className="text-[10px] text-text-muted ml-auto flex-shrink-0">{items.length} {translate("条")}</span>
                   </div>
                 </div>
                 {items.map(item => (
@@ -265,8 +269,8 @@ const RightPanel: React.FC = () => {
 
       {/* Status bar */}
       <div className="px-4 py-1.5 border-t border-border text-[11px] text-text-muted flex justify-between flex-shrink-0">
-        <span>关键词: {keywords.length}</span>
-        <span>{currentArticleId ? `关联: ${matchedArticles.length} 条` : '等待选择条款'}</span>
+        <span>{translate("关键词:")} {keywords.length}</span>
+        <span>{currentArticleId ? translate(`关联: ${matchedArticles.length} 条`) : translate('等待选择条款')}</span>
       </div>
     </div>
   );

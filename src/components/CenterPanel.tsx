@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { useRegulationStore } from '../store/regulationStore';
 import { useUIStore } from '../store/uiStore';
@@ -83,10 +84,10 @@ const CenterPanel: React.FC = () => {
         const result = await api.getReports();
         if (!isCurrent()) return;
         const item = result.success ? result.data.find(row => row.id === activeReportId) : undefined;
-        setReport(item ? { id: activeReportId, content: item.content } : { id: activeReportId, error: '报告当前不可用。' });
+        setReport(item ? { id: activeReportId, content: item.content } : { id: activeReportId, error: translate('报告当前不可用。') });
       } catch (error) {
         if (error instanceof StaleCompanySessionError || !isCurrent()) return;
-        setReport({ id: activeReportId, error: error instanceof Error ? error.message : '无法读取报告。' });
+        setReport({ id: activeReportId, error: error instanceof Error ? error.message : translate('无法读取报告。') });
       }
     })();
     return () => { current = false; };
@@ -106,7 +107,7 @@ const CenterPanel: React.FC = () => {
       }
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [updateArticleStatus]);
 
@@ -116,7 +117,7 @@ const CenterPanel: React.FC = () => {
       await updateArticleNote(articleId, notes);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`更新备注失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`更新备注失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [updateArticleNote]);
 
@@ -126,7 +127,7 @@ const CenterPanel: React.FC = () => {
       await updateArticleContent(articleId, content);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`更新条款内容失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`更新条款内容失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [updateArticleContent]);
 
@@ -136,7 +137,7 @@ const CenterPanel: React.FC = () => {
       await deleteArticle(articleId);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`删除条款失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`删除条款失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [deleteArticle]);
 
@@ -146,7 +147,7 @@ const CenterPanel: React.FC = () => {
       await batchUpdateStatus(articleIds, status);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`批量更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`批量更新合规状态失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [batchUpdateStatus]);
 
@@ -158,14 +159,14 @@ const CenterPanel: React.FC = () => {
         await api.exportArticlesExcel(currentFile.id);
       } catch (error) {
         if (!isCurrent() || error instanceof StaleCompanySessionError) return;
-        toast(`条款导出失败：${error instanceof Error ? error.message : '请重试'}`, 'error');
+        toast(translate(`条款导出失败：${error instanceof Error ? error.message : '请重试'}`), 'error');
       }
     });
   };
 
   const handleArticleExpand = useCallback((articleId: string | null) => {
     setActiveArticle(articleId).catch(err => {
-      console.error('法条引力检索失败:', err);
+      console.error(translate('法条引力检索失败:'), err);
     });
   }, [setActiveArticle]);
 
@@ -175,7 +176,7 @@ const CenterPanel: React.FC = () => {
     if (!token.companyId) return;
     const api = getCompanyScopedAPI(window.electronAPI, token);
     if (!api) {
-      toast('当前环境不支持保存不合规详情', 'error');
+      toast(translate('当前环境不支持保存不合规详情'), 'error');
       return;
     }
     const targetFileId = useRegulationStore.getState().currentFile?.id;
@@ -184,7 +185,7 @@ const CenterPanel: React.FC = () => {
       const result = await api.updateArticleNonCompliance(selectedArticleId, detail);
       if (!isCompanySessionCurrent(token)) return;
       if (result && !result.success) {
-        toast(`保存不合规详情失败: ${result.error || '未知错误'}`, 'error');
+        toast(translate(`保存不合规详情失败: ${result.error || '未知错误'}`), 'error');
         return;
       }
       const store = useRegulationStore.getState();
@@ -204,7 +205,7 @@ const CenterPanel: React.FC = () => {
       setSelectedArticleId(null);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`保存不合规详情失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`保存不合规详情失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [selectedArticleId]);
 
@@ -230,7 +231,7 @@ const CenterPanel: React.FC = () => {
       await addArticle(currentFile.id, num, content);
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      toast(`添加条款失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      toast(translate(`添加条款失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     }
   }, [currentFile, addArticle]);
 
@@ -266,7 +267,7 @@ const CenterPanel: React.FC = () => {
               </button>
               <button
                 onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
-                aria-label={`关闭 ${tab.title}`}
+                aria-label={translate(`关闭 ${tab.title}`)}
                 className="motion-control ml-1 grid size-6 place-items-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10"
               >
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -283,7 +284,7 @@ const CenterPanel: React.FC = () => {
       {isReportTab ? (
         <div className="min-h-0 flex flex-1 flex-col" aria-busy={report?.id !== activeReportId}>
           {report?.id !== activeReportId ? (
-            <p role="status" className="motion-feedback p-6 text-sm text-text-muted">正在读取报告…</p>
+            <p role="status" className="motion-feedback p-6 text-sm text-text-muted">{translate("正在读取报告…")}</p>
           ) : report.error ? (
             <p role="alert" className="motion-feedback p-6 text-sm text-danger">{report.error}</p>
           ) : (
@@ -312,10 +313,10 @@ const CenterPanel: React.FC = () => {
                     )}
                     <span className="flex items-center gap-1">
                       <svg className="w-3 h-3 text-text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 21h18M3 7l9-4 9 4M4 7v10M20 7v10"/></svg>
-                      {currentFile.publishOrg || '未知'}
+                      {currentFile.publishOrg || translate('未知')}
                     </span>
-                    <span>发布: {currentFile.publishDate || '未知'}</span>
-                    <span>生效: {currentFile.effectiveDate || '未知'}</span>
+                    <span>{translate("发布:")} {currentFile.publishDate || translate('未知')}</span>
+                    <span>{translate("生效:")} {currentFile.effectiveDate || translate('未知')}</span>
                   </div>
                 </div>
                 <button
@@ -323,16 +324,16 @@ const CenterPanel: React.FC = () => {
                   className="motion-control shrink-0 px-3 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover hover:text-text-primary flex items-center gap-1"
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                  编辑
+                  {translate("编辑")}
                 </button>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <StatusBadge label="合规" count={currentFile.compliantCount} variant="success" />
-                <StatusBadge label="不合规" count={currentFile.nonCompliantCount} variant="danger" />
-                <StatusBadge label="不涉及" count={currentFile.notApplicableCount || 0} variant="info" />
-                <StatusBadge label="待确认" count={currentFile.unjudgedCount} variant="warning" />
+                <StatusBadge label={translate('合规')} count={currentFile.compliantCount} variant="success" />
+                <StatusBadge label={translate('不合规')} count={currentFile.nonCompliantCount} variant="danger" />
+                <StatusBadge label={translate('不涉及')} count={currentFile.notApplicableCount || 0} variant="info" />
+                <StatusBadge label={translate('待确认')} count={currentFile.unjudgedCount} variant="warning" />
                 <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs text-text-muted">合规率</span>
+                  <span className="text-xs text-text-muted">{translate("合规率")}</span>
                   <span key={currentFile.complianceRate} className="motion-number text-sm font-semibold text-text-heading">{currentFile.complianceRate.toFixed(1)}%</span>
                 </div>
               </div>

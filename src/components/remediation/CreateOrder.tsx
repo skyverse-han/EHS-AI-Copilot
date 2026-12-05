@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useRemediationStore } from '../../store/remediationStore';
 import type { CreateRemediationInput } from '../../contracts/remediation';
@@ -54,7 +55,7 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
         <form
             ref={formRef}
             role="dialog"
-            aria-label="创建整改工单"
+            aria-label={translate("创建整改工单")}
             aria-busy={busy || undefined}
             aria-hidden={closing || undefined}
             data-presence={closing ? 'exiting' : 'visible'}
@@ -71,12 +72,12 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
                 if (closing || useRemediationStore.getState().busy) return;
                 const session = captureCompanySession();
                 if (await create({ ...form, requestId, sourceKind, sourceId }) && mounted.current && isCompanySessionCurrent(session)) {
-                    toast('整改工单已创建', 'success');
+                    toast(translate('整改工单已创建'), 'success');
                     setClosing(true);
                 }
             }}
         >
-            <h3 className="font-semibold text-text-heading">创建整改工单</h3>
+            <h3 className="font-semibold text-text-heading">{translate("创建整改工单")}</h3>
             {(Object.keys(fields) as Array<keyof typeof fields>).map(key => (
                 <label className="block" key={key}>{fields[key]}
                     <input
@@ -90,11 +91,11 @@ export default function CreateOrder({ sourceKind, sourceId, onClose }: {
                     />
                 </label>
             ))}
-            {busy && <p role="status" className="motion-feedback text-text-secondary">正在创建工单…</p>}
+            {busy && <p role="status" className="motion-feedback text-text-secondary">{translate("正在创建工单…")}</p>}
             {error && <p role="alert" className="motion-feedback text-danger">{error}</p>}
             <div className="flex flex-wrap gap-2">
-                <button className="motion-control min-h-10 rounded bg-accent-primary px-4 text-white enabled:hover:bg-accent-primary/90 disabled:opacity-50" disabled={busy}>创建工单</button>
-                <button className="motion-control min-h-10 rounded border border-border px-4 enabled:hover:bg-bg-hover disabled:opacity-50" disabled={busy} type="button" onClick={() => setClosing(true)}>取消</button>
+                <button className="motion-control min-h-10 rounded bg-accent-primary px-4 text-white enabled:hover:bg-accent-primary/90 disabled:opacity-50" disabled={busy}>{translate("创建工单")}</button>
+                <button className="motion-control min-h-10 rounded border border-border px-4 enabled:hover:bg-bg-hover disabled:opacity-50" disabled={busy} type="button" onClick={() => setClosing(true)}>{translate("取消")}</button>
             </div>
         </form>
     );

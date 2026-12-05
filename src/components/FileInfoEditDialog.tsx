@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useState, useLayoutEffect, useRef } from 'react';
 import type { RegulationFile, RegulationFileMetadataUpdate } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
@@ -14,7 +15,7 @@ interface FileInfoEditDialogProps {
 
 const parseChineseDate = (dateStr: string): string => {
   if (!dateStr) return '';
-  const match = dateStr.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  const match = dateStr.match(/(\d{4}{translate(")年(\\d")}{1,2}{translate(")月(\\d")}{1,2})日/);
   if (match) {
     const [, y, m, d] = match;
     return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
@@ -79,8 +80,8 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
       onSave();
     } catch (error) {
       if (error instanceof StaleCompanySessionError || !isCurrent()) return;
-      console.error('保存文件信息失败:', error);
-      toast(`保存文件信息失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error');
+      console.error(translate('保存文件信息失败:'), error);
+      toast(translate(`保存文件信息失败: ${error instanceof Error ? error.message : '未知错误'}`), 'error');
     } finally {
       if (isCurrent()) setIsSaving(false);
     }
@@ -94,15 +95,15 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
       className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-bg-darkest shadow-claude-lg"
     >
         <div className="p-5 border-b border-border flex items-center justify-between">
-          <h3 id="file-info-edit-title" className="text-base font-semibold text-text-heading">编辑文件信息</h3>
-          <button onClick={onClose} aria-label="关闭文件信息" disabled={isSaving} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
+          <h3 id="file-info-edit-title" className="text-base font-semibold text-text-heading">{translate("编辑文件信息")}</h3>
+          <button onClick={onClose} aria-label={translate("关闭文件信息")} disabled={isSaving} className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
 
         <div className="p-5 space-y-4">
           <div>
-            <label htmlFor="file-regulation-name" className="block text-sm text-text-secondary mb-2 font-medium">法规名称</label>
+            <label htmlFor="file-regulation-name" className="block text-sm text-text-secondary mb-2 font-medium">{translate("法规名称")}</label>
             <input
               id="file-regulation-name"
               data-dialog-autofocus
@@ -114,7 +115,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
           </div>
 
           <div>
-            <label className="block text-sm text-text-secondary mb-2 font-medium">发布机构</label>
+            <label className="block text-sm text-text-secondary mb-2 font-medium">{translate("发布机构")}</label>
             <input
               type="text"
               value={formData.publishOrg}
@@ -125,7 +126,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
 
           <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
             <div>
-              <label htmlFor="file-publish-date" className="block text-sm text-text-secondary mb-2 font-medium">发布日期</label>
+              <label htmlFor="file-publish-date" className="block text-sm text-text-secondary mb-2 font-medium">{translate("发布日期")}</label>
               <input
                 id="file-publish-date"
                 type="date"
@@ -135,7 +136,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
               />
             </div>
             <div>
-              <label htmlFor="file-effective-date" className="block text-sm text-text-secondary mb-2 font-medium">生效日期</label>
+              <label htmlFor="file-effective-date" className="block text-sm text-text-secondary mb-2 font-medium">{translate("生效日期")}</label>
               <input
                 id="file-effective-date"
                 type="date"
@@ -147,13 +148,13 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
           </div>
 
           <div>
-            <label className="block text-sm text-text-secondary mb-2 font-medium">分类</label>
+            <label className="block text-sm text-text-secondary mb-2 font-medium">{translate("分类")}</label>
             <select
               value={formData.categoryId}
               onChange={e => setFormData(prev => ({ ...prev, categoryId: e.target.value }))}
               className="w-full px-4 py-2.5 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary transition-colors"
             >
-              <option value="">未分类</option>
+              <option value="">{translate("未分类")}</option>
               {parentCategories.map(parent => (
                 <optgroup key={parent.id} label={parent.name}>
                   <option value={parent.id}>{parent.name}</option>
@@ -171,7 +172,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
 
         <div className="p-5 border-t border-border flex justify-end gap-2">
           <button onClick={onClose} disabled={isSaving} className="px-4 py-2 bg-bg-card border border-border text-text-secondary rounded-xl text-sm hover:bg-bg-hover hover:text-text-primary transition-colors disabled:opacity-50">
-            取消
+            {translate("取消")}
           </button>
           <button
             onClick={handleSave}
@@ -179,7 +180,7 @@ const FileInfoEditDialog: React.FC<FileInfoEditDialogProps> = ({ file, isOpen, o
             className="px-5 py-2 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90 disabled:opacity-50"
             style={{ background: 'var(--brand-gradient)' }}
           >
-            {isSaving ? '保存中...' : '保存'}
+            {isSaving ? translate('保存中...') : translate('保存')}
           </button>
         </div>
     </ModalSurface>

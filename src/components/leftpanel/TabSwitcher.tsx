@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
 
 interface TabSwitcherProps {
@@ -17,7 +18,7 @@ const TabSwitcher: React.FC<TabSwitcherProps> = ({ activeGroup, onChange }) => {
             : 'text-text-muted hover:text-text-secondary'
         }`}
       >
-        法规文件
+        {translate("法规文件")}
       </button>
       <button
         onClick={() => onChange('reports')}
@@ -28,7 +29,7 @@ const TabSwitcher: React.FC<TabSwitcherProps> = ({ activeGroup, onChange }) => {
             : 'text-text-muted hover:text-text-secondary'
         }`}
       >
-        合规报告
+        {translate("合规报告")}
       </button>
     </div>
   );

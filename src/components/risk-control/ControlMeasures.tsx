@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import React, { useState } from 'react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -37,7 +38,7 @@ const emptyMeasure = {
 
 const ControlMeasures: React.FC<ControlMeasuresProps> = props => (
   <div className="max-w-6xl mx-auto p-6">
-    <h2 className="text-2xl font-bold text-text-heading mb-6">管控措施生成</h2>
+    <h2 className="text-2xl font-bold text-text-heading mb-6">{translate("管控措施生成")}</h2>
     <RiskFollowupSelection empty={<MeasureNavigation {...props} />}>
       {risk => <RiskMeasures selectedRiskItem={risk} {...props} />}
     </RiskFollowupSelection>
@@ -57,10 +58,10 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
   // 获取风险等级配置
   const getRiskLevelConfig = (level: string) => {
     const configs = {
-      red: { color: 'text-red-500', bg: 'bg-red-500/10', label: '红色' },
-      orange: { color: 'text-orange-500', bg: 'bg-orange-500/10', label: '橙色' },
-      yellow: { color: 'text-yellow-500', bg: 'bg-yellow-500/10', label: '黄色' },
-      blue: { color: 'text-blue-500', bg: 'bg-blue-500/10', label: '蓝色' },
+      red: { color: 'text-red-500', bg: 'bg-red-500/10', label: translate('红色') },
+      orange: { color: 'text-orange-500', bg: 'bg-orange-500/10', label: translate('橙色') },
+      yellow: { color: 'text-yellow-500', bg: 'bg-yellow-500/10', label: translate('黄色') },
+      blue: { color: 'text-blue-500', bg: 'bg-blue-500/10', label: translate('蓝色') },
     };
     return configs[level as keyof typeof configs] || configs.blue;
   };
@@ -88,7 +89,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
     };
 
     await mutation.run(() => addControlMeasure(measure), () => {
-      toast('管控措施已保存', 'success');
+      toast(translate('管控措施已保存'), 'success');
       setNewMeasure(current => current === newMeasure ? emptyMeasure : current);
     });
   };
@@ -119,15 +120,15 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
         input={{ kind: 'control', riskId: selectedRiskItem.id }}
         refresh={refresh}
       />
-      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">正在加载管控措施…</p>}
+      {loading && <p role="status" className="motion-feedback text-text-muted mb-3">{translate("正在加载管控措施…")}</p>}
       {error && (
         <p className="motion-feedback text-danger mb-3">
           <span role="alert">{error}</span>{' '}
-          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>重试</button>
+          <button type="button" className="motion-control min-h-8 underline" onClick={() => void refresh()}>{translate("重试")}</button>
         </p>
       )}
       {mutation.error && <p role="alert" className="motion-feedback text-red-500 mb-3">{mutation.error}</p>}
-      <ConfirmDialog open={!!deleteTarget} title="删除管控措施" message="确定要删除这条管控措施吗？" confirmText="删除"
+      <ConfirmDialog open={!!deleteTarget} title={translate("删除管控措施")} message="确定要删除这条管控措施吗？" confirmText="删除"
         onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteMeasure} />
 
       <div className="mb-6 p-4 bg-bg-dark rounded-lg">
@@ -142,16 +143,16 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
           </span>
         </div>
         <h3 className="text-lg font-medium text-text-heading">{selectedRiskItem.hazardSource}</h3>
-        <p className="text-sm text-text-muted mt-1">事故类型：{selectedRiskItem.accidentType}</p>
+        <p className="text-sm text-text-muted mt-1">{translate("事故类型：")}{selectedRiskItem.accidentType}</p>
         {selectedRiskItem.lecD && (
-          <p className="text-sm text-text-muted">风险值 D = {selectedRiskItem.lecD.toFixed(1)}</p>
+          <p className="text-sm text-text-muted">{translate("风险值 D =")} {selectedRiskItem.lecD.toFixed(1)}</p>
         )}
       </div>
 
       {/* 管控措施列表 */}
       <div className="space-y-6">
         {/* 按控制层级显示 */}
-        <h3 className="text-lg font-semibold text-text-heading">按控制层级</h3>
+        <h3 className="text-lg font-semibold text-text-heading">{translate("按控制层级")}</h3>
         {HIERARCHY_LEVELS.map(hierarchy => {
           const measures = groupedMeasures[hierarchy.value] || [];
           if (measures.length === 0) return null;
@@ -163,7 +164,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                   {hierarchy.label}
                 </span>
                 <span className="text-xs text-text-muted">{hierarchy.description}</span>
-                <span className="text-xs text-text-muted">({measures.length} 项)</span>
+                <span className="text-xs text-text-muted">({measures.length} {translate("项)")}</span>
               </div>
 
               <div className="space-y-2">
@@ -186,12 +187,12 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                             </span>
                           </div>
                           <p className="text-sm text-text-primary">{measure.content}</p>
-                          {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label="采纳时法规依据" />}
+                          {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label={translate('采纳时法规依据')} />}
                         </div>
                         <button
                           onClick={() => setDeleteTarget({ id: measure.id!, isCurrent: captureScope() })}
                           disabled={mutation.busy}
-                          aria-label="删除管控措施"
+                          aria-label={translate("删除管控措施")}
                           className="ml-2 p-1 text-text-muted hover:text-red-500 transition-colors"
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -208,7 +209,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
         })}
 
         {/* 按管控层级显示 */}
-        <h3 className="text-lg font-semibold text-text-heading mt-8">按管控层级</h3>
+        <h3 className="text-lg font-semibold text-text-heading mt-8">{translate("按管控层级")}</h3>
         {CONTROL_LEVELS.map(level => {
           const measures = groupedByLevel[level.value] || [];
           if (measures.length === 0) return null;
@@ -219,8 +220,8 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                 <span className={`text-sm font-medium ${level.color}`}>
                   {level.label}
                 </span>
-                <span className="text-xs text-text-muted">责任主体：{level.responsible}</span>
-                <span className="text-xs text-text-muted">({measures.length} 项)</span>
+                <span className="text-xs text-text-muted">{translate("责任主体：")}{level.responsible}</span>
+                <span className="text-xs text-text-muted">({measures.length} {translate("项)")}</span>
               </div>
 
               <div className="space-y-2">
@@ -240,12 +241,12 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
                             </span>
                           </div>
                           <p className="text-sm text-text-primary">{measure.content}</p>
-                          {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label="采纳时法规依据" />}
+                          {measure.regulationScope && <RegulationScopeDetails scope={measure.regulationScope} label={translate('采纳时法规依据')} />}
                         </div>
                         <button
                           onClick={() => setDeleteTarget({ id: measure.id!, isCurrent: captureScope() })}
                           disabled={mutation.busy}
-                          aria-label="删除管控措施"
+                          aria-label={translate("删除管控措施")}
                           className="ml-2 p-1 text-text-muted hover:text-red-500 transition-colors"
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -263,7 +264,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
 
         {/* 添加新管控措施 */}
         <div className="mt-6 p-4 bg-bg-dark rounded-lg">
-          <h4 className="text-sm font-medium text-text-heading mb-3">添加管控措施</h4>
+          <h4 className="text-sm font-medium text-text-heading mb-3">{translate("添加管控措施")}</h4>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 mb-3">
             <select
               value={newMeasure.hierarchy}
@@ -289,7 +290,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
             onChange={(e) => setNewMeasure(prev => ({ ...prev, content: e.target.value }))}
             className="w-full px-3 py-2 bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary mb-3"
             rows={3}
-            placeholder="输入管控措施内容"
+            placeholder={translate("输入管控措施内容")}
           />
           <div className="flex justify-end">
             <button
@@ -297,7 +298,7 @@ function RiskMeasures({ selectedRiskItem, onNext, onPrev }: ControlMeasuresProps
               disabled={mutation.busy || !newMeasure.content.trim()}
               className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              添加
+              {translate("添加")}
             </button>
           </div>
         </div>
@@ -314,14 +315,14 @@ function MeasureNavigation({ onNext, onPrev, canContinue = false }: ControlMeasu
         onClick={onPrev}
         className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
       >
-        上一步
+        {translate("上一步")}
       </button>
       <button
         onClick={onNext}
         disabled={!canContinue}
         className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        确认并进入下一步
+        {translate("确认并进入下一步")}
       </button>
     </div>
   );

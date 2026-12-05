@@ -1,3 +1,4 @@
+import { translate, translateValue } from '@/i18n/translate';
 import React, { useState, useEffect } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import type { WorkPermit } from '../../types';
@@ -45,9 +46,9 @@ const WorkPermitCenterPanel: React.FC = () => {
               <rect x="9" y="3" width="6" height="4" rx="1"/>
             </svg>
           </div>
-          <h2 className="text-lg font-semibold text-text-heading mb-2">危险作业许可管理</h2>
+          <h2 className="text-lg font-semibold text-text-heading mb-2">{translate("危险作业许可管理")}</h2>
           <p role={error ? 'alert' : 'status'} className="motion-feedback text-sm text-text-muted max-w-md mx-auto leading-relaxed" key={error || String(isDetailLoading)}>
-            {error || (isDetailLoading ? '正在读取作业申请…' : '从左侧选择一个作业申请查看详情，或创建新的作业申请。')}
+            {error || (isDetailLoading ? translate('正在读取作业申请…') : translate('从左侧选择一个作业申请查看详情，或创建新的作业申请。'))}
           </p>
         </div>
       </div>
@@ -78,7 +79,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
 
   const handleSave = async (isCurrent: () => boolean) => {
     if (!Number.isFinite(formData.workStartTime) || !Number.isFinite(formData.workEndTime)) {
-      throw new Error('请填写完整的计划起止时间');
+      throw new Error(translate('请填写完整的计划起止时间'));
     }
     await updatePermit(currentPermit.id, edits);
     if (isCurrent()) setFormData({});
@@ -122,7 +123,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                     disabled={disabled} onClick={() => setIsEditing(true)}
                     className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                   >
-                    编辑
+                    {translate("编辑")}
                   </button>
                 ) : (
                   <>
@@ -130,16 +131,16 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                       disabled={disabled} onClick={handleCancel}
                       className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                     >
-                      取消
+                      {translate("取消")}
                     </button>
                     <button
                       disabled={disabled} onClick={() => run(async isCurrent => {
                         await handleSave(isCurrent);
-                        if (isCurrent()) toast('作业申请已保存', 'success');
+                        if (isCurrent()) toast(translate('作业申请已保存'), 'success');
                       })}
                       className="px-3 py-1.5 text-sm bg-bg-card text-text-primary hover:bg-bg-hover rounded-lg motion-control"
                     >
-                      保存
+                      {translate("保存")}
                     </button>
                   </>
                 )}
@@ -150,27 +151,27 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 disabled={disabled || missingOperator} onClick={() => run(handleSubmit)}
                 className="px-3 py-1.5 text-sm bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg motion-control disabled:opacity-50"
               >
-                提交审核
+                <span className="break-words">{translate('提交审核')}</span>
               </button>
             )}
           </div>
         </div>
 
         {localError && <p role="alert" className="motion-feedback text-danger text-sm">{localError}</p>}
-        {busy && <p role="status" className="motion-feedback text-sm text-text-secondary">正在处理作业申请…</p>}
+        {busy && <p role="status" className="motion-feedback text-sm text-text-secondary">{translate("正在处理作业申请…")}</p>}
         {actions.length > 0 && (
           <fieldset disabled={disabled} className="flex flex-wrap gap-2 mt-3">
-            <input aria-label="操作人" placeholder="操作人姓名（本机记录）" value={actor} onChange={e => setActor(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary" />
-            <input aria-label="操作说明" placeholder="填写操作说明" value={note} onChange={e => setNote(e.target.value)} className="bg-bg-card p-2 rounded text-text-primary flex-1" />
+            <input aria-label={translate("操作人")} title={translate("操作人姓名（本机记录）")} placeholder={translate("操作人姓名（本机记录）")} value={actor} onChange={e => setActor(e.target.value)} className="min-w-[12rem] flex-1 basis-48 bg-bg-card p-2 rounded text-text-primary" />
+            <input aria-label={translate("操作说明")} title={translate("填写操作说明")} placeholder={translate("填写操作说明")} value={note} onChange={e => setNote(e.target.value)} className="min-w-[12rem] flex-1 basis-48 bg-bg-card p-2 rounded text-text-primary" />
             {actions.map(action => (
               <button key={action} disabled={missingOperator} onClick={() => run(isCurrent => transition(action, isCurrent))} className="motion-control min-h-10 px-3 py-2 rounded bg-bg-card text-text-primary hover:bg-bg-hover disabled:opacity-50">
-                {actionLabels[action]}
+                <span className="break-words leading-tight">{translate(actionLabels[action])}</span>
               </button>
             ))}
           </fieldset>
         )}
         {/* Section tabs */}
-        <div className="flex gap-4 mt-3">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3">
           <button
             aria-pressed={activeSection === 'basic'} disabled={disabled} onClick={() => setActiveSection('basic')}
             className={`text-sm pb-2 border-b-2 motion-control ${
@@ -179,7 +180,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 : 'text-text-muted border-transparent hover:text-text-secondary'
             }`}
           >
-            基本信息
+            <span className="break-words">{translate('基本信息')}</span>
           </button>
           <button
             aria-pressed={activeSection === 'personnel'} disabled={disabled} onClick={() => setActiveSection('personnel')}
@@ -189,7 +190,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 : 'text-text-muted border-transparent hover:text-text-secondary'
             }`}
           >
-            作业人员
+            <span className="break-words">{translate('作业人员')}</span>
           </button>
           <button
             aria-pressed={activeSection === 'review'} disabled={disabled} onClick={() => setActiveSection('review')}
@@ -199,7 +200,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 : 'text-text-muted border-transparent hover:text-text-secondary'
             }`}
           >
-            审核信息
+            <span className="break-words">{translate('审核信息')}</span>
           </button>
         </div>
       </div>
@@ -211,7 +212,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             {/* 作业类型 */}
             <div>
               <label className="block text-sm font-medium text-text-heading mb-2">
-                作业类型
+                {translate('作业类型')}
               </label>
               {editing ? (
                 <select
@@ -220,11 +221,11 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                   className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                 >
                   {workTypes.map(type => (
-                    <option key={type.id} value={type.id}>{type.name}</option>
+                    <option key={type.id} value={type.id}>{translateValue(type.name)}</option>
                   ))}
                 </select>
               ) : (
-                <p className="text-text-primary">{currentPermit.workTypeName}</p>
+                <p className="break-words text-text-primary">{translateValue(currentPermit.workTypeName)}</p>
               )}
             </div>
 
@@ -232,12 +233,12 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             <div className="grid gap-4 [@container(min-width:24rem)]:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
-                  开始时间
+                  {translate('开始时间')}
                 </label>
                 {editing ? (
                   <input
                     type="datetime-local"
-                    aria-label="开始时间"
+                    aria-label={translate("开始时间")}
                     value={localDateTime(formData.workStartTime)}
                     onChange={e => setFormData(prev => ({ ...prev, workStartTime: new Date(e.target.value).getTime() }))}
                     className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
@@ -250,12 +251,12 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
               </div>
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
-                  结束时间
+                  {translate('结束时间')}
                 </label>
                 {editing ? (
                   <input
                     type="datetime-local"
-                    aria-label="结束时间"
+                    aria-label={translate("结束时间")}
                     value={localDateTime(formData.workEndTime)}
                     onChange={e => setFormData(prev => ({ ...prev, workEndTime: new Date(e.target.value).getTime() }))}
                     className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
@@ -271,36 +272,36 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             {/* 作业地点 */}
             <div>
               <label className="block text-sm font-medium text-text-heading mb-2">
-                作业地点
+                {translate('作业地点')}
               </label>
               {editing ? (
                 <input
                   type="text"
                   value={formData.workLocation || ''}
                   onChange={e => setFormData(prev => ({ ...prev, workLocation: e.target.value }))}
-                  placeholder="请输入作业地点"
+                  placeholder={translate("请输入作业地点")}
                   className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                 />
               ) : (
-                <p className="text-text-primary">{currentPermit.workLocation || '-'}</p>
+                <p className="break-words text-text-primary">{translateValue(currentPermit.workLocation || '-')}</p>
               )}
             </div>
 
             {/* 作业内容 */}
             <div>
               <label className="block text-sm font-medium text-text-heading mb-2">
-                作业内容
+                {translate('作业内容')}
               </label>
               {editing ? (
                 <textarea
                   value={formData.workContent || ''}
                   onChange={e => setFormData(prev => ({ ...prev, workContent: e.target.value }))}
-                  placeholder="请详细描述作业内容"
+                  placeholder={translate("请详细描述作业内容")}
                   rows={4}
                   className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                 />
               ) : (
-                <p className="text-text-primary whitespace-pre-wrap">{currentPermit.workContent || '-'}</p>
+                <p className="break-words text-text-primary whitespace-pre-wrap">{translateValue(currentPermit.workContent || '-')}</p>
               )}
             </div>
 
@@ -308,46 +309,46 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
             <div className="grid gap-4 [@container(min-width:27rem)]:grid-cols-3">
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
-                  申请人
+                  {translate('申请人')}
                 </label>
                 {editing ? (
                   <input
                     type="text"
                     value={formData.applicantName || ''}
                     onChange={e => setFormData(prev => ({ ...prev, applicantName: e.target.value }))}
-                    placeholder="姓名"
+                    placeholder={translate("姓名")}
                     className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                   />
                 ) : (
-                  <p className="text-text-primary">{currentPermit.applicantName}</p>
+                  <p className="break-words text-text-primary">{translateValue(currentPermit.applicantName)}</p>
                 )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
-                  部门
+                  {translate('部门')}
                 </label>
                 {editing ? (
                   <input
                     type="text"
                     value={formData.applicantDepartment || ''}
                     onChange={e => setFormData(prev => ({ ...prev, applicantDepartment: e.target.value }))}
-                    placeholder="部门"
+                    placeholder={translate("部门")}
                     className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                   />
                 ) : (
-                  <p className="text-text-primary">{currentPermit.applicantDepartment || '-'}</p>
+                  <p className="break-words text-text-primary">{translateValue(currentPermit.applicantDepartment || '-')}</p>
                 )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-text-heading mb-2">
-                  联系电话
+                  {translate('联系电话')}
                 </label>
                 {editing ? (
                   <input
                     type="text"
                     value={formData.applicantPhone || ''}
                     onChange={e => setFormData(prev => ({ ...prev, applicantPhone: e.target.value }))}
-                    placeholder="电话"
+                    placeholder={translate("电话")}
                     className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary"
                   />
                 ) : (
@@ -366,7 +367,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
 
         {activeSection === 'review' && (
           <div className="motion-content space-y-4">
-            <h3 className="text-text-heading">操作历史</h3>
+            <h3 className="text-text-heading">{translate("操作历史")}</h3>
             {currentPermit.events?.length ? currentPermit.events.map(event => (
               <div key={event.id} className="p-3 bg-bg-card rounded text-sm text-text-secondary">
                 <p>{event.actor} · {event.action === 'roster' ? '更新人员与资质' : actionLabels[event.action]} · {new Date(event.createdAt).toLocaleString()}</p>
@@ -378,11 +379,11 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                 <p>{event.note}</p>
                 {event.qualificationSnapshot && (
                   <p className="text-xs text-text-muted mt-1">
-                    录入资质通过，覆盖 {new Date(event.qualificationSnapshot.workStartTime).toLocaleString()} 至 {new Date(event.qualificationSnapshot.workEndTime).toLocaleString()}
+                    录入资质通过，覆盖 {new Date(event.qualificationSnapshot.workStartTime).toLocaleString()} {translate("至")} {new Date(event.qualificationSnapshot.workEndTime).toLocaleString()}
                   </p>
                 )}
               </div>
-            )) : <p className="text-text-muted">暂无流转记录</p>}
+            )) : <p className="text-text-muted">{translate("暂无流转记录")}</p>}
             {currentPermit.reviewStatus ? (
               <>
                 <div className="p-4 bg-bg-card rounded-xl">
@@ -418,7 +419,7 @@ function PermitEditor({ permit: currentPermit, selection }: { permit: WorkPermit
                     <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
                   </svg>
                 </div>
-                <h3 className="text-sm font-medium text-text-heading mb-1">暂无审核信息</h3>
+                <h3 className="text-sm font-medium text-text-heading mb-1">{translate("暂无审核信息")}</h3>
                 <p className="text-xs text-text-muted">
                   {currentPermit.status === 'draft' ? '请先提交作业申请' : '此申请没有已记录的审核信息'}
                 </p>

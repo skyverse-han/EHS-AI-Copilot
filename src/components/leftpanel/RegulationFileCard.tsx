@@ -1,4 +1,6 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
+import { useLocaleStore } from '@/store/localeStore';
 import { RegulationFile } from '@/types';
 import CategoryBadge from '@/components/CategoryBadge';
 
@@ -21,9 +23,10 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
   onContextMenu,
   onToggleSelect,
 }) => {
+  useLocaleStore(s => s.language);
   return (
     <article
-      aria-label={`${file.regulationName}，${file.articleCount} 条款`}
+      aria-label={translate(`${file.regulationName}，${file.articleCount} 条款`)}
       onContextMenu={onContextMenu}
       className={`mb-1 relative rounded-xl border border-l-2 p-2 pr-9 transition-colors ${
         isActive
@@ -38,7 +41,7 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
         <input
           type="checkbox"
           checked={isSelected}
-          aria-label={`选择 ${file.regulationName}`}
+          aria-label={translate(`选择 ${file.regulationName}`)}
           onChange={() => {}}
           className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
         />
@@ -53,7 +56,7 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
           )}
         </span>
       </button>
-      <button type="button" title="法规操作" aria-label={`${file.regulationName} 的操作`} aria-haspopup="true" onClick={onContextMenu} className="motion-control absolute top-1 right-1 grid size-7 place-items-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text-primary">
+      <button type="button" title={translate("法规操作")} aria-label={translate(`${file.regulationName} 的操作`)} aria-haspopup="true" onClick={onContextMenu} className="motion-control absolute top-1 right-1 grid size-7 place-items-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text-primary">
         <span aria-hidden="true">⋯</span>
       </button>
       <div className="pl-6">
@@ -62,7 +65,7 @@ const RegulationFileCard: React.FC<RegulationFileCardProps> = ({
             <CategoryBadge categoryName={file.categoryName} size="sm" />
           )}
           <span className="text-[11px] text-text-muted">
-            {file.articleCount} 条款 · <span key={file.complianceRate} className="motion-number">{file.complianceRate.toFixed(1)}%</span>
+            {file.articleCount} {translate("条款 ·")} <span key={file.complianceRate} className="motion-number">{file.complianceRate.toFixed(1)}%</span>
           </span>
         </div>
         <div className="mt-2 h-1 bg-bg-dark rounded-full overflow-hidden">

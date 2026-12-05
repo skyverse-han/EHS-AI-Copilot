@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
 import { RegulationFile } from '@/types';
 import { LoadingSpinner } from '@/components/ui';
@@ -34,7 +35,7 @@ const RegulationList: React.FC<RegulationListProps> = ({
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <LoadingSpinner size="md" text="加载法规文件..." />
+        <LoadingSpinner size="md" text={translate('加载法规文件...')} />
       </div>
     );
   }
@@ -47,8 +48,8 @@ const RegulationList: React.FC<RegulationListProps> = ({
             <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/>
           </svg>
         </div>
-        <p className="text-sm font-medium">暂无法规文件</p>
-        <p className="text-xs mt-1.5 text-text-muted">上传 PDF/Word 开始合规体检</p>
+        <p className="text-sm font-medium">{translate("暂无法规文件")}</p>
+        <p className="text-xs mt-1.5 text-text-muted">{translate("上传 PDF/Word 开始合规体检")}</p>
       </div>
     );
   }
@@ -69,7 +70,7 @@ const RegulationList: React.FC<RegulationListProps> = ({
               className="w-3.5 h-3.5 rounded border-border text-accent-primary focus:ring-accent-primary/50 cursor-pointer"
             />
             <span className="text-text-muted">
-              {selectedFileIds.size > 0 ? <>已选 <span key={selectedFileIds.size} className="motion-number">{selectedFileIds.size}</span> 项</> : '全选'}
+              {selectedFileIds.size > 0 ? <>{translate("已选")} <span key={selectedFileIds.size} className="motion-number">{selectedFileIds.size}</span> {translate("项")}</> : translate('全选')}
             </span>
           </label>
           <Presence show={selectedFileIds.size > 0} className="flex items-center gap-1 ml-auto">
@@ -77,13 +78,13 @@ const RegulationList: React.FC<RegulationListProps> = ({
                 onClick={onBatchReport}
                 className="px-2 py-1 rounded-md bg-accent-primary/10 text-accent-primary hover:bg-accent-primary/20 transition-colors"
               >
-                生成报告
+                {translate("生成报告")}
               </button>
               <button
                 onClick={onBatchDelete}
                 className="px-2 py-1 rounded-md bg-danger/10 text-danger hover:bg-danger/20 transition-colors"
               >
-                批量删除
+                {translate("批量删除")}
               </button>
           </Presence>
         </div>

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { useRegulationStore } from '../../store/regulationStore';
 import { subscribeCompanySession } from '../../renderer/api/companySession';
 import CreateOrder from '../remediation/CreateOrder';
@@ -152,11 +153,11 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
       {/* Filter tabs + Add button */}
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:px-5 border-b border-border bg-bg-card/30 flex-shrink-0">
         {([
-          { key: 'all', label: '全部', count: articles.length, color: '' },
-          { key: 'compliant', label: '合规', count: articles.filter(a => a.isCompliant === true).length, color: 'text-success' },
-          { key: 'non-compliant', label: '不合规', count: articles.filter(a => a.isCompliant === false).length, color: 'text-danger' },
-          { key: 'not-applicable', label: '不涉及', count: articles.filter(a => a.isCompliant === 'not_applicable').length, color: 'text-info' },
-          { key: 'pending', label: '待确认', count: articles.filter(a => a.isCompliant === null).length, color: 'text-warning' },
+          { key: 'all', label: translate('全部'), count: articles.length, color: '' },
+          { key: 'compliant', label: translate('合规'), count: articles.filter(a => a.isCompliant === true).length, color: 'text-success' },
+          { key: 'non-compliant', label: translate('不合规'), count: articles.filter(a => a.isCompliant === false).length, color: 'text-danger' },
+          { key: 'not-applicable', label: translate('不涉及'), count: articles.filter(a => a.isCompliant === 'not_applicable').length, color: 'text-info' },
+          { key: 'pending', label: translate('待确认'), count: articles.filter(a => a.isCompliant === null).length, color: 'text-warning' },
         ] as { key: string; label: string; count: number; color?: string }[]).map(item => (
           <button key={item.key} onClick={() => setFilter(item.key as typeof filter)} aria-pressed={filter === item.key}
             className={`motion-control px-2.5 py-1 rounded-lg border text-xs font-medium ${
@@ -172,53 +173,53 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
           <button onClick={onExportExcel} aria-disabled={exportingExcel}
             className="px-3 py-1.5 rounded-lg text-xs font-medium border border-border text-text-secondary hover:bg-bg-hover motion-control aria-disabled:opacity-50 flex items-center gap-1">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            {exportingExcel ? '导出中…' : '导出Excel'}
+            {exportingExcel ? translate('导出中…') : translate('导出Excel')}
           </button>
           <button onClick={() => setShowAddForm(!showAddForm)} aria-expanded={showAddForm}
             className="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:opacity-90"
             style={{ background: 'var(--brand-gradient)' }}>
-            + 新增条款
+            {translate("+ 新增条款")}
           </button>
         </div>
       </div>
 
       {/* Batch operations bar */}
       <Presence show={hasSelection} className="flex flex-wrap items-center gap-2 px-3 py-2 sm:px-5 border-b border-border bg-accent-primary/5 flex-shrink-0">
-          <span className="text-xs font-medium text-accent-primary">已选 <span className="motion-number" key={selectedArray.length}>{selectedArray.length}</span> 项</span>
+          <span className="text-xs font-medium text-accent-primary">{translate("已选")} <span className="motion-number" key={selectedArray.length}>{selectedArray.length}</span> {translate("项")}</span>
           <div className="h-4 w-px bg-border" />
           <button onClick={() => { onBatchUpdateStatus?.(selectedArray, true); setSelectedIds(new Set()); }}
-            className="px-2.5 py-1 bg-success/10 text-success rounded-lg text-xs font-medium hover:bg-success/20 transition-colors">批量合规</button>
+            className="px-2.5 py-1 bg-success/10 text-success rounded-lg text-xs font-medium hover:bg-success/20 transition-colors">{translate("批量合规")}</button>
           <button onClick={() => { onBatchUpdateStatus?.(selectedArray, false); setSelectedIds(new Set()); }}
-            className="px-2.5 py-1 bg-danger/10 text-danger rounded-lg text-xs font-medium hover:bg-danger/20 transition-colors">批量不合规</button>
+            className="px-2.5 py-1 bg-danger/10 text-danger rounded-lg text-xs font-medium hover:bg-danger/20 transition-colors">{translate("批量不合规")}</button>
           <button onClick={() => { onBatchUpdateStatus?.(selectedArray, 'not_applicable'); setSelectedIds(new Set()); }}
-            className="px-2.5 py-1 bg-info/10 text-info rounded-lg text-xs font-medium hover:bg-info/20 transition-colors">批量不涉及</button>
+            className="px-2.5 py-1 bg-info/10 text-info rounded-lg text-xs font-medium hover:bg-info/20 transition-colors">{translate("批量不涉及")}</button>
           <button onClick={() => { onBatchUpdateStatus?.(selectedArray, null); setSelectedIds(new Set()); }}
-            className="px-2.5 py-1 bg-warning/10 text-warning rounded-lg text-xs font-medium hover:bg-warning/20 transition-colors">批量待确认</button>
+            className="px-2.5 py-1 bg-warning/10 text-warning rounded-lg text-xs font-medium hover:bg-warning/20 transition-colors">{translate("批量待确认")}</button>
           <div className="h-4 w-px bg-border" />
           <button onClick={() => {
             setConfirmState({
               open: true,
-              title: '批量删除条款',
-              message: `确定删除选中的 ${selectedArray.length} 个条款？`,
+              title: translate('批量删除条款'),
+              message: translate(`确定删除选中的 ${selectedArray.length} 个条款？`),
               onConfirm: () => {
                 setConfirmState(prev => ({ ...prev, open: false }));
                 selectedArray.forEach(id => onDeleteArticle?.(id));
                 setSelectedIds(new Set());
               },
             });
-          }} className="px-2.5 py-1 bg-danger/10 text-danger rounded-lg text-xs font-medium hover:bg-danger/20 transition-colors">批量删除</button>
+          }} className="px-2.5 py-1 bg-danger/10 text-danger rounded-lg text-xs font-medium hover:bg-danger/20 transition-colors">{translate("批量删除")}</button>
           <button onClick={() => setSelectedIds(new Set())}
-            className="ml-auto px-2 py-1 text-xs text-text-muted hover:text-text-primary transition-colors">取消选择</button>
+            className="ml-auto px-2 py-1 text-xs text-text-muted hover:text-text-primary transition-colors">{translate("取消选择")}</button>
       </Presence>
 
       {/* Add article form */}
       <Presence show={showAddForm} className="max-h-[38vh] overflow-y-auto px-3 py-3 sm:px-5 bg-bg-card/30 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2 mb-2">
-            <input type="text" placeholder="条款编号（如：第一百条）" value={newArticleNumber}
+            <input type="text" placeholder={translate("条款编号（如：第一百条）")} value={newArticleNumber}
               onChange={e => setNewArticleNumber(e.target.value)}
               className="w-52 px-3 py-2 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary/50 transition-colors" />
           </div>
-          <textarea placeholder="条款内容..." value={newArticleContent} onChange={e => setNewArticleContent(e.target.value)}
+          <textarea placeholder={translate("条款内容...")} value={newArticleContent} onChange={e => setNewArticleContent(e.target.value)}
             className="w-full px-3 py-2 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary/50 transition-colors resize-none mb-3" rows={3} />
           <div className="flex gap-2">
             <button onClick={() => {
@@ -228,26 +229,26 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                 setNewArticleContent('');
                 setShowAddForm(false);
               } else {
-                toast('请填写条款编号和内容', 'error');
+                toast(translate('请填写条款编号和内容'), 'error');
               }
-            }} className="px-4 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>确认添加</button>
+            }} className="px-4 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:opacity-90" style={{ background: 'var(--brand-gradient)' }}>{translate("确认添加")}</button>
             <button onClick={() => { setShowAddForm(false); setNewArticleNumber(''); setNewArticleContent(''); }}
-              className="px-4 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover transition-colors">取消</button>
+              className="px-4 py-1.5 bg-bg-card border border-border text-text-secondary rounded-lg text-xs hover:bg-bg-hover transition-colors">{translate("取消")}</button>
           </div>
       </Presence>
 
       {/* Table header */}
       <div className="article-table-head flex items-center px-5 py-2.5 border-b border-border bg-bg-darkest/50 text-xs font-medium text-text-muted flex-shrink-0">
         <div className="w-8 flex-shrink-0 flex items-center justify-center">
-          <input type="checkbox" checked={allSelected} aria-label="选择所有筛选条款"
+          <input type="checkbox" checked={allSelected} aria-label={translate("选择所有筛选条款")}
             ref={el => { if (el) el.indeterminate = someSelected && !allSelected; }}
             onChange={toggleSelectAll} className="w-3.5 h-3.5 rounded border-border accent-accent-primary cursor-pointer" />
         </div>
-        <div className="w-10 flex-shrink-0">序号</div>
-        <div className="flex-1 min-w-0">条款内容</div>
-        <div className="w-24 flex-shrink-0 text-center">状态</div>
-        <div className="w-36 flex-shrink-0">备注</div>
-        <div className="w-16 flex-shrink-0 text-center">操作</div>
+        <div className="w-10 flex-shrink-0">{translate("序号")}</div>
+        <div className="flex-1 min-w-0">{translate("条款内容")}</div>
+        <div className="w-24 flex-shrink-0 text-center">{translate("状态")}</div>
+        <div className="w-36 flex-shrink-0">{translate("备注")}</div>
+        <div className="w-16 flex-shrink-0 text-center">{translate("操作")}</div>
       </div>
 
       {/* Virtual scroll list */}
@@ -270,10 +271,10 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                 {/* Main row */}
                 <div data-located={isLocated || undefined} className={`article-row flex items-start px-5 py-3 mx-2 my-1 rounded-xl bg-bg-card/40 border border-transparent transition-colors hover:bg-bg-hover/30 ${isLocated ? '' : 'hover:border-border/30'} ${isExpanded ? 'bg-bg-active/30' : ''} ${isSelected ? 'bg-accent-primary/5' : ''}`}>
                   <div className="article-row-select w-8 flex-shrink-0 flex items-center justify-center pt-1">
-                    <input type="checkbox" checked={isSelected} aria-label={`选择 ${article.articleNumber}`} onChange={() => toggleSelect(article.id)}
+                    <input type="checkbox" checked={isSelected} aria-label={translate(`选择 ${article.articleNumber}`)} onChange={() => toggleSelect(article.id)}
                       className="w-3.5 h-3.5 rounded border-border accent-accent-primary cursor-pointer" onClick={e => e.stopPropagation()} />
                   </div>
-                  <button type="button" aria-label={`${isExpanded ? '收起' : '展开'} ${article.articleNumber}`} aria-expanded={isExpanded} className="article-row-index w-10 flex-shrink-0 flex items-start px-0.5 pt-0.5 rounded" onClick={() => handleToggleExpand(article.id)}>
+                  <button type="button" aria-label={translate(`${isExpanded ? '收起' : '展开'} ${article.articleNumber}`)} aria-expanded={isExpanded} className="article-row-index w-10 flex-shrink-0 flex items-start px-0.5 pt-0.5 rounded" onClick={() => handleToggleExpand(article.id)}>
                     <svg className={`w-3 h-3 mr-1 mt-0.5 transition-transform text-text-muted flex-shrink-0 ${isExpanded ? 'rotate-90' : ''}`}
                       viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9,18 15,12 9,6" /></svg>
                     <span className="text-text-muted text-xs">{virtualRow.index + 1}</span>
@@ -291,7 +292,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                     )}
                   </div>
                   <div className="article-row-status w-24 flex-shrink-0 flex justify-center pt-0.5">
-                    <div><StatusDropdown current={article.isCompliant} onChange={(val) => onUpdateStatus(article.id, val)} />{article.isCompliant === false && <button onClick={() => setRemediationArticle(article.id)}>创建整改工单</button>}</div>
+                    <div><StatusDropdown current={article.isCompliant} onChange={(val) => onUpdateStatus(article.id, val)} />{article.isCompliant === false && <button onClick={() => setRemediationArticle(article.id)}>{translate("创建整改工单")}</button>}</div>
                   </div>
                   <div className="article-row-note w-36 flex-shrink-0 pl-2 pt-0.5">
                     {editingNoteId === article.id ? (
@@ -302,27 +303,27 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
                         autoFocus onClick={e => e.stopPropagation()} />
                     ) : (
                       <button onClick={e => { e.stopPropagation(); setEditingNoteId(article.id); setNoteValue(article.notes || ''); }}
-                        className="text-left w-full text-xs text-text-muted hover:text-text-secondary truncate">{article.notes || '+ 备注'}</button>
+                        className="text-left w-full text-xs text-text-muted hover:text-text-secondary truncate">{article.notes || translate('+ 备注')}</button>
                     )}
                   </div>
                   <div className="article-row-actions w-16 flex-shrink-0 flex items-center justify-center gap-1 pt-0.5">
                     <button onClick={e => { e.stopPropagation(); setEditingContentId(article.id); setContentValue(article.content); }}
-                      className="w-6 h-6 flex items-center justify-center rounded-md text-text-muted hover:text-accent-primary hover:bg-accent-primary/10 transition-colors" title="编辑内容">
+                      className="w-6 h-6 flex items-center justify-center rounded-md text-text-muted hover:text-accent-primary hover:bg-accent-primary/10 transition-colors" title={translate("编辑内容")}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                     </button>
                     <button onClick={e => {
                       e.stopPropagation();
                       setConfirmState({
                         open: true,
-                        title: '删除条款',
-                        message: `确定删除「${article.articleNumber}」？`,
+                        title: translate('删除条款'),
+                        message: translate(`确定删除「${article.articleNumber}」？`),
                         onConfirm: () => {
                           setConfirmState(prev => ({ ...prev, open: false }));
                           onDeleteArticle?.(article.id);
                         },
                       });
                     }}
-                      className="w-6 h-6 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-colors" title="删除条款">
+                      className="w-6 h-6 flex items-center justify-center rounded-md text-text-muted hover:text-danger hover:bg-danger/10 transition-colors" title={translate("删除条款")}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3,6 5,6 21,6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
                     </button>
                   </div>
@@ -341,7 +342,7 @@ const ArticleTable: React.FC<ArticleTableProps> = ({
           })}
         </div>
         {filteredArticles.length === 0 && (
-          <div className="motion-feedback text-center text-text-muted py-16 text-sm">暂无条款数据</div>
+          <div className="motion-feedback text-center text-text-muted py-16 text-sm">{translate("暂无条款数据")}</div>
         )}
       </div>
 
@@ -411,10 +412,10 @@ const StatusDropdown: React.FC<{
   };
 
   const statusConfig: Record<string, { text: string; bg: string; textColor: string }> = {
-    true: { text: '合规', bg: 'bg-success', textColor: 'text-white' },
-    false: { text: '不合规', bg: 'bg-danger', textColor: 'text-white' },
-    not_applicable: { text: '不涉及', bg: 'bg-info', textColor: 'text-white' },
-    null: { text: '待确认', bg: 'bg-bg-hover', textColor: 'text-text-muted' },
+    true: { text: translate('合规'), bg: 'bg-success', textColor: 'text-white' },
+    false: { text: translate('不合规'), bg: 'bg-danger', textColor: 'text-white' },
+    not_applicable: { text: translate('不涉及'), bg: 'bg-info', textColor: 'text-white' },
+    null: { text: translate('待确认'), bg: 'bg-bg-hover', textColor: 'text-text-muted' },
   };
   const key = current === 'not_applicable' ? 'not_applicable' : String(current);
   const cfg = statusConfig[key] || statusConfig['null'];
@@ -423,7 +424,7 @@ const StatusDropdown: React.FC<{
     <>
       <div className="relative">
         <button ref={btnRef} onClick={handleToggle} aria-expanded={open}
-          className={`motion-control px-2.5 py-1 rounded-lg text-xs font-medium ${cfg.bg} ${cfg.textColor} whitespace-nowrap`}><span key={key} className="motion-feedback inline-block">{cfg.text}</span></button>
+          className={`motion-control max-w-full px-2.5 py-1 rounded-lg text-center text-xs font-medium leading-tight ${cfg.bg} ${cfg.textColor}`}><span key={key} className="motion-feedback inline-block break-words">{cfg.text}</span></button>
       </div>
       {rect && createPortal(
         <Presence show={open} className="fixed z-40 min-w-28 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-xl border border-border bg-bg-darkest py-1.5 shadow-claude-lg"
@@ -433,10 +434,10 @@ const StatusDropdown: React.FC<{
           }}>
         <div ref={portalRef}>
           {[
-            { val: true, text: '合规', icon: <svg className="w-3.5 h-3.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 13l4 4L19 7" /></svg> },
-            { val: false, text: '不合规', icon: <svg className="w-3.5 h-3.5 text-danger" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg> },
-            { val: 'not_applicable', text: '不涉及', icon: <svg className="w-3.5 h-3.5 text-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><path d="M4.93 4.93l14.14 14.14" /></svg> },
-            { val: null, text: '待确认', icon: <svg className="w-3.5 h-3.5 text-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg> },
+            { val: true, text: translate('合规'), icon: <svg className="w-3.5 h-3.5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 13l4 4L19 7" /></svg> },
+            { val: false, text: translate('不合规'), icon: <svg className="w-3.5 h-3.5 text-danger" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M18 6L6 18M6 6l12 12" /></svg> },
+            { val: 'not_applicable', text: translate('不涉及'), icon: <svg className="w-3.5 h-3.5 text-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><path d="M4.93 4.93l14.14 14.14" /></svg> },
+            { val: null, text: translate('待确认'), icon: <svg className="w-3.5 h-3.5 text-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg> },
           ].map(item => (
             <button key={String(item.val)} onClick={() => { onChange(item.val as boolean | null | 'not_applicable'); closeAndFocus(); }}
               className="w-full text-left px-3 py-2 text-xs text-text-primary hover:bg-bg-hover flex items-center gap-2 transition-colors cursor-pointer">

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useRef } from 'react';
 import { useDocumentImportStore } from '../store/documentImportStore';
 import DragOverlay from './leftpanel/DragOverlay';
@@ -33,21 +34,21 @@ const EmptyState: React.FC = () => {
             <line x1="12" y1="18" x2="12" y2="12"/><polyline points="9,15 12,12 15,15"/>
           </svg>
         </div>
-        <h3 className="text-base font-semibold text-text-heading mb-2">上传法规文件开始合规体检</h3>
-        <p className="text-sm text-text-muted mb-8 leading-relaxed">支持 PDF 和 Word 格式；解析结果会先进入人工核对，不会直接写入法规库。</p>
+        <h3 className="text-base font-semibold text-text-heading mb-2">{translate("上传法规文件开始合规体检")}</h3>
+        <p className="text-sm text-text-muted mb-8 leading-relaxed">{translate("支持 PDF 和 Word 格式；解析结果会先进入人工核对，不会直接写入法规库。")}</p>
         <div className="flex flex-wrap justify-center gap-2">
         <button type="button" onClick={() => fileInputRef.current?.click()} className="motion-control inline-flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium text-white shadow-sm" style={{ background: 'var(--brand-gradient)' }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
-          选择文件上传
+          {translate("选择文件上传")}
         </button>
         <input ref={fileInputRef} type="file" accept=".pdf,.docx" multiple onChange={handleFileUpload} className="hidden" />
         <button onClick={() => setWorkspaceOpen(true)} className="motion-control px-4 py-3 rounded-xl text-sm border border-border text-text-secondary hover:text-text-primary hover:bg-bg-hover">
-          查看导入任务
+          {translate("查看导入任务")}
         </button>
         </div>
-        <p className="mt-5 text-xs text-text-muted">也可以将文件拖拽到此处</p>
+        <p className="mt-5 text-xs text-text-muted">{translate("也可以将文件拖拽到此处")}</p>
       </div>
       <DragOverlay show={isDragging} />
     </div>

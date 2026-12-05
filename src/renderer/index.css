@@ -265,6 +265,7 @@ code {
 @media (max-width: 1099px) {
   .workspace-compact-navigation {
     display: flex;
+    flex-wrap: wrap;
   }
   .workspace-splitter {
     display: none;
@@ -376,4 +377,19 @@ code {
 .content-visibility-auto {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
+}
+
+html[lang="en"] button,
+html[lang="en"] a,
+html[lang="en"] label,
+html[lang="en"] p,
+html[lang="en"] h1,
+html[lang="en"] h2,
+html[lang="en"] h3,
+html[lang="en"] h4,
+html[lang="en"] li,
+html[lang="en"] td,
+html[lang="en"] th,
+html[lang="en"] summary {
+  overflow-wrap: break-word;
 }

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useId, useRef } from 'react';
 import { CompanyInfo } from '@/store/companyStore';
 import { Presence } from '../ui/Presence';
@@ -36,7 +37,7 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
     void switchOperation.run(async isCurrent => {
       await onSwitch(id);
       if (isCurrent()) onToggleMenu();
-    }, '切换企业失败');
+    }, translate('切换企业失败'));
   }
 
   return (
@@ -52,7 +53,7 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
           <div aria-hidden="true" className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0" style={{ background: 'var(--brand-gradient)' }}>
             {(activeCompany?.name || 'C')[0]}
           </div>
-          <span className="text-xs font-medium text-text-primary truncate">{activeCompany?.name || '未选择公司'}</span>
+          <span className="text-xs font-medium text-text-primary truncate">{activeCompany?.name || translate('未选择公司')}</span>
         </div>
         <svg aria-hidden="true" className={`w-3 h-3 text-text-muted motion-switch-thumb ${showMenu ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <polyline points="6,9 12,15 18,9" />
@@ -85,8 +86,8 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
                       type="button"
                       onClick={(e) => { e.stopPropagation(); onDeleteCompany(c); }}
                       className="motion-control px-2 py-2 text-text-muted hover:text-danger hover:bg-danger/10"
-                      aria-label={`删除 ${c.name}`}
-                      title={`删除 ${c.name}`}
+                      aria-label={translate(`删除 ${c.name}`)}
+                      title={translate(`删除 ${c.name}`)}
                     >
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
@@ -102,7 +103,7 @@ const CompanySwitcher: React.FC<CompanySwitcherProps> = ({
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
-              新增公司
+              {translate("新增公司")}
             </button>
       </Presence>
     </div>

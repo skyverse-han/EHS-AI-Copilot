@@ -1,3 +1,4 @@
+import { translate, translateValue } from '@/i18n/translate';
 import type { RiskCompanyProfile } from '../../contracts/remediation';
 import { getSessionEpoch, subscribeCompanySession } from '../../renderer/api/companySession';
 import React, { useState, useEffect, useSyncExternalStore } from 'react';
@@ -139,19 +140,19 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
     setShowValidation(false);
     void operation.run(async isCurrent => {
       if (!await saveCompanyProfile({ ...formData, name: formData.name.trim() }) || !isCurrent()) return;
-      toast('企业风险资料已保存', 'success');
+      toast(translate('企业风险资料已保存'), 'success');
       await generateActivities();
       if (isCurrent() && !useDualPreventionStore.getState().error) onNext();
-    }, '保存失败');
+    }, translate('保存失败'));
   };
 
   return (
     <div className="max-w-4xl mx-auto p-6">
       {feedback && <p role="alert" className="motion-feedback text-danger">{feedback}</p>}
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-text-heading mb-2">企业信息录入</h2>
-        <p className="text-text-muted">
-          请填写企业基本信息，AI将根据这些信息生成针对性的风险评估建议。
+        <h2 className="text-2xl font-bold text-text-heading mb-2">{translate("企业信息录入")}</h2>
+        <p className="break-words text-text-muted">
+          {translate('请填写企业基本信息，AI将根据这些信息生成针对性的风险评估建议。')}
         </p>
       </div>
 
@@ -160,14 +161,14 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 企业名称 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            企业名称 <span className="text-red-500">*</span>
+            {translate('企业名称')} <span className="text-red-500">*</span>
           </label>
           <input
             type="text"
-            value={formData.name}
+            value={translateValue(formData.name)}
             onChange={(e) => handleChange('name', e.target.value)}
             className="w-full px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
-            placeholder="请输入企业名称"
+            placeholder={translate("请输入企业名称")}
             aria-invalid={showValidation && !formData.name.trim()}
             required
           />
@@ -176,7 +177,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 行业分类 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            行业分类 <span className="text-red-500">*</span>
+            {translate('行业分类')} <span className="text-red-500">*</span>
           </label>
           <select
             value={formData.industry}
@@ -184,10 +185,10 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
             className="w-full px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
             required
           >
-            <option value="">请选择行业分类</option>
+            <option value="">{translate("请选择行业分类")}</option>
             {INDUSTRY_OPTIONS.map(option => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {translate(option.label)}
               </option>
             ))}
           </select>
@@ -196,7 +197,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 企业规模 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            企业规模 <span className="text-red-500">*</span>
+            {translate('企业规模')} <span className="text-red-500">*</span>
           </label>
           <select
             value={formData.scale}
@@ -204,10 +205,10 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
             className="w-full px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
             required
           >
-            <option value="">请选择企业规模</option>
+            <option value="">{translate("请选择企业规模")}</option>
             {SCALE_OPTIONS.map(option => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {translate(option.label)}
               </option>
             ))}
           </select>
@@ -216,14 +217,14 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 主要工艺描述 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            主要工艺描述
+            {translate('主要工艺描述')}
           </label>
           <textarea
-            value={formData.processDesc}
+            value={translateValue(formData.processDesc)}
             onChange={(e) => handleChange('processDesc', e.target.value)}
             className="w-full px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
             rows={4}
-            placeholder="请简要描述企业主要生产工艺（100字以内）"
+            placeholder={translate("请简要描述企业主要生产工艺（100字以内）")}
             maxLength={100}
           />
           <p className="text-xs text-text-muted mt-1">
@@ -234,7 +235,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 特种设备类型 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            特种设备类型
+            {translate('特种设备类型')}
           </label>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {EQUIPMENT_OPTIONS.map(option => (
@@ -263,7 +264,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
                     </svg>
                   )}
                 </div>
-                <span className="text-sm">{option.label}</span>
+                <span className="min-w-0 break-words text-sm leading-snug">{translate(option.label)}</span>
               </label>
             ))}
           </div>
@@ -272,7 +273,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {/* 危险化学品 */}
         <div>
           <label className="block text-sm font-medium text-text-heading mb-2">
-            涉及危险化学品
+            {translate('涉及危险化学品')}
           </label>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
             {CHEMICAL_OPTIONS.map(option => (
@@ -301,7 +302,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
                     </svg>
                   )}
                 </div>
-                <span className="text-sm">{option.label}</span>
+                <span className="min-w-0 break-words text-sm leading-snug">{translate(option.label)}</span>
               </label>
             ))}
           </div>
@@ -313,7 +314,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
               value={customChemical}
               onChange={(e) => setCustomChemical(e.target.value)}
               className="flex-1 px-4 py-2 bg-bg-dark border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
-              placeholder="输入自定义化学品名称"
+              placeholder={translate("输入自定义化学品名称")}
               onKeyPress={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -326,7 +327,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
               onClick={handleAddCustomChemical}
               className="px-4 py-2 bg-accent-primary text-white rounded-lg hover:bg-accent-primary/80 motion-control"
             >
-              添加
+              {translate('添加')}
             </button>
           </div>
 
@@ -361,7 +362,7 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
         {companyProfile?.riskTags && companyProfile.riskTags.length > 0 && (
           <div>
             <label className="block text-sm font-medium text-text-heading mb-2">
-              AI识别的风险标签
+              {translate("AI识别的风险标签")}
             </label>
             <div className="flex flex-wrap gap-2">
               {companyProfile.riskTags.map((tag, index) => (
@@ -389,10 +390,10 @@ function CompanyProfileEditor({ onNext }: CompanyInfoFormProps) {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
                 </svg>
-                AI分析中...
+                {translate('AI分析中...')}
               </span>
             ) : (
-              '下一步：作业活动梳理'
+              translate('下一步：作业活动梳理')
             )}
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Panel, PanelGroup, PanelResizeHandle, type ImperativePanelGroupHandle, type ImperativePanelHandle } from 'react-resizable-panels';
 import LeftPanel from './LeftPanel';
@@ -49,7 +50,7 @@ function hasActiveDialog() {
 
 const PanelFallback = () => (
   <div className="h-full bg-bg-dark flex items-center justify-center">
-    <div role="status" className="text-text-muted text-sm">加载中...</div>
+    <div role="status" className="text-text-muted text-sm">{translate("加载中...")}</div>
   </div>
 );
 
@@ -61,11 +62,11 @@ function DesktopSplitter({ side, collapsed, buttonRef, onToggle, onDragging }: {
   onDragging: (active: boolean) => void;
 }) {
   const isLeft = side === 'left';
-  const label = isLeft ? '导航面板' : '信息面板';
+  const label = isLeft ? translate('导航面板') : translate('信息面板');
   const shortcut = isLeft ? 'Ctrl+B' : 'Ctrl+Shift+B';
   return (
     <div className="workspace-splitter relative flex-shrink-0 h-full">
-      <PanelResizeHandle id={`workspace-resize-${side}`} className="workspace-resize cursor-col-resize" aria-label={`调整${label}尺寸`} onDragging={onDragging} />
+      <PanelResizeHandle id={`workspace-resize-${side}`} className="workspace-resize cursor-col-resize" aria-label={translate(`调整${label}尺寸`)} onDragging={onDragging} />
       <button
         ref={buttonRef}
         type="button"
@@ -75,7 +76,7 @@ function DesktopSplitter({ side, collapsed, buttonRef, onToggle, onDragging }: {
         data-workspace-toggle={side}
         aria-expanded={!collapsed}
         aria-controls={panelIds[side]}
-        title={`${collapsed ? '展开' : '隐藏'}${label} (${shortcut})`}
+        title={translate(`${collapsed ? '展开' : '隐藏'}${label} (${shortcut})`)}
       >
         <svg aria-hidden="true" className={`motion-switch-thumb ${isLeft === collapsed ? '' : 'rotate-180'}`} width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" strokeWidth="2">
           <polyline points="1,1 7,6 1,11" />
@@ -187,7 +188,7 @@ const MainLayout: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [compact, compactSide, toggleDesktopPanel, setShowSettings]);
 
-  const compactButton = 'motion-control min-h-10 px-2 rounded-lg text-sm font-medium text-text-muted hover:bg-bg-hover hover:text-text-primary aria-pressed:bg-bg-active aria-pressed:text-text-heading';
+  const compactButton = 'motion-control min-h-10 min-w-0 px-2 rounded-lg text-center text-sm font-medium leading-tight text-text-muted hover:bg-bg-hover hover:text-text-primary aria-pressed:bg-bg-active aria-pressed:text-text-heading';
 
   return (
     <div
@@ -199,11 +200,11 @@ const MainLayout: React.FC = () => {
         workspaceButton.current?.focus();
       }}
     >
-      <nav ref={compactNavigation} aria-label="工作区面板" className="workspace-compact-navigation shrink-0 items-center gap-1 border-b border-border bg-bg-darkest px-2 py-1">
-        <button ref={navigationButton} type="button" className={compactButton} aria-pressed={compactSide === 'left'} aria-controls={panelIds.left} onClick={() => setCompactSide(compactSide === 'left' ? null : 'left')}>导航</button>
-        <button ref={workspaceButton} type="button" className={compactButton} aria-pressed={compactSide === null} aria-controls={panelIds.center} onClick={() => setCompactSide(null)}>工作区</button>
-        <button ref={detailsButton} type="button" className={compactButton} aria-pressed={compactSide === 'right'} aria-controls={panelIds.right} onClick={() => setCompactSide(compactSide === 'right' ? null : 'right')}>详情</button>
-        <button type="button" className={`ml-auto ${compactButton}`} onClick={() => setShowSettings(true)}>设置</button>
+      <nav ref={compactNavigation} aria-label={translate("工作区面板")} className="workspace-compact-navigation shrink-0 items-center gap-1 border-b border-border bg-bg-darkest px-2 py-1">
+        <button ref={navigationButton} type="button" className={compactButton} aria-pressed={compactSide === 'left'} aria-controls={panelIds.left} onClick={() => setCompactSide(compactSide === 'left' ? null : 'left')}>{translate("导航")}</button>
+        <button ref={workspaceButton} type="button" className={compactButton} aria-pressed={compactSide === null} aria-controls={panelIds.center} onClick={() => setCompactSide(null)}>{translate("工作区")}</button>
+        <button ref={detailsButton} type="button" className={compactButton} aria-pressed={compactSide === 'right'} aria-controls={panelIds.right} onClick={() => setCompactSide(compactSide === 'right' ? null : 'right')}>{translate("详情")}</button>
+        <button type="button" className={`ml-auto ${compactButton}`} onClick={() => setShowSettings(true)}>{translate("设置")}</button>
       </nav>
 
       <div ref={groupContainer} className="min-h-0 flex-1">
@@ -220,7 +221,7 @@ const MainLayout: React.FC = () => {
             onCollapse={() => { if (!useUIStore.getState().leftPanelCollapsed) toggleLeftPanel(); }}
             onExpand={() => { if (useUIStore.getState().leftPanelCollapsed) toggleLeftPanel(); }}
           >
-            <section id={panelIds.left} aria-label="导航" className="workspace-panel-body h-full">
+            <section id={panelIds.left} aria-label={translate("导航")} className="workspace-panel-body h-full">
               <Left />
             </section>
           </Panel>
@@ -233,7 +234,7 @@ const MainLayout: React.FC = () => {
             defaultSize={48}
             minSize={30}
           >
-            <main id={panelIds.center} aria-label="工作区" className="workspace-panel-body h-full" tabIndex={-1}>
+            <main id={panelIds.center} aria-label={translate("工作区")} className="workspace-panel-body h-full" tabIndex={-1}>
               <Center />
             </main>
           </Panel>
@@ -251,7 +252,7 @@ const MainLayout: React.FC = () => {
             onCollapse={() => { if (!useUIStore.getState().rightPanelCollapsed) toggleRightPanel(); }}
             onExpand={() => { if (useUIStore.getState().rightPanelCollapsed) toggleRightPanel(); }}
           >
-            <section id={panelIds.right} aria-label="详情" className="workspace-panel-body h-full">
+            <section id={panelIds.right} aria-label={translate("详情")} className="workspace-panel-body h-full">
               <Suspense fallback={<PanelFallback />}>
                 <Right />
               </Suspense>

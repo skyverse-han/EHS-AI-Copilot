@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useState } from 'react';
 import type { RegulationArticle } from '../../types';
 import type { DocumentOriginal, ParsedDocumentCheckpoint } from '../../contracts/documents';
@@ -38,7 +39,7 @@ const ArticleSourcePanel: React.FC<{ article: RegulationArticle }> = ({ article 
         setSourceData({ fileId, original: original.data, checkpoint: parsed?.success ? parsed.data : null });
       } catch (cause) {
         if (!mounted || cause instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-        setError(cause instanceof Error ? cause.message : '原文来源不可用');
+        setError(cause instanceof Error ? cause.message : translate('原文来源不可用'));
       } finally {
         if (mounted && isCompanySessionCurrent(token)) setLoading(false);
       }
@@ -49,10 +50,10 @@ const ArticleSourcePanel: React.FC<{ article: RegulationArticle }> = ({ article 
   return (
     <section className="px-4 pt-3">
       <button aria-expanded={open} onClick={() => setOpen(value => !value)} className="text-xs text-accent-primary hover:underline">
-        {open ? '收起原文来源' : article.sourceAnchor ? '查看原文来源' : '查看原文（未保存条款定位）'}
+        {open ? translate('收起原文来源') : article.sourceAnchor ? translate('查看原文来源') : translate('查看原文（未保存条款定位）')}
       </button>
       <Presence show={open} className="mt-2">
-        {(loading || (!source && !error)) && <p role="status" className="motion-feedback py-4 text-center text-xs text-text-muted">正在读取法规原文…</p>}
+        {(loading || (!source && !error)) && <p role="status" className="motion-feedback py-4 text-center text-xs text-text-muted">{translate("正在读取法规原文…")}</p>}
         {error && !loading && <p role="alert" className="motion-feedback py-3 text-xs text-warning">{error}</p>}
         {!loading && source && <div className="motion-content"><DocumentSourcePreview original={source.original} checkpoint={source.checkpoint} anchor={article.sourceAnchor} /></div>}
       </Presence>

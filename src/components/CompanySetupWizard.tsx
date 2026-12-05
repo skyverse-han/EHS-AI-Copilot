@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useState, useCallback } from 'react';
 import { useCompanyStore } from '../store/companyStore';
 import { restoreCompanyFromBackup } from '../renderer/api/restoreCompanyBackup';
@@ -18,16 +19,16 @@ const CompanySetupWizard: React.FC = () => {
 
   const handleSelectPath = async () => {
     if (!window.electronAPI) {
-      setError('当前环境不支持路径选择，请手动输入路径');
+      setError(translate('当前环境不支持路径选择，请手动输入路径'));
       return;
     }
     try {
       const result = await window.electronAPI.showOpenDialog({
-        title: '选择数据存储根目录',
+        title: translate('选择数据存储根目录'),
         properties: ['openDirectory', 'createDirectory'],
       });
       if (!result.success) {
-        if (result.code !== 'USER_CANCELED') setError(result.error || '选择目录失败');
+        if (result.code !== 'USER_CANCELED') setError(result.error || translate('选择目录失败'));
         return;
       }
       if (!result.data.canceled && result.data.filePaths.length > 0) {
@@ -35,7 +36,7 @@ const CompanySetupWizard: React.FC = () => {
         setError(null);
       }
     } catch (e) {
-      console.error('选择路径失败:', e);
+      console.error(translate('选择路径失败:'), e);
     }
   };
 
@@ -54,10 +55,10 @@ const CompanySetupWizard: React.FC = () => {
         contactEmail: contactEmail.trim(),
         basePath: basePath || undefined, // undefined → use default
       });
-      console.log('[SetupWizard] 公司创建成功:', company);
+      console.log(translate('[SetupWizard] 公司创建成功:'), company);
     } catch (err: any) {
-      const msg = err.message || '创建公司失败，请检查路径权限';
-      console.error('[SetupWizard] 创建公司失败:', msg, err);
+      const msg = err.message || translate('创建公司失败，请检查路径权限');
+      console.error(translate('[SetupWizard] 创建公司失败:'), msg, err);
       setError(msg);
     } finally {
       setLoading(false);
@@ -75,10 +76,10 @@ const CompanySetupWizard: React.FC = () => {
             </svg>
           </div>
           <h1 className="text-xl font-bold" style={{ color: 'var(--text-heading)' }}>
-            {needsSetup ? '欢迎使用 EHS management system' : '新增公司'}
+            {needsSetup ? translate('欢迎使用 EHS management system') : translate('新增公司')}
           </h1>
           <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
-            请填写公司信息并选择数据存储路径
+            {translate("请填写公司信息并选择数据存储路径")}
           </p>
         </div>
 
@@ -87,13 +88,13 @@ const CompanySetupWizard: React.FC = () => {
           {/* Company name */}
           <div>
             <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              公司名称 <span style={{ color: 'var(--danger)' }}>*</span>
+              {translate("公司名称")} <span style={{ color: 'var(--danger)' }}>*</span>
             </label>
             <input
               type="text"
               value={name}
               onChange={e => { setName(e.target.value); setError(null); }}
-              placeholder="如：XX科技有限公司"
+              placeholder={translate("如：XX科技有限公司")}
               className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
               style={{
                 backgroundColor: 'var(--bg-dark)',
@@ -107,11 +108,11 @@ const CompanySetupWizard: React.FC = () => {
           {/* Industry */}
           <div>
             <label htmlFor="wizard-industry" className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              所属行业
+              {translate("所属行业")}
             </label>
             <select
               id="wizard-industry"
-              aria-label="所属行业"
+              aria-label={translate("所属行业")}
               value={industry}
               onChange={e => setIndustry(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
@@ -121,30 +122,30 @@ const CompanySetupWizard: React.FC = () => {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="">请选择行业</option>
-              <option value="信息技术">信息技术</option>
-              <option value="金融">金融</option>
-              <option value="制造业">制造业</option>
-              <option value="医疗健康">医疗健康</option>
-              <option value="教育">教育</option>
-              <option value="零售">零售</option>
-              <option value="能源">能源</option>
-              <option value="建筑">建筑</option>
-              <option value="交通运输">交通运输</option>
-              <option value="其他">其他</option>
+              <option value="">{translate("请选择行业")}</option>
+              <option value="信息技术">{translate("信息技术")}</option>
+              <option value="金融">{translate("金融")}</option>
+              <option value="制造业">{translate("制造业")}</option>
+              <option value="医疗健康">{translate("医疗健康")}</option>
+              <option value="教育">{translate("教育")}</option>
+              <option value="零售">{translate("零售")}</option>
+              <option value="能源">{translate("能源")}</option>
+              <option value="建筑">{translate("建筑")}</option>
+              <option value="交通运输">{translate("交通运输")}</option>
+              <option value="其他">{translate("其他")}</option>
             </select>
           </div>
 
           {/* Contact info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系人</label>
-              <input type="text" value={contactPerson} onChange={e => setContactPerson(e.target.value)} placeholder="姓名"
+              <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>{translate("联系人")}</label>
+              <input type="text" value={contactPerson} onChange={e => setContactPerson(e.target.value)} placeholder={translate("姓名")}
                 className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>联系邮箱</label>
+              <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>{translate("联系邮箱")}</label>
               <input type="email" value={contactEmail} onChange={e => setContactEmail(e.target.value)} placeholder="email@example.com"
                 className="w-full px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }} />
@@ -154,21 +155,21 @@ const CompanySetupWizard: React.FC = () => {
           {/* Data path picker */}
           <div>
             <label className="block text-sm font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              数据存储路径
+              {translate("数据存储路径")}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={basePath}
                 onChange={e => setBasePath(e.target.value)}
-                placeholder="留空使用默认路径，或点击浏览选择"
+                placeholder={translate("留空使用默认路径，或点击浏览选择")}
                 className="min-w-0 flex-1 px-4 py-2.5 rounded-xl text-sm motion-field"
                 style={{ backgroundColor: 'var(--bg-dark)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
               />
               <button type="button" onClick={handleSelectPath}
                 className="px-4 py-2.5 rounded-xl text-sm border motion-control"
                 style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
-                浏览
+                {translate("浏览")}
               </button>
             </div>
             {basePath && (
@@ -178,7 +179,7 @@ const CompanySetupWizard: React.FC = () => {
             )}
             {!basePath && (
               <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                使用应用默认数据目录（推荐）
+                {translate("使用应用默认数据目录（推荐）")}
               </p>
             )}
           </div>
@@ -201,26 +202,26 @@ const CompanySetupWizard: React.FC = () => {
               opacity: loading ? 0.7 : 1,
             }}
           >
-            {loading ? '创建中...' : '开始使用'}
+            {loading ? translate('创建中...') : translate('开始使用')}
           </button>
         </form>
 
         <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
-          <p className="text-center text-xs mb-2" style={{ color: 'var(--text-muted)' }}>已有数据？</p>
+          <p className="text-center text-xs mb-2" style={{ color: 'var(--text-muted)' }}>{translate("已有数据？")}</p>
           <button
             type="button"
             onClick={async () => {
               if (!window.electronAPI) {
-                setError('当前环境不支持浏览导入功能');
+                setError(translate('当前环境不支持浏览导入功能'));
                 return;
               }
               try {
                 const result = await window.electronAPI.showOpenDialog({
-                  title: '选择公司数据目录',
+                  title: translate('选择公司数据目录'),
                   properties: ['openDirectory'],
                 });
                 if (!result.success) {
-                  if (result.code !== 'USER_CANCELED') setError(result.error || '浏览导入失败');
+                  if (result.code !== 'USER_CANCELED') setError(result.error || translate('浏览导入失败'));
                   return;
                 }
                 if (result.data.canceled || result.data.filePaths.length === 0) return;
@@ -229,12 +230,12 @@ const CompanySetupWizard: React.FC = () => {
                 if (validation.success && validation.data?.valid) {
                   await useCompanyStore.getState().recoverCompany(selectedPath);
                 } else if (!validation.success) {
-                  setError(validation.error || '验证公司数据失败');
+                  setError(validation.error || translate('验证公司数据失败'));
                 } else {
-                  setError(validation.data?.error || '未在此目录中找到有效的 EHS management system 数据');
+                  setError(validation.data?.error || translate('未在此目录中找到有效的 EHS management system 数据'));
                 }
               } catch (err: any) {
-                setError(err.message || '浏览导入失败');
+                setError(err.message || translate('浏览导入失败'));
               }
             }}
             className="w-full py-2.5 rounded-xl text-sm font-medium motion-control flex items-center justify-center gap-2"
@@ -248,7 +249,7 @@ const CompanySetupWizard: React.FC = () => {
             <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
-            浏览并导入已有企业数据
+            {translate("浏览并导入已有企业数据")}
           </button>
           <button
             type="button"
@@ -262,12 +263,12 @@ const CompanySetupWizard: React.FC = () => {
             className="w-full mt-2 py-2.5 rounded-xl text-sm font-medium motion-control"
             style={{ backgroundColor: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', opacity: restoringBackup ? 0.6 : 1 }}
           >
-            {restoringBackup ? '正在恢复企业…' : '从 ZIP 备份恢复企业'}
+            {restoringBackup ? translate('正在恢复企业…') : translate('从 ZIP 备份恢复企业')}
           </button>
         </div>
 
         <div className="mt-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          所有数据将存储在本地，确保隐私安全
+          {translate("所有数据将存储在本地，确保隐私安全")}
         </div>
       </div>
     </div>

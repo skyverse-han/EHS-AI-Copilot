@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useMemo } from 'react';
 
 interface ReportRendererProps {
@@ -19,8 +20,8 @@ const ReportRenderer: React.FC<ReportRendererProps> = ({ content }) => {
           {/* Report footer */}
           <div className="border-t border-border/50 px-8 py-4 bg-bg-darkest/30">
             <div className="flex items-center justify-between text-xs text-text-muted">
-              <span>ComplianceVault 合规管理系统</span>
-              <span>本报告仅供内部参考</span>
+              <span>{translate("ComplianceVault 合规管理系统")}</span>
+              <span>{translate("本报告仅供内部参考")}</span>
             </div>
           </div>
         </div>

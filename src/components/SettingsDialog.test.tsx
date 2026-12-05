@@ -5,6 +5,7 @@ import { applyCompanySession, getCurrentCompanySession } from '../renderer/api/c
 import { useCompanyStore } from '../store/companyStore';
 import { useRegulationStore } from '../store/regulationStore';
 import { useSettingsStore } from '../store/settingsStore';
+import { useLocaleStore } from '../store/localeStore';
 import { useUIStore } from '../store/uiStore';
 import { ToastContainer } from './ui';
 import SettingsDialog from './SettingsDialog';
@@ -30,6 +31,7 @@ async function showSettings() {
 }
 
 beforeEach(async () => {
+  useLocaleStore.setState({ language: 'zh-CN' });
   await applyCompanySession({ companyId: company.id, revision: getCurrentCompanySession().revision + 1 });
   useCompanyStore.setState({ activeCompany: company, companies: [company] });
 });
@@ -166,4 +168,15 @@ it('设置数据同步和导出失败显示原因并开放重试', async () => {
   fireEvent.click(button('导出数据'));
   await waitFor(() => expect(screen.getAllByText(/数据已导出到: D:\\当前企业\.zip/)).toHaveLength(2));
   expect(exportData).toHaveBeenCalledTimes(2);
+});
+
+it('通用栏可以在简体中文和英文之间立即切换', async () => {
+  installAPI();
+  await showSettings();
+  expect(screen.getByRole('dialog', { name: '设置' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'English' }));
+  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'General' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+  expect(screen.getByRole('dialog', { name: '设置' })).toBeInTheDocument();
 });

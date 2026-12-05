@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Presence } from '../ui/Presence';
@@ -45,7 +46,7 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
       }}
     >
       {menu && <div
-        aria-label="法规操作"
+        aria-label={translate("法规操作")}
         className="absolute max-h-[calc(100dvh-1rem)] min-w-[170px] overflow-y-auto rounded-xl border border-border bg-bg-darkest py-1.5 shadow-claude-lg"
         style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 178)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 196)) }}
       >
@@ -54,32 +55,32 @@ const FileContextMenu: React.FC<FileContextMenuProps> = ({
           onClick={() => onOpen(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
         >
-          打开
+          {translate("打开")}
         </button>
         <button
           onClick={() => onEdit(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
         >
-          编辑信息
+          {translate("编辑信息")}
         </button>
         <button
           onClick={() => onGenerateReport(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
         >
-          生成合规报告
+          {translate("生成合规报告")}
         </button>
         <button
           onClick={() => onExportMarkdown(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-text-primary hover:bg-bg-hover transition-colors"
         >
-          导出 Markdown
+          {translate("导出 Markdown")}
         </button>
         <div className="border-t border-border my-1" />
         <button
           onClick={() => onDelete(menu.fileId)}
           className="w-full text-left px-3 py-2 text-[13px] text-danger hover:bg-danger/10 transition-colors"
         >
-          删除
+          {translate("删除")}
         </button>
       </div>}
     </Presence>,

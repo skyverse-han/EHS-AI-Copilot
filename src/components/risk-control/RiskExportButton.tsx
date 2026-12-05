@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { toast } from '../ui/Toast';
 import { useBusinessOperation } from '../ui/useBusinessOperation';
 
@@ -9,8 +10,8 @@ export function RiskExportButton({ label, exportFile, className }: {
   const { busy, error, run } = useBusinessOperation();
   const handleExport = () => run(async isCurrent => {
     const path = await exportFile();
-    if (path && isCurrent()) toast(`已导出：${path}`, 'success');
-  }, '导出失败');
+    if (path && isCurrent()) toast(translate(`已导出：${path}`), 'success');
+  }, translate('导出失败'));
 
   return (
     <div>

@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useRef, useState } from 'react';
 import { useRemediationStore } from '../../store/remediationStore';
 import { Presence } from '../ui/Presence';
@@ -18,7 +19,7 @@ export default function RecordInspection({ id }: { id: number }) {
                 if (busy || operation.busy) return;
                 operation.clearError();
                 setOpen(!open);
-            }}>记录执行</button>
+            }}>{translate("记录执行")}</button>
             <Presence show={open}>
                 <form className="space-y-2 py-2" onSubmit={event => {
                     event.preventDefault();
@@ -26,27 +27,27 @@ export default function RecordInspection({ id }: { id: number }) {
                     void operation.run(async isCurrent => {
                         const saved = await record({ inspectionItemId: id, inspector, note, result });
                         if (!isCurrent()) return;
-                        if (!saved) throw new Error(useRemediationStore.getState().error || '未能保存检查执行记录，请重试');
-                        toast('检查执行记录已保存', 'success');
+                        if (!saved) throw new Error(useRemediationStore.getState().error || translate('未能保存检查执行记录，请重试'));
+                        toast(translate('检查执行记录已保存'), 'success');
                         toggle.current?.focus({ preventScroll: true });
                         setOpen(false);
                         setNote('');
                     });
                 }}>
                     <div className="flex flex-wrap gap-2">
-                        <input required disabled={busy || operation.busy} aria-label="检查人" placeholder="检查人" value={inspector} onChange={event => setInspector(event.target.value)}
+                        <input required disabled={busy || operation.busy} aria-label={translate("检查人")} placeholder={translate("检查人")} value={inspector} onChange={event => setInspector(event.target.value)}
                             className="min-w-0 rounded border border-border bg-bg-dark px-2 py-1" />
-                        <select disabled={busy || operation.busy} aria-label="检查结果" value={result} onChange={event => setResult(event.target.value as 'passed' | 'issue')}
+                        <select disabled={busy || operation.busy} aria-label={translate("检查结果")} value={result} onChange={event => setResult(event.target.value as 'passed' | 'issue')}
                             className="rounded border border-border bg-bg-dark px-2 py-1">
-                            <option value="passed">通过</option>
-                            <option value="issue">发现问题</option>
+                            <option value="passed">{translate("通过")}</option>
+                            <option value="issue">{translate("发现问题")}</option>
                         </select>
                     </div>
-                    <textarea required={result === 'issue'} disabled={busy || operation.busy} aria-label="检查发现" placeholder="检查发现" value={note} onChange={event => setNote(event.target.value)}
+                    <textarea required={result === 'issue'} disabled={busy || operation.busy} aria-label={translate("检查发现")} placeholder={translate("检查发现")} value={note} onChange={event => setNote(event.target.value)}
                         className="w-full rounded border border-border bg-bg-dark px-2 py-1" />
                     {operation.error && <p role="alert" className="motion-feedback text-danger">{operation.error}</p>}
-                    {operation.busy && <p role="status" className="motion-feedback text-text-secondary">正在保存执行记录…</p>}
-                    <button className="motion-control min-h-9 rounded border border-border px-3 hover:bg-bg-hover disabled:opacity-50" disabled={busy || operation.busy}>保存执行记录</button>
+                    {operation.busy && <p role="status" className="motion-feedback text-text-secondary">{translate("正在保存执行记录…")}</p>}
+                    <button className="motion-control min-h-9 rounded border border-border px-3 hover:bg-bg-hover disabled:opacity-50" disabled={busy || operation.busy}>{translate("保存执行记录")}</button>
                 </form>
             </Presence>
         </div>

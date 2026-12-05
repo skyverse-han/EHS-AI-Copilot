@@ -1,4 +1,5 @@
 import React from 'react';
+import { translate } from '@/i18n/translate';
 import { WorkPermitStatus } from '../../types';
 
 interface WorkPermitStatusBadgeProps {
@@ -22,8 +23,8 @@ const WorkPermitStatusBadge: React.FC<WorkPermitStatusBadgeProps> = ({ status })
   const config = statusConfig[status] || statusConfig.draft;
 
   return (
-    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${config.className}`}>
-      {config.label}
+    <span className={`inline-block max-w-full break-words px-2 py-0.5 rounded-full text-xs font-medium leading-tight ${config.className}`}>
+      {translate(config.label)}
     </span>
   );
 };

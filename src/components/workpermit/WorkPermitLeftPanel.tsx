@@ -1,3 +1,4 @@
+import { translate, translateValue } from '@/i18n/translate';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useWorkPermitStore } from '../../store/workPermitStore';
 import { useUIStore } from '../../store/uiStore';
@@ -43,7 +44,7 @@ const WorkPermitLeftPanel: React.FC = () => {
   const handleCreateNew = useCallback(async () => {
     setCreateError(null);
     if (!session.companyId) {
-      setCreateError('无法获取公司信息，请先完成公司设置');
+      setCreateError(translate('无法获取公司信息，请先完成公司设置'));
       return;
     }
 
@@ -60,7 +61,7 @@ const WorkPermitLeftPanel: React.FC = () => {
         companyId: session.companyId,
       });
     } catch (error) {
-      if (isCompanySessionCurrent(token)) setCreateError(error.message || '创建作业申请失败');
+      if (isCompanySessionCurrent(token)) setCreateError(error.message || translate('创建作业申请失败'));
     }
   }, [session.companyId, workTypes, createPermit]);
 
@@ -73,7 +74,7 @@ const WorkPermitLeftPanel: React.FC = () => {
           <button
             onClick={() => setShowSettings(true)}
             className="w-7 h-7 flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-bg-hover motion-control"
-            title="设置"
+            title={translate("设置")}
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
@@ -92,7 +93,7 @@ const WorkPermitLeftPanel: React.FC = () => {
                 : 'text-text-muted hover:text-text-secondary'
             }`}
           >
-            作业申请
+            {translate("作业申请")}
           </button>
           <button
             aria-pressed={activeTab === 'types'}
@@ -103,7 +104,7 @@ const WorkPermitLeftPanel: React.FC = () => {
                 : 'text-text-muted hover:text-text-secondary'
             }`}
           >
-            作业类型
+            {translate("作业类型")}
           </button>
         </div>
 
@@ -111,20 +112,20 @@ const WorkPermitLeftPanel: React.FC = () => {
         {activeTab === 'list' && (
           <div className="motion-content space-y-2 mb-3">
             <select
-              aria-label="作业申请状态"
+              aria-label={translate("作业申请状态")}
               value={filters.status || ''}
               onChange={e => handleFilterChange('status', e.target.value)}
               className="w-full px-3 py-1.5 bg-bg-dark border border-border rounded-lg text-text-primary text-xs"
             >
-              <option value="">全部状态</option>
-              <option value="draft">草稿</option>
-              <option value="submitted">已提交</option>
-              <option value="ai_analyzing">AI 分析中</option>
-              <option value="ai_completed">分析完成</option>
-              <option value="approved">已批准</option>
-              <option value="rejected">已驳回</option>
-              <option value="executing">执行中</option><option value="suspended">已暂停</option><option value="closed">已关闭</option>
-              <option value="cancelled">已取消</option>
+              <option value="">{translate("全部状态")}</option>
+              <option value="draft">{translate("草稿")}</option>
+              <option value="submitted">{translate("已提交")}</option>
+              <option value="ai_analyzing">{translate("AI 分析中")}</option>
+              <option value="ai_completed">{translate("分析完成")}</option>
+              <option value="approved">{translate("已批准")}</option>
+              <option value="rejected">{translate("已驳回")}</option>
+              <option value="executing">{translate("执行中")}</option><option value="suspended">{translate("已暂停")}</option><option value="closed">{translate("已关闭")}</option>
+              <option value="cancelled">{translate("已取消")}</option>
             </select>
           </div>
         )}
@@ -137,7 +138,7 @@ const WorkPermitLeftPanel: React.FC = () => {
           // 作业申请列表
           isLoading ? (
             <div className="flex items-center justify-center h-full">
-              <div role="status" className="motion-feedback text-text-muted text-sm">加载中...</div>
+              <div role="status" className="motion-feedback text-text-muted text-sm">{translate("加载中...")}</div>
             </div>
           ) : permits.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-center">
@@ -147,9 +148,9 @@ const WorkPermitLeftPanel: React.FC = () => {
                   <rect x="9" y="3" width="6" height="4" rx="1"/>
                 </svg>
               </div>
-              <h3 className="text-sm font-medium text-text-heading mb-1">暂无作业申请</h3>
+              <h3 className="text-sm font-medium text-text-heading mb-1">{translate("暂无作业申请")}</h3>
               <p className="text-xs text-text-muted max-w-[200px]">
-                点击下方按钮创建新的危险作业申请
+                {translate("点击下方按钮创建新的危险作业申请")}
               </p>
             </div>
           ) : (
@@ -168,7 +169,7 @@ const WorkPermitLeftPanel: React.FC = () => {
                     </span>
                     <WorkPermitStatusBadge status={permit.status} />
                   </div>
-                  <p className="text-xs text-text-muted mb-1">{permit.workTypeName}</p>
+                  <p className="mb-1 break-words text-xs text-text-muted">{translateValue(permit.workTypeName)}</p>
                   <p className="text-xs text-text-secondary truncate">{permit.workLocation}</p>
                   <div className="flex items-center gap-2 mt-2 text-xs text-text-muted">
                     <span>{new Date(permit.workStartTime).toLocaleDateString()}</span>
@@ -188,17 +189,17 @@ const WorkPermitLeftPanel: React.FC = () => {
                 className="p-3 bg-bg-card rounded-xl border border-transparent"
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-sm font-medium text-text-heading">{type.name}</span>
+                  <span className="min-w-0 break-words text-sm font-medium leading-snug text-text-heading">{translateValue(type.name)}</span>
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
                     type.category === 'standard'
                       ? 'bg-accent-primary/10 text-accent-primary'
                       : 'bg-bg-dark text-text-muted'
                   }`}>
-                    {type.category === 'standard' ? '标准' : '自定义'}
+                    {type.category === 'standard' ? translate('标准') : translate('自定义')}
                   </span>
                 </div>
                 {type.description && (
-                  <p className="text-xs text-text-muted line-clamp-2">{type.description}</p>
+                  <p className="break-words text-xs leading-relaxed text-text-muted">{translate(type.description)}</p>
                 )}
                 <div className="flex items-center gap-1 mt-2">
                   {[1, 2, 3, 4, 5].map(level => (
@@ -212,7 +213,7 @@ const WorkPermitLeftPanel: React.FC = () => {
                     />
                   ))}
                   <span className="text-xs text-text-muted ml-1">
-                    风险等级 {type.riskLevel}
+                    {translate('风险等级')} {type.riskLevel}
                   </span>
                 </div>
               </div>
@@ -241,7 +242,7 @@ const WorkPermitLeftPanel: React.FC = () => {
             disabled={isLoading || isCreating}
             className="w-full py-2 bg-accent-primary hover:bg-accent-primary/90 text-white rounded-xl text-sm font-medium motion-control disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isCreating ? '创建中...' : '+ 新建作业申请'}
+            {isCreating ? translate('创建中...') : translate('+ 新建作业申请')}
           </button>
         </div>
       )}

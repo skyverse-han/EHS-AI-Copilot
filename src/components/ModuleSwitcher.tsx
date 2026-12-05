@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useState, useRef, useEffect, useId } from 'react';
 import { useUIStore, ActiveModule, MODULE_CONFIG } from '../store/uiStore';
 import { Presence } from './ui/Presence';
@@ -98,8 +99,8 @@ const ModuleSwitcher: React.FC = () => {
           setOpen(!open);
         }}
         className="motion-control flex min-w-0 max-w-full items-center gap-1.5 px-1.5 py-1 -ml-1.5 rounded-lg hover:bg-bg-hover"
-        title="切换功能模块"
-        aria-label="切换功能模块"
+        title={translate("切换功能模块")}
+        aria-label={translate("切换功能模块")}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
       >
@@ -120,10 +121,10 @@ const ModuleSwitcher: React.FC = () => {
       <Presence
         show={open}
         id={listId}
-        className="motion-surface fixed w-64 max-w-[calc(100vw-1rem)] overflow-y-auto bg-bg-card border border-border rounded-xl shadow-claude-lg z-40 py-1.5"
+        className="motion-surface fixed w-max min-w-64 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto bg-bg-card border border-border rounded-xl shadow-claude-lg z-40 py-1.5"
         style={anchor}
       >
-          <div className="px-3 py-1.5 text-xs text-text-muted font-medium">功能模块</div>
+          <div className="px-3 py-1.5 text-xs text-text-muted font-medium">{translate("功能模块")}</div>
           {(Object.keys(MODULE_CONFIG) as ActiveModule[]).map(key => {
             const mod = MODULE_CONFIG[key];
             const isActive = key === activeModule;
@@ -143,7 +144,7 @@ const ModuleSwitcher: React.FC = () => {
                   icon={mod.icon}
                   className={isActive ? 'text-accent-primary' : 'text-text-muted'}
                 />
-                <span className="flex-1 text-left">{mod.label}</span>
+                <span className="min-w-0 flex-1 break-words text-left leading-snug">{translate(mod.label)}</span>
                 {isActive && (
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <polyline points="20 6 9 17 4 12"/>

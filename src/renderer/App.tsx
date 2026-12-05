@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import MainLayout from '../components/MainLayout';
 import CompanySetupWizard from '../components/CompanySetupWizard';
@@ -13,6 +14,7 @@ import {
   getCurrentCompanySession,
   initializeCompanySession,
 } from './api/companySession';
+import { useLocaleStore } from '../store/localeStore';
 import './index.css';
 
 function AppScreen() {
@@ -122,7 +124,7 @@ function AppScreen() {
   if (sessionLoading || companyLoading) {
     return (
       <div className="min-h-dvh w-full px-3 flex items-center justify-center bg-bg-dark">
-        <LoadingSpinner size="lg" text="正在加载企业配置..." />
+        <LoadingSpinner size="lg" text={translate('正在加载企业配置...')} />
       </div>
     );
   }
@@ -142,7 +144,7 @@ function AppScreen() {
               setSessionError(error instanceof Error ? error.message : String(error));
               setSessionLoading(false);
             });
-          }}>重试</button>
+          }}>{translate("重试")}</button>
         </div>
       </div>
     );
@@ -190,6 +192,13 @@ function AppScreen() {
 }
 
 export default function App() {
+  const language = useLocaleStore(s => s.language);
+  useEffect(() => {
+    document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
+    document.title = language === 'en'
+      ? 'ComplianceVault - EHS Compliance Assessment'
+      : 'ComplianceVault - AI 法规合规智能体检系统';
+  }, [language]);
   return (
     <>
       <AppScreen />

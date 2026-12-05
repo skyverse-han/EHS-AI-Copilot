@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { Presence } from '../ui/Presence';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { toast } from '../ui/Toast';
@@ -62,9 +63,9 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
     if (!isCurrent()) return;
     const error = useWorkPermitStore.getState().error;
     if (error) throw new Error(error);
-    toast('区域已保存', 'success');
+    toast(translate('区域已保存'), 'success');
 
-    setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
+    setNewZone({ zoneName: '', zoneType: translate('生产区'), parentZoneId: '', description: '', riskLevel: 2 });
     setShowAddForm(false);
   }, '保存失败');
 
@@ -82,10 +83,10 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
     if (!isCurrent()) return;
     const error = useWorkPermitStore.getState().error;
     if (error) throw new Error(error);
-    toast('区域已保存', 'success');
+    toast(translate('区域已保存'), 'success');
 
     setEditingZone(null);
-    setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
+    setNewZone({ zoneName: '', zoneType: translate('生产区'), parentZoneId: '', description: '', riskLevel: 2 });
   }, '保存失败');
 
   const handleDeleteZone = () => {
@@ -98,17 +99,17 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
       if (!isCurrent()) return;
       const error = useWorkPermitStore.getState().error;
       if (error) throw new Error(error);
-    }, '删除失败');
+    }, translate('删除失败'));
   };
 
   const handleImport = (kind: 'cad' | 'image' | 'json') => operation.run(async (isCurrent, token) => {
     const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
-    const titles = { cad: '选择 CAD 文件', image: '选择标注数据文件', json: '选择工厂地图文件' };
+    const titles = { cad: translate('选择 CAD 文件'), image: translate('选择标注数据文件'), json: translate('选择工厂地图文件') };
     const result = await api.showOpenDialog({
       title: titles[kind],
       filters: [
-        kind === 'cad' ? { name: 'CAD 文件', extensions: ['dxf', 'json'] } : { name: 'JSON 文件', extensions: ['json'] },
-        { name: '所有文件', extensions: ['*'] },
+        kind === 'cad' ? { name: translate('CAD 文件'), extensions: ['dxf', 'json'] } : { name: translate('JSON 文件'), extensions: ['json'] },
+        { name: translate('所有文件'), extensions: ['*'] },
       ],
       properties: ['openFile'],
     });
@@ -126,20 +127,20 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
     if (!isCurrent()) return;
     await loadFactoryZones();
     if (!isCurrent()) return;
-    toast('工厂地图已导入', 'success');
+    toast(translate('工厂地图已导入'), 'success');
     setShowImportDialog(false);
   }, '导入失败');
 
   const handleExport = () => operation.run(async (isCurrent, token) => {
     const api = getCompanyScopedAPI(window.electronAPI, token, { allowUserCanceled: true });
     const result = await api.showSaveDialog({
-      title: '导出工厂地图',
+      title: translate('导出工厂地图'),
       defaultPath: 'factory-map.json',
-      filters: [{ name: 'JSON 文件', extensions: ['json'] }],
+      filters: [{ name: translate('JSON 文件'), extensions: ['json'] }],
     });
     if (!result.success || result.data.canceled || !result.data.filePath || !isCurrent()) return;
     await api.exportFactoryMap(result.data.filePath);
-    if (isCurrent()) toast('已导出：' + result.data.filePath, 'success');
+    if (isCurrent()) toast(translate('已导出：') + result.data.filePath, 'success');
   }, '导出失败');
 
   const getRiskLevelColor = (level: number) => {
@@ -151,11 +152,11 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
   };
 
   const getRiskLevelLabel = (level: number) => {
-    if (level <= 1) return '低风险';
-    if (level <= 2) return '较低风险';
-    if (level <= 3) return '中等风险';
-    if (level <= 4) return '较高风险';
-    return '高风险';
+    if (level <= 1) return translate('低风险');
+    if (level <= 2) return translate('较低风险');
+    if (level <= 3) return translate('中等风险');
+    if (level <= 4) return translate('较高风险');
+    return translate('高风险');
   };
 
   // 构建区域树
@@ -191,7 +192,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
                   setEditingZone(zone);
                   setNewZone({
                     zoneName: zone.zoneName,
-                    zoneType: zone.zoneType || '其他',
+                    zoneType: zone.zoneType || translate('其他'),
                     parentZoneId: zone.parentZoneId || '',
                     description: zone.description || '',
                     riskLevel: zone.riskLevel,
@@ -228,7 +229,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
   return (
     <fieldset disabled={operation.busy} className="space-y-4">
       {operation.error && <p role="alert" className="motion-feedback text-sm text-danger">{operation.error}</p>}
-      <ConfirmDialog open={!!deleteTarget} title="删除区域" message="确定要删除此区域吗？" confirmText="删除"
+      <ConfirmDialog open={!!deleteTarget} title={translate("删除区域")} message="确定要删除此区域吗？" confirmText="删除"
         onCancel={() => setDeleteTarget(null)} onConfirm={handleDeleteZone} />
       {/* 标题和操作栏 */}
       <div className="flex items-center justify-between">
@@ -240,26 +241,26 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
             aria-expanded={showImportDialog} onClick={() => setShowImportDialog(true)}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg transition-colors"
           >
-            导入
+            {translate("导入")}
           </button>
           <button
             onClick={handleExport}
             className="px-3 py-1.5 text-xs bg-bg-card text-text-secondary hover:text-text-primary hover:bg-bg-hover rounded-lg motion-control"
           >
-            导出
+            {translate("导出")}
           </button>
           <button
             aria-expanded={showAddForm} onClick={() => setShowAddForm(true)}
             className="px-3 py-1.5 text-xs bg-accent-primary text-white hover:bg-accent-primary/90 rounded-lg transition-colors"
           >
-            + 添加区域
+            {translate("+ 添加区域")}
           </button>
         </div>
       </div>
 
       {/* 导入对话框 */}
       <Presence show={showImportDialog} className="p-4 bg-bg-card rounded-xl border border-border">
-        <h4 className="text-sm font-medium text-text-heading mb-3">选择导入方式</h4>
+        <h4 className="text-sm font-medium text-text-heading mb-3">{translate("选择导入方式")}</h4>
         <div className="grid grid-cols-3 gap-3">
           <button
             onClick={() => handleImport('cad')}
@@ -270,7 +271,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
               <polyline points="14,2 14,8 20,8"/>
             </svg>
             <p className="text-xs font-medium text-text-primary">CAD/DWG</p>
-            <p className="text-xs text-text-muted mt-1">导入 DXF 格式文件</p>
+            <p className="text-xs text-text-muted mt-1">{translate("导入 DXF 格式文件")}</p>
           </button>
 
           <button
@@ -282,8 +283,8 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
               <circle cx="8.5" cy="8.5" r="1.5"/>
               <polyline points="21,15 16,10 5,21"/>
             </svg>
-            <p className="text-xs font-medium text-text-primary">图片标注</p>
-            <p className="text-xs text-text-muted mt-1">导入标注数据</p>
+            <p className="text-xs font-medium text-text-primary">{translate("图片标注")}</p>
+            <p className="text-xs text-text-muted mt-1">{translate("导入标注数据")}</p>
           </button>
 
           <button
@@ -296,15 +297,15 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
               <line x1="16" y1="13" x2="8" y2="13"/>
               <line x1="16" y1="17" x2="8" y2="17"/>
             </svg>
-            <p className="text-xs font-medium text-text-primary">JSON 导入</p>
-            <p className="text-xs text-text-muted mt-1">导入地图数据文件</p>
+            <p className="text-xs font-medium text-text-primary">{translate("JSON 导入")}</p>
+            <p className="text-xs text-text-muted mt-1">{translate("导入地图数据文件")}</p>
           </button>
         </div>
         <button
           onClick={() => setShowImportDialog(false)}
           className="mt-3 w-full py-2 text-sm text-text-muted hover:text-text-primary"
         >
-          取消
+          {translate("取消")}
         </button>
       </Presence>
 
@@ -316,7 +317,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
         <div className="space-y-3">
           <input
             type="text"
-            placeholder="区域名称 *"
+            placeholder={translate("区域名称 *")}
             value={newZone.zoneName}
             onChange={e => setNewZone(prev => ({ ...prev, zoneName: e.target.value }))}
             className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
@@ -337,14 +338,14 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
             onChange={e => setNewZone(prev => ({ ...prev, parentZoneId: e.target.value }))}
             className="w-full px-3 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary text-sm"
           >
-            <option value="">无父级区域</option>
+            <option value="">{translate("无父级区域")}</option>
             {factoryZones.map(zone => (
               <option key={zone.id} value={zone.id}>{zone.zoneName}</option>
             ))}
           </select>
 
           <div>
-            <label className="block text-xs text-text-muted mb-1">风险等级: {newZone.riskLevel} - {getRiskLevelLabel(newZone.riskLevel)}</label>
+            <label className="block text-xs text-text-muted mb-1">{translate("风险等级:")} {newZone.riskLevel} - {getRiskLevelLabel(newZone.riskLevel)}</label>
             <input
               type="range"
               min="1"
@@ -356,7 +357,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
           </div>
 
           <textarea
-            placeholder="描述"
+            placeholder={translate("描述")}
             value={newZone.description}
             onChange={e => setNewZone(prev => ({ ...prev, description: e.target.value }))}
             rows={2}
@@ -368,11 +369,11 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
               onClick={() => {
                 setShowAddForm(false);
                 setEditingZone(null);
-                setNewZone({ zoneName: '', zoneType: '生产区', parentZoneId: '', description: '', riskLevel: 2 });
+                setNewZone({ zoneName: '', zoneType: translate('生产区'), parentZoneId: '', description: '', riskLevel: 2 });
               }}
               className="px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary"
             >
-              取消
+              {translate("取消")}
             </button>
             <button
               onClick={editingZone ? handleUpdateZone : handleAddZone}
@@ -388,7 +389,7 @@ function ZoneEditor({ onSelectZone, selectedZoneId }: FactoryZoneManagerProps) {
       {/* 区域树 */}
       {factoryZones.length === 0 ? (
         <div className="text-center py-8 text-text-muted text-sm">
-          暂无工厂区域，点击上方按钮添加或导入
+          {translate("暂无工厂区域，点击上方按钮添加或导入")}
         </div>
       ) : (
         <div className="space-y-1">

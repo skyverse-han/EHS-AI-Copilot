@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
 import { ReportItem } from '@/types';
 import ReportCard from './ReportCard';
@@ -20,8 +21,8 @@ const ReportList: React.FC<ReportListProps> = ({
   if (reports.length === 0) {
     return (
       <div className="motion-feedback text-center text-text-muted py-12 text-sm">
-        <p>暂无合规报告</p>
-        <p className="text-xs mt-1.5">在法规操作菜单中选择生成合规报告。</p>
+        <p>{translate("暂无合规报告")}</p>
+        <p className="text-xs mt-1.5">{translate("在法规操作菜单中选择生成合规报告。")}</p>
       </div>
     );
   }

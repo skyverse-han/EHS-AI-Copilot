@@ -1,4 +1,5 @@
 import React from 'react';
+import { translate } from '@/i18n/translate';
 
 interface CategoryBadgeProps {
   categoryName: string | null;
@@ -26,7 +27,7 @@ const CategoryBadge: React.FC<CategoryBadgeProps> = ({ categoryName, parentCateg
 
   return (
     <span
-      className={`inline-flex items-center rounded-md font-medium ${isSmall ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-xs'}`}
+      className={`inline-flex max-w-full items-center rounded-md font-medium leading-tight ${isSmall ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-1 text-xs'}`}
       style={{
         backgroundColor: colors.bg,
         color: colors.text,
@@ -34,9 +35,9 @@ const CategoryBadge: React.FC<CategoryBadgeProps> = ({ categoryName, parentCateg
       }}
     >
       {parentCategoryName && (
-        <span className="mr-1 opacity-60">{parentCategoryName} /</span>
+        <span className="mr-1 break-words opacity-60">{translate(parentCategoryName)} /</span>
       )}
-      {categoryName}
+      <span className="break-words">{translate(categoryName)}</span>
     </span>
   );
 };

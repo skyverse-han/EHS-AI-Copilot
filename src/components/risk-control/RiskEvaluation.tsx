@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import { Presence } from '../ui/Presence';
 import { RegulationScopeDetails } from '../RegulationScopeDialog';
 import React, { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
@@ -76,7 +77,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
       updates.lecD = lecD;
       updates.riskLevel = riskLevel;
       updates.aiAdjusted = true;
-      updates.adjustReason = adjustReason || '人工调整LEC参数';
+      updates.adjustReason = adjustReason || translate('人工调整LEC参数');
     }
 
     updateRiskItem(itemId, updates);
@@ -87,7 +88,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
     updateRiskItem(itemId, {
       riskLevel: newLevel as 'red' | 'orange' | 'yellow' | 'blue',
       aiAdjusted: true,
-      adjustReason: adjustReason || '人工调整风险等级',
+      adjustReason: adjustReason || translate('人工调整风险等级'),
     });
     setEditingItem(null);
     setAdjustReason('');
@@ -112,19 +113,19 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
   return (
     <div className="max-w-6xl mx-auto p-6">
       <div className="mb-6">
-        <h2 className="text-2xl font-bold text-text-heading mb-2">危险源辨识与风险评价</h2>
+        <h2 className="text-2xl font-bold text-text-heading mb-2">{translate("危险源辨识与风险评价")}</h2>
         <p className="text-text-muted">
-          选择作业活动查看现有风险条目。您可以调整 LEC 参数或风险等级，系统会记录调整理由。
+          {translate("选择作业活动查看现有风险条目。您可以调整 LEC 参数或风险等级，系统会记录调整理由。")}
         </p>
       </div>
 
-      <RiskExportButton label="导出企业风险清单 XLSX" exportFile={exportRiskExcel}
+      <RiskExportButton label={translate('导出企业风险清单 XLSX')} exportFile={exportRiskExcel}
         className="px-3 py-2 bg-bg-card text-text-primary rounded mb-4 motion-control disabled:opacity-50" />
       {/* 统计卡片 */}
       <div className="grid grid-cols-5 gap-4 mb-6">
         <div className="p-4 bg-bg-dark rounded-lg text-center">
           <div className="text-2xl font-bold text-text-heading">{riskStats.total}</div>
-          <div className="text-xs text-text-muted">总风险数</div>
+          <div className="text-xs text-text-muted">{translate("总风险数")}</div>
         </div>
         {RISK_LEVELS.map(level => (
           <div key={level.value} className={`p-4 rounded-lg text-center ${level.bgColor}`}>
@@ -140,7 +141,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
       <div className="flex items-center justify-between mb-4 p-4 bg-bg-dark rounded-lg">
         <div className="flex items-center gap-4">
           <select
-            aria-label="作业活动"
+            aria-label={translate("作业活动")}
             value={selectedActivity?.id || ''}
             onChange={(e) => {
               setSelection(e.target.value ? { id: Number(e.target.value), epoch } : null);
@@ -149,7 +150,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
             }}
             className="px-4 py-2 bg-bg-darkest border border-border rounded-lg text-text-primary focus:outline-none focus:border-accent-primary"
           >
-            <option value="">选择作业活动</option>
+            <option value="">{translate("选择作业活动")}</option>
             {activities.map(activity => (
               <option key={activity.id} value={activity.id}>
                 {activity.name} ({groupedRiskItems[activity.id!]?.length || 0} 项风险)
@@ -166,7 +167,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
           activityId={selectedActivityId}
         />
       ) : selectedActivity?.status === 'draft' && (
-        <p className="mb-4 text-sm text-text-muted">请先在作业活动列表确认此活动，再生成危险源候选。</p>
+        <p className="mb-4 text-sm text-text-muted">{translate("请先在作业活动列表确认此活动，再生成危险源候选。")}</p>
       )}
 
       {/* 风险条目列表 */}
@@ -184,7 +185,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                   <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                 </svg>
               </div>
-              <h3 className="text-lg font-medium text-text-heading mb-2">暂无风险条目</h3>
+              <h3 className="text-lg font-medium text-text-heading mb-2">{translate("暂无风险条目")}</h3>
             </div>
           ) : (
             <div className="space-y-3">
@@ -207,25 +208,25 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                             {HAZARD_CATEGORIES.find(c => c.value === item.hazardCategory)?.label}
                           </span>
                           {item.aiAdjusted && (
-                            <span className="text-xs text-yellow-500">已调整</span>
+                            <span className="text-xs text-yellow-500">{translate("已调整")}</span>
                           )}
                         </div>
                         <h4 className="text-sm font-medium text-text-heading">{item.hazardSource}</h4>
-                        <p className="text-xs text-text-muted mt-1">事故类型：{item.accidentType}</p>
-                        {item.regulationScope && <RegulationScopeDetails scope={item.regulationScope} label="采纳时法规依据" />}
+                        <p className="text-xs text-text-muted mt-1">{translate("事故类型：")}{item.accidentType}</p>
+                        {item.regulationScope && <RegulationScopeDetails scope={item.regulationScope} label={translate('采纳时法规依据')} />}
                       </div>
 
                       {item.id != null && <button type="button"
                         onClick={() => useSafetyTrainingStore.getState().setPrefill({
-                          source: { kind: 'risk', id: item.id }, topic: `${item.hazardSource}安全培训`,
+                          source: { kind: 'risk', id: item.id }, topic: translate(`${item.hazardSource}安全培训`),
                         })}
                         className="px-3 py-1 mr-2 text-xs border border-border rounded text-accent-primary"
-                      >发起安全培训</button>}
+                      >{translate("发起安全培训")}</button>}
                       <button
                         aria-expanded={isEditing} onClick={() => setEditingItem(isEditing ? null : item.id)}
                         className="px-3 py-1 text-xs border border-border rounded text-text-secondary hover:text-text-primary hover:border-accent-primary/50 transition-colors"
                       >
-                        {isEditing ? '取消' : '调整'}
+                        {isEditing ? translate('取消') : translate('调整')}
                       </button>
                     </div>
 
@@ -233,7 +234,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                     {item.evalMethod === 'lec' && (
                       <div className="grid grid-cols-4 gap-3 mb-3">
                         <div>
-                          <label className="block text-xs text-text-muted mb-1">L（可能性）</label>
+                          <label className="block text-xs text-text-muted mb-1">{translate("L（可能性）")}</label>
                           <input
                             type="number"
                             value={item.lecL || ''}
@@ -246,7 +247,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-text-muted mb-1">E（暴露频率）</label>
+                          <label className="block text-xs text-text-muted mb-1">{translate("E（暴露频率）")}</label>
                           <input
                             type="number"
                             value={item.lecE || ''}
@@ -259,7 +260,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-text-muted mb-1">C（后果严重性）</label>
+                          <label className="block text-xs text-text-muted mb-1">{translate("C（后果严重性）")}</label>
                           <input
                             type="number"
                             value={item.lecC || ''}
@@ -272,7 +273,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                           />
                         </div>
                         <div>
-                          <label className="block text-xs text-text-muted mb-1">D（风险值）</label>
+                          <label className="block text-xs text-text-muted mb-1">{translate("D（风险值）")}</label>
                           <div className={`px-2 py-1 text-sm font-medium rounded ${levelConfig.textColor} ${levelConfig.bgColor}`}>
                             {item.lecD?.toFixed(1) || '-'}
                           </div>
@@ -283,7 +284,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                     {/* 法规依据 */}
                     {item.legalBasis && item.legalBasis.length > 0 && (
                       <div className="mb-3">
-                        <label className="block text-xs text-text-muted mb-1">法规依据</label>
+                        <label className="block text-xs text-text-muted mb-1">{translate("法规依据")}</label>
                         <div className="flex flex-wrap gap-1">
                           {item.legalBasis.map((basis, index) => (
                             <span key={index} className="px-2 py-0.5 text-xs bg-bg-dark rounded text-text-secondary">
@@ -297,13 +298,13 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                     {/* 调整界面 */}
                     <Presence show={isEditing} className="mt-3 pt-3 border-t border-border">
                       <div className="mb-3">
-                        <label className="block text-xs text-text-muted mb-1">调整理由</label>
+                        <label className="block text-xs text-text-muted mb-1">{translate("调整理由")}</label>
                         <input
                           type="text"
                           value={adjustReason}
                           onChange={(e) => setAdjustReason(e.target.value)}
                           className="w-full px-3 py-2 text-sm bg-bg-darkest border border-border rounded text-text-primary focus:outline-none focus:border-accent-primary"
-                          placeholder="请输入调整理由（必填）"
+                          placeholder={translate("请输入调整理由（必填）")}
                         />
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -322,7 +323,7 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
                     {/* 调整历史 */}
                     {item.aiAdjusted && item.adjustReason && (
                       <div className="mt-2 text-xs text-text-muted">
-                        <span className="text-yellow-500">调整原因：</span>
+                        <span className="text-yellow-500">{translate("调整原因：")}</span>
                         {item.adjustReason}
                       </div>
                     )}
@@ -340,9 +341,9 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
               <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
             </svg>
           </div>
-          <h3 className="text-lg font-medium text-text-heading mb-2">请选择作业活动</h3>
+          <h3 className="text-lg font-medium text-text-heading mb-2">{translate("请选择作业活动")}</h3>
           <p className="text-sm text-text-muted">
-            从上方下拉菜单选择一项作业活动，查看其风险辨识结果
+            {translate("从上方下拉菜单选择一项作业活动，查看其风险辨识结果")}
           </p>
         </div>
       )}
@@ -353,14 +354,14 @@ const RiskEvaluation: React.FC<RiskEvaluationProps> = ({ onNext, onPrev }) => {
           onClick={onPrev}
           className="px-6 py-2 text-sm border border-border rounded-lg text-text-secondary hover:text-text-primary hover:border-accent-primary/50 motion-control"
         >
-          上一步
+          {translate("上一步")}
         </button>
         <button
           onClick={onNext}
           disabled={visibleRiskItems.length === 0}
           className="px-8 py-3 bg-accent-primary text-white rounded-lg font-medium hover:bg-accent-primary/80 motion-control disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          确认并进入下一步
+          {translate("确认并进入下一步")}
         </button>
       </div>
     </div>

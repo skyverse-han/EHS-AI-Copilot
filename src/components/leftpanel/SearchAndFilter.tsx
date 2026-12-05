@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React from 'react';
 import { Category } from '@/types';
 
@@ -28,7 +29,7 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
         </svg>
         <input
           type="text"
-          placeholder="搜索法规..."
+          placeholder={translate("搜索法规...")}
           value={searchTerm}
           onChange={e => onSearchChange(e.target.value)}
           className="w-full pl-9 pr-3 py-2 bg-bg-dark border border-border rounded-xl text-xs text-text-primary placeholder-text-muted focus:outline-none focus:border-accent-primary/50 transition-colors"
@@ -48,7 +49,7 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
                   : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
               }`}
             >
-              全部
+              {translate("全部")}
             </button>
             {parentCategories.map(cat => {
               const count = categoryCountMap.get(cat.id) || 0;
@@ -63,7 +64,7 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
                       : 'bg-bg-dark text-text-muted hover:text-text-secondary hover:bg-bg-hover'
                   }`}
                 >
-                  {cat.name}
+                  {translate(cat.name)}
                   {count > 0 && <span key={count} className="motion-number ml-1 opacity-60">({count})</span>}
                 </button>
               );
@@ -86,7 +87,7 @@ const SearchAndFilter: React.FC<SearchAndFilterProps> = ({
                         : 'bg-bg-dark/50 text-text-muted hover:text-text-secondary hover:bg-bg-hover'
                     }`}
                   >
-                    {cat.name}
+                    {translate(cat.name)}
                     {count > 0 && <span key={count} className="motion-number ml-1 opacity-60">({count})</span>}
                   </button>
                 );

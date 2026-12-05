@@ -1,3 +1,4 @@
+import { translate } from '@/i18n/translate';
 import React, { useCallback, useMemo } from 'react';
 import type { RegulationArticle } from '../types';
 import { useRegulationStore } from '../store/regulationStore';
@@ -25,7 +26,7 @@ const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
   const handleReasoning = useCallback(async () => {
     if (loading || actionBusy) return;
     const token = captureCompanySession();
-    if (!token.companyId) { failReasoning('当前没有活动企业，无法读取该企业的法规和证据。'); return; }
+    if (!token.companyId) { failReasoning(translate('当前没有活动企业，无法读取该企业的法规和证据。')); return; }
     const requestGeneration = startReasoning();
     if (requestGeneration === null) return;
     try {
@@ -34,7 +35,7 @@ const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
       completeReasoning(result, requestGeneration);
     } catch (reason) {
       if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      failReasoning(reason instanceof Error ? reason.message : '推理过程发生未知错误', requestGeneration);
+      failReasoning(reason instanceof Error ? reason.message : translate('推理过程发生未知错误'), requestGeneration);
     }
   }, [article, loading, actionBusy, service, startReasoning, completeReasoning, failReasoning]);
 
@@ -67,8 +68,8 @@ const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
       if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
       const message = reason instanceof Error ? reason.message : String(reason);
       failReasoning(adoptedLocally
-        ? `建议已原子采纳，但刷新当前法规数据失败：${message}`
-        : `采纳建议失败；当前评价未更新：${message}`, actionGeneration);
+        ? translate(`建议已原子采纳，但刷新当前法规数据失败：${message}`)
+        : translate(`采纳建议失败；当前评价未更新：${message}`), actionGeneration);
     } finally {
       finishResultAction(logId, actionGeneration);
     }
@@ -86,7 +87,7 @@ const ReasoningPanel: React.FC<ReasoningPanelProps> = ({ article }) => {
       skipResult(logId, actionGeneration);
     } catch (reason) {
       if (reason instanceof StaleCompanySessionError || !isCompanySessionCurrent(token)) return;
-      failReasoning(reason instanceof Error ? reason.message : '保存跳过操作失败', actionGeneration);
+      failReasoning(reason instanceof Error ? reason.message : translate('保存跳过操作失败'), actionGeneration);
     } finally {
       finishResultAction(logId, actionGeneration);
     }
