@@ -44,11 +44,11 @@ npm run dev
 
 ### Regulations, search, and assessment
 
-- The library accepts upload, drag and drop, multi-file import, EHS categories, search, and metadata edits. Categories cover safety, environment, and occupational health.
+- The library accepts upload, drag and drop, multi-file import, EHS categories, search, and metadata edits. Categories cover safety, environment, and occupational health. At 40 files or more, the list draws only the visible cards. Select-all and batch actions still apply to every file.
 - Import tasks keep the original file and a review draft. Digital PDFs yield text, scanned PDFs use the bundled Chinese and English OCR models, and DOCX files yield paragraphs. A regulation becomes official only after confirmation.
 - Search covers article text, numbers, titles, and regulation names, and can open the matching article.
 - Assessment has four states: compliant, noncompliant, not applicable, and pending review. Articles can be assessed one by one or in a batch.
-- The right panel finds related articles from keywords. An AI candidate becomes an assessment only after a person accepts it.
+- The right panel finds related articles from keywords. The search scope and ranking are unchanged. The panel receives only the opening excerpt, and choosing a result still opens the full article. An AI candidate becomes an assessment only after a person accepts it.
 
 ![Simplified Chinese workspace: regulation files, upload, and category filters](docs/screenshots/workspace-zh.png)
 
@@ -81,7 +81,7 @@ These screenshots come from an isolated trial company started from the current s
 
 ## Data and backup
 
-- **Company isolation.** Each company has its own SQLite database and data directory. Switching companies reloads that company’s records. A late response cannot write into another company.
+- **Company isolation.** Each company has its own SQLite database and data directory. Switching companies reloads that company’s records. A late response cannot write into another company. The next time an existing company database opens, the app adds an index used for article counts. Compliance rates and the database version stay the same. The first open of a large library may pause once while that index is built.
 - **Backup.** Settings can export the current company as a ZIP of the database, original regulation files, and related records. Keep a separate backup before restore. Model credentials are removed from the backup and must be entered again.
 - **API.** Settings can use Anthropic, OpenAI, Gemini, DeepSeek, Qwen, GLM, Kimi, MiniMax, MiMo, or a custom endpoint, and can test the connection.
 - **Interface.** Dark and light themes are available, as are Simplified Chinese and English. `Ctrl+B` and `Ctrl+Shift+B` toggle the side panels. `Ctrl+,` opens Settings.
