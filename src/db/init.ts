@@ -1029,6 +1029,7 @@ function createLatestCoreTables(db: any): void {
     CREATE INDEX IF NOT EXISTS idx_articles_assessment_status ON articles(assessment_status);
     CREATE INDEX IF NOT EXISTS idx_articles_method ON articles(judgment_method);
     CREATE INDEX IF NOT EXISTS idx_articles_hash ON articles(content_hash);
+    CREATE INDEX IF NOT EXISTS idx_articles_file_assessment ON articles(regulation_file_id, assessment_status, judgment_method);
 
     CREATE TABLE IF NOT EXISTS reasoning_logs (
       id TEXT PRIMARY KEY,

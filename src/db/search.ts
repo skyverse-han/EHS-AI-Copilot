@@ -347,6 +347,25 @@ function makeResult(rows: any[]): SearchArticleResult[] {
   }));
 }
 
+const GRAVITY_SNIPPET_LENGTH = 120;
+
+function clipLikeHighlightSnippet(content: string): string {
+  return content.length > GRAVITY_SNIPPET_LENGTH
+    ? content.substring(0, GRAVITY_SNIPPET_LENGTH) + '...'
+    : content;
+}
+
+function withoutGravityBulkText(row: any, content: string): any {
+  const projected = { ...row, content };
+  delete projected.notes;
+  delete projected.non_compliance_description;
+  delete projected.non_compliance_remediation_plan;
+  delete projected.non_compliance_responsible_person;
+  delete projected.non_compliance_deadline;
+  delete projected.reasoning_logic_chain;
+  return projected;
+}
+
 export function searchArticles(query: string, options: SearchArticlesOptions = {}): SearchArticlesPage {
   const db = getDB();
   const requestedLimit = Number.isFinite(options.limit) ? Number(options.limit) : 50;
@@ -357,6 +376,37 @@ export function searchArticles(query: string, options: SearchArticlesOptions = {
     : Math.max(0, Math.floor(Number(options.offset) || 0));
   const effectivePage = options.offset === undefined ? page : Math.floor(offset / limit) + 1;
   const normalizedQuery = String(query || '').trim();
+
+  if (options.gravitySnippet === 120) {
+    ensureFtsTable(db);
+    // 候选集必须与下面的默认检索相同：英文走 FTS，含汉字或 FTS 无命中时才用 LIKE。
+    // 只换成 LIKE 会把 FTS 前 200 名之外的子串也算进来。
+    const hasCjkOrPunctuation = /[^A-Za-z0-9_\s]/u.test(normalizedQuery);
+    const useLike = !normalizedQuery || hasCjkOrPunctuation || !ftsAvailable;
+    let rows = useLike
+      ? selectRowsByLike(db, normalizedQuery, limit, offset, options.regulationFileId, options.regulationFileIds, options.assessedOnly)
+      : selectRowsByFts(db, normalizedQuery, limit, offset, options.regulationFileId, options.regulationFileIds, options.assessedOnly);
+    if (!useLike && rows.length === 0 && (offset === 0 || countRowsByFts(db, normalizedQuery, options.regulationFileId, options.regulationFileIds, options.assessedOnly) === 0)) {
+      rows = selectRowsByLike(db, normalizedQuery, limit, offset, options.regulationFileId, options.regulationFileIds, options.assessedOnly);
+    }
+    // 与原先 renderer 的 content.includes(原词) 一致。LIKE 和 FTS 对英文不区分大小写，不能代替这次判断。
+    const needle = String(query ?? '');
+    const matched: any[] = [];
+    for (const row of rows) {
+      const content = typeof row.content === 'string' ? row.content : '';
+      if (!content.includes(needle)) continue;
+      matched.push(withoutGravityBulkText(row, clipLikeHighlightSnippet(content)));
+    }
+    const items = makeResult(matched);
+    return {
+      items,
+      total: items.length,
+      page: effectivePage,
+      limit,
+      offset,
+      hasMore: rows.length >= limit,
+    };
+  }
 
   ensureFtsTable(db);
 

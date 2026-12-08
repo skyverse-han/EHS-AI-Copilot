@@ -69,13 +69,13 @@ export const useGraphStore = create<GravityState>()(
           set({ detectedKeywords: detected });
           const api = getCompanyScopedAPI(typeof window !== 'undefined' ? window.electronAPI : null, session);
           if (!api) throw new Error('检索服务不可用');
-          const pages = await Promise.all(detected.map(kw => api.searchArticles(kw, { limit: 200 })));
+          const pages = await Promise.all(detected.map(kw => api.searchArticles(kw, { limit: 200, gravitySnippet: 120 })));
           if (!current()) return;
           const merged = new Map<string, MatchedArticle>();
           pages.forEach((page, index) => {
             if (!page?.success) throw new Error(page?.error || '关联检索失败');
             for (const item of page.data.items) {
-              if (item.article.id === articleId || !item.article.content.includes(detected[index])) continue;
+              if (item.article.id === articleId) continue;
               const entry = merged.get(item.article.id) || { article: item.article, regulationName: item.regulationName, matchedKeywords: [] };
               if (!entry.matchedKeywords.includes(detected[index])) entry.matchedKeywords.push(detected[index]);
               merged.set(item.article.id, entry);

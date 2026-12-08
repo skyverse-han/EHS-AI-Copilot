@@ -220,6 +220,7 @@ export const searchArticlesOptionsSchema = z.object({
   offset: z.number().int().nonnegative().optional(),
   regulationFileId: z.string().min(1).optional(),
   assessedOnly: z.boolean().optional(),
+  gravitySnippet: z.literal(120).optional(),
 }).strict();
 
 export type SearchArticlesOptions = z.infer<typeof searchArticlesOptionsSchema>;
