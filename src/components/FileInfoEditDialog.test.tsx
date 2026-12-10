@@ -51,6 +51,11 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+it('中文发布日期显示为日期框能接受的年月日', () => {
+  render(<FileInfoEditDialog file={file} isOpen onClose={() => {}} onSave={() => {}} />);
+  expect(screen.getByLabelText('发布日期')).toHaveValue('2026-01-02');
+});
+
 it('保留编辑输入及改名保存期间刚返回的评价统计', async () => {
   const assessment = deferredResult();
   const metadata = deferredResult();
