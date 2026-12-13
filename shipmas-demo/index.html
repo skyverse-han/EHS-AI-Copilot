@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EHS AI Copilot — Hazard &amp; Risk Copilot</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--card2:#16213a;--line:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--crit:#a855f7}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+  h1{font-size:22px;margin:0} .sub{color:var(--muted);font-size:13px;margin-top:4px;max-width:760px;line-height:1.5}
+  main{padding:16px 24px 40px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));max-width:1400px;margin:0 auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{font-size:16px;margin:0 0 12px} label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:14px}
+  textarea{min-height:56px;resize:vertical}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:8px;padding:8px 14px;font-size:13px}
+  button.primary{background:var(--accent);color:#082f49;border-color:var(--accent);font-weight:600}
+  button:hover{filter:brightness(1.15)} .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .stat{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center}
+  .stat b{font-size:24px;display:block} .stat span{font-size:12px;color:var(--muted)}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+  .b-low{background:#14532d;color:#86efac}.b-med{background:#713f12;color:#fde68a}.b-high{background:#7f1d1d;color:#fca5a5}.b-crit{background:#581c87;color:#e9d5ff}
+  .b-open{background:#7f1d1d;color:#fca5a5}.b-doing{background:#713f12;color:#fde68a}.b-closed{background:#14532d;color:#86efac}
+  .item{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--card2)}
+  .item h3{margin:0 0 6px;font-size:14px} .meta{font-size:12px;color:var(--muted);line-height:1.6}
+  .advice{font-size:13px;line-height:1.6;background:#0b2a3f;border:1px solid #155e75;border-radius:10px;padding:12px;margin-top:12px;white-space:pre-wrap}
+  .wide{grid-column:1/-1} .lang button.active{background:var(--accent);color:#082f49;font-weight:600}
+  footer{padding:0 24px 28px;color:var(--muted);font-size:12px;max-width:1400px;margin:0 auto;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🛡️ EHS AI Copilot — <span data-i="title"></span></h1>
+    <div class="sub" data-i="subtitle"></div>
+  </div>
+  <div class="lang">
+    <button id="langEn" onclick="setLang('en')">English</button>
+    <button id="langZh" onclick="setLang('zh')">简体中文</button>
+  </div>
+</header>
+<main>
+  <section class="card wide">
+    <h2 data-i="dashboard"></h2>
+    <div class="stats">
+      <div class="stat"><b id="stTotal">0</b><span data-i="stTotal"></span></div>
+      <div class="stat"><b id="stOpen">0</b><span data-i="stOpen"></span></div>
+      <div class="stat"><b id="stHigh">0</b><span data-i="stHigh"></span></div>
+      <div class="stat"><b id="stRate">—</b><span data-i="stRate"></span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i="newHazard"></h2>
+    <label data-i="fTitle"></label><input id="fTitle" placeholder="e.g. Unguarded rotating shaft near Line 3">
+    <label data-i="fArea"></label><input id="fArea" placeholder="e.g. Workshop A / 车间A">
+    <label data-i="fCategory"></label>
+    <select id="fCategory"></select>
+    <label data-i="fL"></label><select id="fL"></select>
+    <label data-i="fE"></label><select id="fE"></select>
+    <label data-i="fC"></label><select id="fC"></select>
+    <label data-i="fDesc"></label><textarea id="fDesc"></textarea>
+    <div class="advice" id="preview"></div>
+    <div class="row">
+      <button class="primary" onclick="addHazard()" data-i="addBtn"></button>
+      <button onclick="loadSamples()" data-i="sampleBtn"></button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 data-i="permit"></h2>
+    <label data-i="pType"></label><select id="pType"></select>
+    <div id="pChecks"></div>
+    <div class="advice" id="pResult"></div>
+  </section>
+
+  <section class="card wide">
+    <h2 data-i="register"></h2>
+    <div class="row" style="margin:0 0 12px">
+      <button onclick="exportReport()" data-i="exportBtn"></button>
+      <button onclick="clearAll()" data-i="clearBtn"></button>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+<footer data-i="footer"></footer>
+
+<script>
+const I = {
+en:{title:"Hazard & Risk Copilot",subtitle:"A working slice of EHS AI Copilot: spot a hazard, score it with the LEC method (D = L × E × C), get control advice, and track rectification to closure. Runs fully offline in your browser; data stays in localStorage.",
+dashboard:"Dashboard",stTotal:"Hazards logged",stOpen:"Open / in progress",stHigh:"High + critical",stRate:"Closure rate",
+newHazard:"Log a hazard (LEC risk scoring)",fTitle:"Hazard title",fArea:"Area / location",fCategory:"Category",
+fL:"L — Likelihood of an accident",fE:"E — Exposure frequency",fC:"C — Consequence severity",fDesc:"Description / evidence",
+addBtn:"Add to register",sampleBtn:"Load sample hazards",
+permit:"Permit-to-work pre-check",pType:"Work type",
+register:"Hazard register & rectification tracking",exportBtn:"Export Markdown report",clearBtn:"Clear all",
+footer:"Built for Merry Shipmas 2026 from the open-source EHS-AI-Copilot project (Electron + React + SQLite desktop workbench for Chinese manufacturers: regulation compliance, risk grading, permit-to-work, safety training). This demo is the zero-install web slice. LEC grading: D<20 low · 20–70 medium · 70–160 high · ≥160 critical (simplified bands). Advice is rule-based and must be confirmed by a qualified EHS professional.",
+cats:["Mechanical","Electrical","Chemical","Fire & explosion","Work at height","Confined space","Housekeeping","Other"],
+L:[[10,"Almost certain"],[6,"Quite possible"],[3,"Possible, uncommon"],[1,"Unlikely"],[0.5,"Very unlikely"],[0.2,"Practically impossible"]],
+E:[[10,"Continuous"],[6,"Daily"],[3,"Weekly"],[2,"Monthly"],[1,"A few times a year"],[0.5,"Very rare"]],
+C:[[100,"Catastrophic — many fatalities"],[40,"Disaster — several fatalities"],[15,"Very serious — one fatality"],[7,"Serious — severe injury"],[3,"Important — disabling injury"],[1,"Minor — first aid"]],
+levels:{low:"Low",med:"Medium",high:"High",crit:"Critical"},
+status:{open:"Open",doing:"Rectifying",closed:"Closed"},
+advance:{open:"Start rectification",doing:"Verify & close",closed:"Reopen"},
+del:"Delete",score:"LEC score D",owner:"Owner",due:"Due",
+adviceHead:"Copilot advice",
+controls:{low:"Acceptable risk. Keep existing controls, brief the team, and re-inspect on the normal cycle.",
+med:"Plan rectification: assign an owner and due date, add interim controls (signage / PPE / isolation), and verify at the next inspection.",
+high:"Rectify urgently. Stop or restrict the task until engineering controls are in place; supervisor sign-off required before restart.",
+crit:"STOP WORK. Isolate the area immediately, escalate to plant management, and only restart after engineered controls are verified by EHS."},
+catAdvice:{"Mechanical":"Fit fixed guards / interlocks; lockout-tagout for maintenance.","Electrical":"De-energise, verify absence of voltage, use insulated tools and arc-rated PPE.","Chemical":"Check SDS, ventilation and secondary containment; confirm PPE compatibility.","Fire & explosion":"Remove ignition sources, verify hot-work permit and fire watch.","Work at height":"Guardrails first; harness with certified anchor as last resort; check weather limits.","Confined space":"Gas test (O₂/LEL/H₂S/CO), continuous ventilation, attendant + rescue plan.","Housekeeping":"5S the area, mark walkways, fix lighting and trip hazards.","Other":"Apply hierarchy of controls: eliminate → substitute → engineer → administer → PPE."},
+permits:{"Hot work":["Area cleared of combustibles (10 m)","Fire extinguisher + fire watch assigned","Gas test passed where required","Welder certificate valid for the whole shift"],
+"Confined space entry":["Gas test passed (O₂, LEL, H₂S, CO)","Continuous ventilation running","Attendant stationed outside","Rescue plan + equipment ready"],
+"Work at height":["Anchor points certified","Harness inspected today","Weather within limits (wind/rain)","Drop zone barricaded below"],
+"Electrical work":["Isolated & locked out (LOTO)","Absence of voltage verified","Insulated tools & arc PPE","Qualified electrician assigned"]},
+permitOk:"✅ All pre-checks passed — permit may be issued by the authorised approver. Keep the permit at the work site.",
+permitNo:n=>`⛔ ${n} pre-check(s) outstanding — do not start work until every item is confirmed.`,
+empty:"No hazards yet. Log one on the left, or load the samples.",
+needTitle:"Please enter a hazard title first.",
+reportTitle:"# EHS Hazard & Rectification Report",generated:"Generated",colH:"Hazard",colA:"Area",colCat:"Category",colD:"D (LEC)",colLv:"Level",colSt:"Status",
+samples:[["Unguarded rotating shaft near Line 3","Workshop A","Mechanical",6,6,7,"Guard removed during maintenance and not refitted; operators pass within 0.5 m."],
+["Solvent drums stored without secondary containment","Chemical store","Chemical",3,3,15,"6 × 200 L drums on bare floor near drain; SDS requires bunding."],
+["Forklift pedestrian crossing unmarked","Warehouse gate","Housekeeping",6,6,3,"No marked walkway; near-miss reported twice this month."],
+["Roof access ladder without fall-arrest rail","Utility building","Work at height",1,2,15,"Monthly HVAC checks; ladder cage missing above 3 m."]]},
+zh:{title:"隐患与风险助手",subtitle:"EHS AI Copilot 的可运行切片：发现隐患 → 用 LEC 法评分（D = L × E × C）→ 给出管控建议 → 跟踪整改闭环。完全离线在浏览器运行，数据只存本地 localStorage。",
+dashboard:"总览",stTotal:"隐患总数",stOpen:"未关闭",stHigh:"高风险+重大",stRate:"闭环率",
+newHazard:"登记隐患（LEC 风险评分）",fTitle:"隐患标题",fArea:"区域 / 位置",fCategory:"类别",
+fL:"L — 事故发生可能性",fE:"E — 暴露频率",fC:"C — 后果严重程度",fDesc:"描述 / 证据",
+addBtn:"加入台账",sampleBtn:"载入示例隐患",
+permit:"危险作业许可预检",pType:"作业类型",
+register:"隐患台账与整改跟踪",exportBtn:"导出 Markdown 报告",clearBtn:"清空",
+footer:"为 Merry Shipmas 2026 基于开源项目 EHS-AI-Copilot 制作（面向中国制造企业的 Electron + React + SQLite 桌面工作台：法规合规、风险分级、危险作业许可、安全培训）。本演示是免安装的网页切片。LEC 分级：D<20 低 · 20–70 中 · 70–160 高 · ≥160 重大（简化分档）。建议为规则生成，须经合格 EHS 专业人员确认。",
+cats:["机械","电气","化学品","火灾爆炸","高处作业","受限空间","现场管理","其他"],
+L:[[10,"完全可以预料"],[6,"相当可能"],[3,"可能但不经常"],[1,"可能性小"],[0.5,"很不可能"],[0.2,"极不可能"]],
+E:[[10,"连续暴露"],[6,"每天工作时间内暴露"],[3,"每周一次"],[2,"每月一次"],[1,"每年几次"],[0.5,"非常罕见"]],
+C:[[100,"大灾难，多人死亡"],[40,"灾难，数人死亡"],[15,"非常严重，一人死亡"],[7,"严重，重伤"],[3,"重大，致残"],[1,"引人注目，需要救护"]],
+levels:{low:"低风险",med:"中风险",high:"高风险",crit:"重大风险"},
+status:{open:"待整改",doing:"整改中",closed:"已关闭"},
+advance:{open:"开始整改",doing:"复查关闭",closed:"重新打开"},
+del:"删除",score:"LEC 分值 D",owner:"责任人",due:"期限",
+adviceHead:"Copilot 建议",
+controls:{low:"风险可接受。保持现有管控，向班组交底，按正常周期复查。",
+med:"制定整改计划：明确责任人与期限，增加临时管控（标识/PPE/隔离），下次检查时验证。",
+high:"立即整改。工程管控到位前停止或限制该作业；复工须经主管签字确认。",
+crit:"立即停工。隔离现场并上报工厂管理层；工程管控经 EHS 验证后方可复工。"},
+catAdvice:{"机械":"安装固定防护罩/联锁；维修执行上锁挂牌（LOTO）。","电气":"断电、验电，使用绝缘工具与防电弧 PPE。","化学品":"核对 SDS、通风与二次围堰；确认 PPE 相容性。","火灾爆炸":"清除点火源，核实动火许可与监火人。","高处作业":"优先护栏；安全带+合格锚点为最后防线；核查气象限值。","受限空间":"气体检测（O₂/LEL/H₂S/CO）、持续通风、监护人+救援预案。","现场管理":"现场 5S，划定人行通道，修复照明与绊倒隐患。","其他":"按管控层级：消除→替代→工程→管理→PPE。"},
+permits:{"动火作业":["10 米内可燃物已清理","灭火器与监火人已落实","需要时气体检测合格","焊工证在整个作业时段有效"],
+"受限空间作业":["气体检测合格（O₂、LEL、H₂S、CO）","持续通风运行中","监护人在外值守","救援预案与装备就绪"],
+"高处作业":["锚点合格","安全带今日已检查","气象在限值内（风/雨）","下方坠落区已警戒"],
+"电气作业":["已隔离并上锁挂牌（LOTO）","已验电确认无电","绝缘工具与防电弧 PPE","持证电工已指定"]},
+permitOk:"✅ 预检全部通过——可由授权审批人签发作业票，作业票须留置现场。",
+permitNo:n=>`⛔ 还有 ${n} 项预检未确认——全部确认前不得开工。`,
+empty:"暂无隐患。在左侧登记一条，或载入示例。",
+needTitle:"请先填写隐患标题。",
+reportTitle:"# EHS 隐患与整改报告",generated:"生成时间",colH:"隐患",colA:"区域",colCat:"类别",colD:"D（LEC）",colLv:"等级",colSt:"状态",
+samples:[["3 号线旋转轴无防护罩","A 车间","机械",6,6,7,"维修后防护罩未复装；操作工通行距离不足 0.5 米。"],
+["溶剂桶无二次围堰存放","化学品库","化学品",3,3,15,"6 桶 200L 直接放地面且靠近地漏；SDS 要求围堰。"],
+["叉车与行人交叉口无标识","仓库大门","现场管理",6,6,3,"无人行通道标识；本月已报告两次险兆事件。"],
+["屋面爬梯无防坠导轨","动力站房","高处作业",1,2,15,"每月空调巡检；3 米以上无护笼。"]]}
+};
+let lang = localStorage.getItem("ehs-lang") || "en";
+let hazards = JSON.parse(localStorage.getItem("ehs-hazards") || "[]");
+const $ = id => document.getElementById(id);
+const t = () => I[lang];
+function level(d){ return d>=160?"crit":d>=70?"high":d>=20?"med":"low"; }
+function save(){ localStorage.setItem("ehs-hazards", JSON.stringify(hazards)); }
+function fillSelect(id, pairs){ $(id).innerHTML = pairs.map(([v,s])=>`<option value="${v}">${v} — ${s}</option>`).join(""); }
+function setLang(l){ lang=l; localStorage.setItem("ehs-lang",l); document.documentElement.lang = l==="zh"?"zh-CN":"en"; render(); }
+function currentD(){ return (+$("fL").value)*(+$("fE").value)*(+$("fC").value); }
+function advice(cat,d){ const lv=level(d); return `${t().adviceHead} · D=${d} (${t().levels[lv]})\n${t().controls[lv]}\n${t().catAdvice[cat]||""}`; }
+function render(){
+  document.querySelectorAll("[data-i]").forEach(el=>{ el.textContent = t()[el.dataset.i] || ""; });
+  $("langEn").classList.toggle("active", lang==="en"); $("langZh").classList.toggle("active", lang==="zh");
+  const cat=$("fCategory").value; $("fCategory").innerHTML=t().cats.map(c=>`<option>${c}</option>`).join("");
+  if(t().cats.includes(cat)) $("fCategory").value=cat;
+  const keep={}; ["fL","fE","fC"].forEach(id=>keep[id]=$(id).value);
+  fillSelect("fL",t().L); fillSelect("fE",t().E); fillSelect("fC",t().C);
+  ["fL","fE","fC"].forEach(id=>{ if(keep[id]) $(id).value=keep[id]; });
+  const pt=$("pType").value; $("pType").innerHTML=Object.keys(t().permits).map(k=>`<option>${k}</option>`).join("");
+  if(t().permits[pt]) $("pType").value=pt;
+  renderPermit(); renderPreview(); renderList();
+}
+function renderPreview(){ $("preview").textContent = advice($("fCategory").value, currentD()); }
+function renderPermit(){
+  const items=t().permits[$("pType").value]||[];
+  $("pChecks").innerHTML=items.map((s,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;color:var(--text);font-size:13px;margin:8px 0"><input type="checkbox" style="width:auto;margin-top:2px" onchange="permitResult()"> ${s}</label>`).join("");
+  permitResult();
+}
+function permitResult(){
+  const boxes=[...document.querySelectorAll("#pChecks input")];
+  const left=boxes.filter(b=>!b.checked).length;
+  $("pResult").textContent = left===0 && boxes.length ? t().permitOk : t().permitNo(left);
+}
+function addHazard(){
+  const title=$("fTitle").value.trim(); if(!title){ alert(t().needTitle); return; }
+  const d=currentD();
+  hazards.unshift({id:Date.now(),title,area:$("fArea").value.trim()||"—",cat:$("fCategory").value,d,desc:$("fDesc").value.trim(),status:"open",created:new Date().toISOString().slice(0,10)});
+  save(); $("fTitle").value=""; $("fDesc").value=""; renderList();
+}
+function loadSamples(){
+  t().samples.forEach(([title,area,cat,L,E,C,desc],i)=>{
+    if(hazards.some(h=>h.title===title)) return;
+    hazards.push({id:Date.now()+i,title,area,cat,d:L*E*C,desc,status:i===3?"doing":"open",created:new Date().toISOString().slice(0,10)});
+  });
+  save(); renderList();
+}
+function advance(id){ const h=hazards.find(x=>x.id===id); h.status = h.status==="open"?"doing":h.status==="doing"?"closed":"open"; save(); renderList(); }
+function removeH(id){ hazards=hazards.filter(x=>x.id!==id); save(); renderList(); }
+function clearAll(){ hazards=[]; save(); renderList(); }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function renderList(){
+  const open=hazards.filter(h=>h.status!=="closed").length;
+  const high=hazards.filter(h=>level(h.d)==="high"||level(h.d)==="crit").length;
+  $("stTotal").textContent=hazards.length; $("stOpen").textContent=open; $("stHigh").textContent=high;
+  $("stRate").textContent=hazards.length?Math.round(100*(hazards.length-open)/hazards.length)+"%":"—";
+  $("list").innerHTML = hazards.length ? hazards.map(h=>{const lv=level(h.d);return `
+    <div class="item"><h3>${esc(h.title)} <span class="badge b-${lv}">${t().levels[lv]}</span> <span class="badge b-${h.status}">${t().status[h.status]}</span></h3>
+    <div class="meta">${esc(h.area)} · ${esc(h.cat)} · ${t().score}=${h.d} · ${h.created}${h.desc?"<br>"+esc(h.desc):""}</div>
+    <div class="row"><button onclick="advance(${h.id})">${t().advance[h.status]}</button><button onclick="removeH(${h.id})">${t().del}</button></div></div>`;}).join("")
+    : `<div class="meta">${t().empty}</div>`;
+}
+function exportReport(){
+  const rows=hazards.map(h=>`| ${h.title} | ${h.area} | ${h.cat} | ${h.d} | ${t().levels[level(h.d)]} | ${t().status[h.status]} |`).join("\n");
+  const md=`${t().reportTitle}\n\n${t().generated}: ${new Date().toISOString()}\n\n| ${t().colH} | ${t().colA} | ${t().colCat} | ${t().colD} | ${t().colLv} | ${t().colSt} |\n|---|---|---|---|---|---|\n${rows}\n`;
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([md],{type:"text/markdown"})); a.download="ehs-hazard-report.md"; a.click();
+}
+["fL","fE","fC","fCategory"].forEach(id=>document.addEventListener("change",e=>{ if(e.target.id===id) renderPreview(); if(e.target.id==="pType") renderPermit(); }));
+render();
+</script>
+</body>
+</html>
