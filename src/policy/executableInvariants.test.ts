@@ -42,5 +42,6 @@ describe('可执行约束', () => {
     const text = agents.toString('utf8');
     expect(text).not.toMatch(/Electron 28|VaultSetup|六个表|6 tables/);
     expect(text).toContain('界面文案用简体中文');
+    expect(text).toContain('src/i18n/dictionaryIntegrity.test.ts');
   });
 });
