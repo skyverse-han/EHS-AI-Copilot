@@ -31,7 +31,7 @@
   "${title}条款": "${title} articles",
   "${updated.name}的数据已迁移到 ${updated.dataPath}": "Data for ${updated.name} was migrated to ${updated.dataPath}",
   "1 小时": "1 hour",
-  "1. 措施一\\n2. 措施二\\n3. 措施三": "1. Measure one\\n2. Measure two\\n3. Measure three",
+  "1. 措施一\n2. 措施二\n3. 措施三": "1. Measure one\n2. Measure two\n3. Measure three",
   "2 小时": "2 hours",
   "200-500人": "200-500 employees",
   "30 分钟": "30 minutes",

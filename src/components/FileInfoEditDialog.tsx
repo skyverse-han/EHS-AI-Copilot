@@ -15,7 +15,7 @@ interface FileInfoEditDialogProps {
 
 const parseChineseDate = (dateStr: string): string => {
   if (!dateStr) return '';
-  const match = dateStr.match(/(\d{4}{translate(")年(\\d")}{1,2}{translate(")月(\\d")}{1,2})日/);
+  const match = dateStr.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
   if (match) {
     const [, y, m, d] = match;
     return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;

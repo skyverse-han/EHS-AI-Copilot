@@ -73,7 +73,7 @@ const NonComplianceModal: React.FC<NonComplianceModalProps> = ({ articleId, isOp
             <textarea
               value={remediationPlan}
               onChange={e => setRemediationPlan(e.target.value)}
-              placeholder={translate('1. 措施一\\n2. 措施二\\n3. 措施三')}
+              placeholder={translate('1. 措施一\n2. 措施二\n3. 措施三')}
               className="w-full px-4 py-3 bg-bg-dark border border-border rounded-xl text-sm text-text-primary focus:outline-none focus:border-accent-primary/50 resize-none transition-colors"
               rows={3}
             />
