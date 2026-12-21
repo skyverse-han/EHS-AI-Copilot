@@ -1,6 +1,8 @@
 //! egui 企业窗口和法规工作台。中文字体随程序带上，深浅色可以在窗口里切换。
 
 mod desk;
+mod import;
+mod import_view;
 mod model;
 mod theme;
 mod view;
@@ -14,6 +16,7 @@ pub use desk::{
     visible_row_range, CategoryChoice, ManualJudgment, NavigationTicket, RegulationSummary,
     SearchHit, ARTICLE_ROW_HEIGHT, COMPACT_MAX_WIDTH, SCORE_DISCLAIMER,
 };
+pub use import::ArticleRecord;
 pub use model::{CompactPane, Screen, SessionSnapshot, SetupForm, ShellModel};
 
 pub fn run() -> eframe::Result<()> {

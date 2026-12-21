@@ -8,6 +8,7 @@ use vault_session::{
 };
 
 use crate::desk::ComplianceDesk;
+use crate::import::ImportDesk;
 use crate::theme::ThemeFile;
 
 pub const INDUSTRIES: &[&str] = &[
@@ -80,6 +81,7 @@ pub struct ShellModel {
     pub busy: bool,
     user_data: std::path::PathBuf,
     pub(crate) desk: ComplianceDesk,
+    pub(crate) imports: ImportDesk,
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
     pub(crate) compact_pane: CompactPane,
@@ -99,6 +101,7 @@ impl ShellModel {
             busy: false,
             user_data: user_data.to_path_buf(),
             desk: ComplianceDesk::default(),
+            imports: ImportDesk::default(),
             left_collapsed: false,
             right_collapsed: false,
             compact_pane: CompactPane::Work,
