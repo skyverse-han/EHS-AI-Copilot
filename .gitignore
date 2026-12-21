@@ -38,6 +38,9 @@ Thumbs.db
 # 模型文件
 models/
 
+# Rust 构建产物
+/rust/target/
+
 # 本机验收输出。可复跑样本与精选证据单独提交。
 /artifacts/
 /dogfood-output/
