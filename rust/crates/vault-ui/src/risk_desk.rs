@@ -1,0 +1,1302 @@
+//! 风险分级与整改的应用状态。画像、LEC、排查、候选和整改都调用 `vault-risk`。
+//! 数据库只打开 vault-db 已经迁到 schema 13 的企业库。
+
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use vault_risk::{
+    add_remediation_evidence, build_risk_workbook, calculate_risk_candidate_lec,
+    confirm_activities, create_remediation, delete_activity, delete_control, generate_risk_pdf,
+    get_risk_company_profile, list_activities, list_controls, list_inspection_executions,
+    list_inspection_items, list_remediations, list_risk_items, parse_create_remediation,
+    parse_profile, parse_record_inspection, parse_transition, record_inspection, save_activities,
+    save_controls, save_inspection_items, save_risk_company_profile, save_risk_items,
+    transition_remediation, update_risk_lec, validate_lec, ActiveCompany, ActivityInput,
+    AddRemediationEvidenceInput, AdoptRiskCandidateInput, AiSettings, Cell, ControlInput,
+    FollowupGenerateInput, InspectionInput, PdfRequest, RiskCandidateService, RiskDb,
+    RiskFollowupCandidate, RiskFollowupService, RiskItemInput, SessionState, Workbook,
+};
+use vault_session::AppError;
+
+use crate::model::{ShellModel, WorkspaceModule};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RiskStep {
+    Profile,
+    Activities,
+    Evaluation,
+    Controls,
+    Inspections,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CandidateLine {
+    pub id: String,
+    pub hazard_source: String,
+    pub accident_type: String,
+    pub verification: String,
+    pub citations: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FollowupLine {
+    pub id: String,
+    pub kind: String,
+    pub summary: String,
+    pub citations: Vec<String>,
+}
+
+pub(crate) struct RiskDesk {
+    db: Option<RiskDb>,
+    candidates: RiskCandidateService,
+    followup: RiskFollowupService,
+    loaded_for: Option<String>,
+    loaded_path: Option<PathBuf>,
+    pub step: RiskStep,
+    pub remediation_open: bool,
+    pub scale: String,
+    pub process_desc: String,
+    pub equipment: String,
+    pub chemicals: String,
+    pub tags: String,
+    pub profile_line: String,
+    pub activity_name: String,
+    pub activity_type: String,
+    pub activities: Vec<vault_risk::Activity>,
+    pub selected_activity: Option<i64>,
+    pub hazard_source: String,
+    pub hazard_category: String,
+    pub accident_type: String,
+    pub lec_l: String,
+    pub lec_e: String,
+    pub lec_c: String,
+    pub risks: Vec<vault_risk::RiskItem>,
+    pub selected_risk: Option<i64>,
+    pub adopt_l: String,
+    pub adopt_e: String,
+    pub adopt_c: String,
+    pub selected_candidate: String,
+    pub candidates_shown: Vec<CandidateLine>,
+    pub model_reply: String,
+    pub api_enabled: bool,
+    pub api_base_url: String,
+    pub api_model: String,
+    pub credential: String,
+    pub control_content: String,
+    pub hierarchy: String,
+    pub control_level: String,
+    pub responsible_role: String,
+    pub controls: Vec<vault_risk::ControlMeasure>,
+    pub selected_control: Option<i64>,
+    pub followups_shown: Vec<FollowupLine>,
+    pub selected_followup: String,
+    pub inspection_content: String,
+    pub inspection_standard: String,
+    pub frequency: String,
+    pub inspection_level: String,
+    pub inspections: Vec<vault_risk::InspectionItem>,
+    pub selected_inspection: Option<i64>,
+    pub inspector: String,
+    pub inspection_note: String,
+    pub inspection_result: String,
+    pub executions: Vec<vault_risk::InspectionExecution>,
+    pub selected_execution: String,
+    pub orders: Vec<vault_risk::RemediationOrder>,
+    pub selected_order: String,
+    pub rem_title: String,
+    pub rem_description: String,
+    pub rem_person: String,
+    pub rem_deadline: String,
+    pub rem_plan: String,
+    pub rem_actor: String,
+    pub rem_note: String,
+    pub evidence_name: String,
+    evidence_bytes: Vec<u8>,
+    pub evidence_note: String,
+    pub pdf_path: String,
+    pub excel_path: String,
+    pub excel_headers: Vec<String>,
+    pub error: Option<String>,
+    pub notice: Option<String>,
+    pub painted: Vec<String>,
+}
+
+impl Default for RiskDesk {
+    fn default() -> Self {
+        Self {
+            db: None,
+            candidates: RiskCandidateService::default(),
+            followup: RiskFollowupService::default(),
+            loaded_for: None,
+            loaded_path: None,
+            step: RiskStep::Profile,
+            remediation_open: false,
+            scale: String::new(),
+            process_desc: String::new(),
+            equipment: String::new(),
+            chemicals: String::new(),
+            tags: String::new(),
+            profile_line: String::new(),
+            activity_name: String::new(),
+            activity_type: "regular".to_string(),
+            activities: Vec::new(),
+            selected_activity: None,
+            hazard_source: String::new(),
+            hazard_category: "energy".to_string(),
+            accident_type: String::new(),
+            lec_l: String::new(),
+            lec_e: String::new(),
+            lec_c: String::new(),
+            risks: Vec::new(),
+            selected_risk: None,
+            adopt_l: String::new(),
+            adopt_e: String::new(),
+            adopt_c: String::new(),
+            selected_candidate: String::new(),
+            candidates_shown: Vec::new(),
+            model_reply: String::new(),
+            api_enabled: false,
+            api_base_url: String::new(),
+            api_model: String::new(),
+            credential: String::new(),
+            control_content: String::new(),
+            hierarchy: "engineering".to_string(),
+            control_level: "workshop".to_string(),
+            responsible_role: String::new(),
+            controls: Vec::new(),
+            selected_control: None,
+            followups_shown: Vec::new(),
+            selected_followup: String::new(),
+            inspection_content: String::new(),
+            inspection_standard: String::new(),
+            frequency: "daily".to_string(),
+            inspection_level: "post".to_string(),
+            inspections: Vec::new(),
+            selected_inspection: None,
+            inspector: String::new(),
+            inspection_note: String::new(),
+            inspection_result: "passed".to_string(),
+            executions: Vec::new(),
+            selected_execution: String::new(),
+            orders: Vec::new(),
+            selected_order: String::new(),
+            rem_title: String::new(),
+            rem_description: String::new(),
+            rem_person: String::new(),
+            rem_deadline: String::new(),
+            rem_plan: String::new(),
+            rem_actor: String::new(),
+            rem_note: String::new(),
+            evidence_name: String::new(),
+            evidence_bytes: Vec::new(),
+            evidence_note: String::new(),
+            pdf_path: String::new(),
+            excel_path: String::new(),
+            excel_headers: Vec::new(),
+            error: None,
+            notice: None,
+            painted: Vec::new(),
+        }
+    }
+}
+
+impl ShellModel {
+    pub fn open_risk_module(&mut self) {
+        self.module = WorkspaceModule::Risk;
+        self.error = None;
+    }
+
+    pub fn open_compliance_module(&mut self) {
+        self.module = WorkspaceModule::Compliance;
+    }
+
+    pub fn risk_open(&self) -> bool {
+        self.module == WorkspaceModule::Risk
+    }
+
+    pub fn ensure_risk_loaded(&mut self) {
+        let id = self.active_company().map(|company| company.id);
+        let path = self.runtime.db_data_path();
+        if self.risk.db.is_some() && self.risk.loaded_for == id && self.risk.loaded_path == path {
+            return;
+        }
+        if let Err(error) = self.reload_risk() {
+            self.risk.error = Some(error.message);
+        }
+    }
+
+    pub(crate) fn set_risk_step(&mut self, step: RiskStep) {
+        self.risk.step = step;
+    }
+
+    pub fn open_remediation_dialog(&mut self) {
+        self.risk.remediation_open = true;
+        let _ = self.refresh_orders();
+    }
+
+    pub fn close_remediation_dialog(&mut self) {
+        self.risk.remediation_open = false;
+    }
+
+    pub fn risk_error(&self) -> Option<&str> {
+        self.risk.error.as_deref()
+    }
+
+    pub fn risk_notice(&self) -> Option<&str> {
+        self.risk.notice.as_deref()
+    }
+
+    pub fn painted_risk_lines(&self) -> &[String] {
+        &self.risk.painted
+    }
+
+    pub fn risk_schema_version(&mut self) -> Result<String, AppError> {
+        self.reload_risk()?;
+        let version = {
+            let RiskDesk { db, .. } = &mut self.risk;
+            match db.as_ref() {
+                Some(db) => db.with_conn(|conn| {
+                    conn.query_row(
+                        "SELECT value FROM settings WHERE key = 'schema_version'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| vault_risk::AppError::invalid(error.to_string()))
+                }),
+                None => Err(missing_db()),
+            }
+        };
+        version.map_err(|error| self.note_err(error))
+    }
+
+    pub fn save_risk_profile(&mut self) -> Result<(), AppError> {
+        let company = self.company_for_risk()?;
+        self.reload_risk()?;
+        let profile = parse_profile(&json!({
+            "id": company.id,
+            "name": company.name,
+            "industry": company.industry,
+            "scale": self.risk.scale,
+            "processDesc": self.risk.process_desc,
+            "specialEquipment": split_list(&self.risk.equipment),
+            "chemicals": split_list(&self.risk.chemicals),
+            "riskTags": split_list(&self.risk.tags),
+        }))
+        .map_err(|error| self.note_err(error))?;
+        let saved = {
+            let db = self.db()?;
+            save_risk_company_profile(db, &company.id, profile).map_err(|error| lift(error))
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.profile_line = format!(
+            "{} · {} · {}",
+            saved.name,
+            if saved.scale.is_empty() {
+                "未填规模"
+            } else {
+                saved.scale.as_str()
+            },
+            saved.risk_tags.join("、")
+        );
+        self.risk.scale = saved.scale;
+        self.risk.process_desc = saved.process_desc;
+        self.risk.equipment = saved.special_equipment.join("，");
+        self.risk.chemicals = saved.chemicals.join("，");
+        self.risk.tags = saved.risk_tags.join("，");
+        self.ok("已保存企业风险画像");
+        Ok(())
+    }
+
+    pub fn save_activity_form(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        self.reload_risk()?;
+        let sort_order = self.risk.activities.len() as i64 + 1;
+        let saved = {
+            let db = self.db()?;
+            save_activities(
+                db,
+                &company_id,
+                &[ActivityInput {
+                    id: None,
+                    company_id: company_id.clone(),
+                    name: self.risk.activity_name.clone(),
+                    activity_type: self.risk.activity_type.clone(),
+                    sort_order,
+                    status: "draft".to_string(),
+                    source: "manual".to_string(),
+                }],
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        let id = saved[0].id;
+        self.risk.selected_activity = Some(id);
+        self.risk.activity_name.clear();
+        self.refresh_lists()?;
+        self.ok("已保存作业活动");
+        Ok(id)
+    }
+
+    pub fn confirm_risk_activities(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        self.reload_risk()?;
+        {
+            let db = self.db()?;
+            confirm_activities(db, &company_id).map_err(|error| self.note_err(error))?;
+        }
+        self.refresh_lists()?;
+        self.ok("作业活动已确认");
+        Ok(())
+    }
+
+    pub fn delete_selected_activity(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let Some(id) = self.risk.selected_activity else {
+            return Err(self.note_app(AppError::message("请先选择作业活动")));
+        };
+        self.reload_risk()?;
+        {
+            let db = self.db()?;
+            delete_activity(db, &company_id, id).map_err(|error| self.note_err(error))?;
+        }
+        self.risk.selected_activity = None;
+        self.refresh_lists()?;
+        self.ok("已删除作业活动");
+        Ok(())
+    }
+
+    pub fn select_activity(&mut self, id: i64) {
+        self.risk.selected_activity = Some(id);
+        self.risk.selected_risk = None;
+        self.risk.selected_control = None;
+        self.risk.selected_inspection = None;
+        let _ = self.refresh_lists();
+    }
+
+    pub fn save_lec_risk(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        let Some(activity_id) = self.risk.selected_activity else {
+            return Err(self.note_app(AppError::message("请先选择作业活动")));
+        };
+        let (l, e, c) = self.parse_form_lec()?;
+        let (lec_d, level) = calculate_risk_candidate_lec(l, e, c);
+        self.reload_risk()?;
+        let saved = {
+            let db = self.db()?;
+            save_risk_items(
+                db,
+                &company_id,
+                &[RiskItemInput {
+                    id: None,
+                    activity_id,
+                    company_id: company_id.clone(),
+                    hazard_source: self.risk.hazard_source.clone(),
+                    hazard_category: self.risk.hazard_category.clone(),
+                    accident_type: self.risk.accident_type.clone(),
+                    eval_method: "lec".to_string(),
+                    lec_l: Some(l),
+                    lec_e: Some(e),
+                    lec_c: Some(c),
+                    lec_d: Some(lec_d),
+                    matrix_likelihood: None,
+                    matrix_severity: None,
+                    matrix_level: None,
+                    risk_level: level.as_str().to_string(),
+                    legal_basis: None,
+                    ai_adjusted: 0,
+                    adjust_reason: None,
+                }],
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        let id = saved[0].id;
+        self.risk.selected_risk = Some(id);
+        self.refresh_lists()?;
+        self.ok(format!(
+            "已保存风险，D = {}，{}",
+            format_d(lec_d),
+            level_label(level.as_str())
+        ));
+        Ok(id)
+    }
+
+    pub fn update_selected_lec(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let Some(id) = self.risk.selected_risk else {
+            return Err(self.note_app(AppError::message("请先选择风险条目")));
+        };
+        let (l, e, c) = self.parse_form_lec()?;
+        self.reload_risk()?;
+        let updated = {
+            let db = self.db()?;
+            update_risk_lec(db, &company_id, id, "lecL", l, Some("人工调整LEC参数"))
+                .map_err(lift)?;
+            update_risk_lec(db, &company_id, id, "lecE", e, Some("人工调整LEC参数"))
+                .map_err(lift)?;
+            update_risk_lec(db, &company_id, id, "lecC", c, Some("人工调整LEC参数")).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.refresh_lists()?;
+        self.ok(format!(
+            "已更新 LEC，D = {}，{}",
+            updated
+                .lec_d
+                .map(format_d)
+                .unwrap_or_else(|| "—".to_string()),
+            level_label(&updated.risk_level)
+        ));
+        Ok(())
+    }
+
+    pub fn select_risk(&mut self, id: i64) {
+        self.risk.selected_risk = Some(id);
+        self.risk.selected_control = None;
+        self.risk.selected_inspection = None;
+        if let Some(risk) = self.risk.risks.iter().find(|risk| risk.id == id) {
+            self.risk.lec_l = risk.lec_l.map(format_d).unwrap_or_default();
+            self.risk.lec_e = risk.lec_e.map(format_d).unwrap_or_default();
+            self.risk.lec_c = risk.lec_c.map(format_d).unwrap_or_default();
+        }
+        let _ = self.refresh_lists();
+    }
+
+    pub fn selected_risk_level(&self) -> Option<&str> {
+        self.risk
+            .selected_risk
+            .and_then(|id| self.risk.risks.iter().find(|risk| risk.id == id))
+            .map(|risk| risk.risk_level.as_str())
+    }
+
+    pub fn set_model_reply(&mut self, reply: &str) {
+        self.risk.model_reply = reply.to_string();
+    }
+
+    pub fn set_ai_credentials(&mut self, base_url: &str, model: &str, credential: &str) {
+        self.risk.api_enabled = true;
+        self.risk.api_base_url = base_url.to_string();
+        self.risk.api_model = model.to_string();
+        self.risk.credential = credential.to_string();
+    }
+
+    pub fn generate_shown_candidates(&mut self) -> Result<usize, AppError> {
+        let company_id = self.company_id()?;
+        let Some(activity_id) = self.risk.selected_activity else {
+            return Err(self.note_app(AppError::message("请先选择已确认的作业活动")));
+        };
+        self.reload_risk()?;
+        let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let settings = self.ai_settings();
+        let reply = self.risk.model_reply.clone();
+        let generated = {
+            let RiskDesk { db, candidates, .. } = &mut self.risk;
+            match db.as_ref() {
+                Some(db) => candidates.generate(
+                    db,
+                    &state,
+                    &received,
+                    &settings,
+                    activity_id,
+                    None,
+                    &mut |_| unreachable!("未传法规范围"),
+                    &mut |_settings, _prompt| Ok(reply.clone()),
+                ),
+                None => Err(missing_db()),
+            }
+        }
+        .map_err(|error| self.note_err(error))?;
+        self.risk.candidates_shown = generated
+            .items
+            .iter()
+            .map(|item| CandidateLine {
+                id: item.id.clone(),
+                hazard_source: item.hazard_source.clone(),
+                accident_type: item.accident_type.clone(),
+                verification: item.verification.clone(),
+                citations: numbered_citations(item.citations.iter().map(|citation| {
+                    (
+                        citation.regulation_name.clone(),
+                        citation.article_number.clone(),
+                    )
+                })),
+            })
+            .collect();
+        self.risk.selected_candidate = self
+            .risk
+            .candidates_shown
+            .first()
+            .map(|item| item.id.clone())
+            .unwrap_or_default();
+        let count = self.risk.candidates_shown.len();
+        self.ok(format!("已生成 {count} 条候选"));
+        Ok(count)
+    }
+
+    pub fn select_candidate(&mut self, id: &str) {
+        self.risk.selected_candidate = id.to_string();
+    }
+
+    pub fn adopt_selected_candidate(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        if self.risk.selected_candidate.is_empty() {
+            return Err(self.note_app(AppError::message("请先选择候选")));
+        }
+        let (l, e, c) = parse_lec(&self.risk.adopt_l, &self.risk.adopt_e, &self.risk.adopt_c)
+            .map_err(|error| self.note_err(error))?;
+        self.reload_risk()?;
+        let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let candidate_id = self.risk.selected_candidate.clone();
+        let adopted = {
+            let RiskDesk { db, candidates, .. } = &mut self.risk;
+            match db.as_ref() {
+                Some(db) => candidates.adopt(
+                    db,
+                    &state,
+                    &received,
+                    AdoptRiskCandidateInput {
+                        candidate_id,
+                        l,
+                        e,
+                        c,
+                    },
+                ),
+                None => Err(missing_db()),
+            }
+        }
+        .map_err(|error| self.note_err(error))?;
+        self.risk.selected_risk = Some(adopted.risk_id);
+        self.risk
+            .candidates_shown
+            .retain(|item| item.id != self.risk.selected_candidate);
+        self.risk.selected_candidate.clear();
+        self.refresh_lists()?;
+        self.ok(format!(
+            "已采纳候选，D = {}，{}",
+            format_d(adopted.lec_d),
+            level_label(&adopted.risk_level)
+        ));
+        Ok(adopted.risk_id)
+    }
+
+    pub fn save_control_form(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        let Some(risk_item_id) = self.risk.selected_risk else {
+            return Err(self.note_app(AppError::message("请先选择风险条目")));
+        };
+        self.reload_risk()?;
+        let saved = {
+            let db = self.db()?;
+            save_controls(
+                db,
+                &company_id,
+                &[ControlInput {
+                    id: None,
+                    risk_item_id,
+                    hierarchy: self.risk.hierarchy.clone(),
+                    control_level: self.risk.control_level.clone(),
+                    content: self.risk.control_content.clone(),
+                    responsible_role: empty_to_none(&self.risk.responsible_role),
+                }],
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        let id = saved[0].id;
+        self.risk.selected_control = Some(id);
+        self.refresh_lists()?;
+        self.ok("已保存管控措施");
+        Ok(id)
+    }
+
+    pub fn delete_selected_control(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let Some(id) = self.risk.selected_control else {
+            return Err(self.note_app(AppError::message("请先选择管控措施")));
+        };
+        self.reload_risk()?;
+        {
+            let db = self.db()?;
+            delete_control(db, &company_id, id).map_err(|error| self.note_err(error))?;
+        }
+        self.risk.selected_control = None;
+        self.refresh_lists()?;
+        self.ok("已删除管控措施");
+        Ok(())
+    }
+
+    pub fn select_control(&mut self, id: i64) {
+        self.risk.selected_control = Some(id);
+    }
+
+    pub fn generate_shown_followups(&mut self) -> Result<usize, AppError> {
+        let company_id = self.company_id()?;
+        let Some(risk_id) = self.risk.selected_risk else {
+            return Err(self.note_app(AppError::message("请先选择风险条目")));
+        };
+        let input = if self.risk.step == RiskStep::Inspections {
+            let Some(control_measure_id) = self.risk.selected_control else {
+                return Err(self.note_app(AppError::message("请先选择管控措施")));
+            };
+            FollowupGenerateInput::Inspection {
+                risk_id,
+                control_measure_id,
+            }
+        } else {
+            FollowupGenerateInput::Control { risk_id }
+        };
+        self.reload_risk()?;
+        let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let settings = self.ai_settings();
+        let reply = self.risk.model_reply.clone();
+        let generated = {
+            let RiskDesk { db, followup, .. } = &mut self.risk;
+            match db.as_ref() {
+                Some(db) => followup.generate(
+                    db,
+                    &state,
+                    &received,
+                    &settings,
+                    &input,
+                    None,
+                    &mut |_| unreachable!("未传法规范围"),
+                    &mut |_settings, _prompt| Ok(reply.clone()),
+                ),
+                None => Err(missing_db()),
+            }
+        }
+        .map_err(|error| self.note_err(error))?;
+        self.risk.followups_shown = generated.items.iter().map(followup_line).collect();
+        self.risk.selected_followup = self
+            .risk
+            .followups_shown
+            .first()
+            .map(|item| item.id.clone())
+            .unwrap_or_default();
+        let count = self.risk.followups_shown.len();
+        self.ok(format!("已生成 {count} 条后续候选"));
+        Ok(count)
+    }
+
+    pub fn select_followup(&mut self, id: &str) {
+        self.risk.selected_followup = id.to_string();
+    }
+
+    pub fn adopt_selected_followup(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        if self.risk.selected_followup.is_empty() {
+            return Err(self.note_app(AppError::message("请先选择后续候选")));
+        }
+        self.reload_risk()?;
+        let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let candidate_id = self.risk.selected_followup.clone();
+        let adopted = {
+            let RiskDesk { db, followup, .. } = &mut self.risk;
+            match db.as_ref() {
+                Some(db) => followup.adopt(db, &state, &received, &candidate_id),
+                None => Err(missing_db()),
+            }
+        }
+        .map_err(|error| self.note_err(error))?;
+        self.risk
+            .followups_shown
+            .retain(|item| item.id != candidate_id);
+        self.risk.selected_followup.clear();
+        if adopted.kind == "control" {
+            self.risk.selected_control = Some(adopted.item_id);
+        } else {
+            self.risk.selected_inspection = Some(adopted.item_id);
+        }
+        self.refresh_lists()?;
+        self.ok("已采纳后续候选");
+        Ok(adopted.item_id)
+    }
+
+    pub fn save_inspection_form(&mut self) -> Result<i64, AppError> {
+        let company_id = self.company_id()?;
+        let Some(risk_item_id) = self.risk.selected_risk else {
+            return Err(self.note_app(AppError::message("请先选择风险条目")));
+        };
+        self.reload_risk()?;
+        let saved = {
+            let db = self.db()?;
+            save_inspection_items(
+                db,
+                &company_id,
+                &[InspectionInput {
+                    id: None,
+                    risk_item_id,
+                    company_id: company_id.clone(),
+                    frequency: self.risk.frequency.clone(),
+                    control_level: self.risk.inspection_level.clone(),
+                    content: self.risk.inspection_content.clone(),
+                    standard: self.risk.inspection_standard.clone(),
+                    method: None,
+                    responsible_role: empty_to_none(&self.risk.responsible_role),
+                }],
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        let id = saved[0].id;
+        self.risk.selected_inspection = Some(id);
+        self.refresh_lists()?;
+        self.ok("已保存排查项");
+        Ok(id)
+    }
+
+    pub fn select_inspection(&mut self, id: i64) {
+        self.risk.selected_inspection = Some(id);
+    }
+
+    pub fn record_risk_inspection(&mut self) -> Result<String, AppError> {
+        let company_id = self.company_id()?;
+        let Some(inspection_item_id) = self.risk.selected_inspection else {
+            return Err(self.note_app(AppError::message("请先选择排查项")));
+        };
+        let input = parse_record_inspection(&json!({
+            "inspectionItemId": inspection_item_id,
+            "result": self.risk.inspection_result,
+            "inspector": self.risk.inspector,
+            "note": self.risk.inspection_note,
+        }))
+        .map_err(|error| self.note_err(error))?;
+        self.reload_risk()?;
+        let execution = {
+            let db = self.db()?;
+            record_inspection(db, &company_id, input, now_ms()).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.selected_execution = execution.id.clone();
+        self.refresh_lists()?;
+        self.ok(if execution.result == "issue" {
+            "已记录发现问题"
+        } else {
+            "已记录排查通过"
+        });
+        Ok(execution.id)
+    }
+
+    pub fn select_execution(&mut self, id: &str) {
+        self.risk.selected_execution = id.to_string();
+    }
+
+    pub fn create_inspection_remediation(&mut self) -> Result<String, AppError> {
+        let company_id = self.company_id()?;
+        if self.risk.selected_execution.is_empty() {
+            return Err(self.note_app(AppError::message("请先选择发现问题的排查记录")));
+        }
+        let input = parse_create_remediation(&json!({
+            "requestId": uuid::Uuid::new_v4().to_string(),
+            "sourceKind": "inspection",
+            "sourceId": self.risk.selected_execution,
+            "title": self.risk.rem_title,
+            "description": self.risk.rem_description,
+            "responsiblePerson": self.risk.rem_person,
+            "deadline": self.risk.rem_deadline,
+            "plan": self.risk.rem_plan,
+            "actor": self.risk.rem_actor,
+        }))
+        .map_err(|error| self.note_err(error))?;
+        self.reload_risk()?;
+        let order = {
+            let db = self.db()?;
+            create_remediation(db, &company_id, input, now_ms()).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.selected_order = order.id.clone();
+        self.refresh_orders()?;
+        self.ok("已建立整改单");
+        Ok(order.id)
+    }
+
+    pub fn select_order(&mut self, id: &str) {
+        self.risk.selected_order = id.to_string();
+    }
+
+    pub fn selected_order_status(&self) -> Option<&str> {
+        self.risk
+            .orders
+            .iter()
+            .find(|order| order.id == self.risk.selected_order)
+            .map(|order| order.status.as_str())
+    }
+
+    pub fn transition_selected_order(&mut self, action: &str) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let Some(order) = self
+            .risk
+            .orders
+            .iter()
+            .find(|order| order.id == self.risk.selected_order)
+        else {
+            return Err(self.note_app(AppError::message("请先选择整改单")));
+        };
+        let input = parse_transition(&json!({
+            "id": order.id,
+            "expectedRevision": order.revision,
+            "action": action,
+            "actor": self.risk.rem_actor,
+            "note": self.risk.rem_note,
+        }))
+        .map_err(|error| self.note_err(error))?;
+        self.reload_risk()?;
+        let updated = {
+            let db = self.db()?;
+            transition_remediation(db, &company_id, input, now_ms()).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.selected_order = updated.id.clone();
+        self.refresh_orders()?;
+        self.ok(format!("整改状态：{}", order_status_label(&updated.status)));
+        Ok(())
+    }
+
+    pub fn stage_evidence(&mut self, name: &str, bytes: &[u8]) {
+        self.risk.evidence_name = name.to_string();
+        self.risk.evidence_bytes = bytes.to_vec();
+    }
+
+    pub fn stage_evidence_file(&mut self, path: &Path) -> Result<(), AppError> {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("附件")
+            .to_string();
+        let bytes = std::fs::read(path)
+            .map_err(|error| self.note_app(AppError::message(error.to_string())))?;
+        self.stage_evidence(&name, &bytes);
+        Ok(())
+    }
+
+    pub fn add_staged_evidence(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let Some(order) = self
+            .risk
+            .orders
+            .iter()
+            .find(|order| order.id == self.risk.selected_order)
+        else {
+            return Err(self.note_app(AppError::message("请先选择整改单")));
+        };
+        let input = AddRemediationEvidenceInput {
+            order_id: order.id.clone(),
+            expected_revision: order.revision,
+            file_name: self.risk.evidence_name.clone(),
+            bytes: self.risk.evidence_bytes.clone(),
+            note: self.risk.evidence_note.clone(),
+        };
+        self.reload_risk()?;
+        let updated = {
+            let db = self.db()?;
+            add_remediation_evidence(db, &company_id, input, now_ms()).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.selected_order = updated.id.clone();
+        self.refresh_orders()?;
+        self.ok("已添加整改附件");
+        Ok(())
+    }
+
+    pub fn export_risk_pdf(&mut self, path: &Path) -> Result<(), AppError> {
+        let company = self.company_for_risk()?;
+        self.reload_risk()?;
+        let bytes = {
+            let db = self.db()?;
+            generate_risk_pdf(
+                db,
+                PdfRequest {
+                    company_id: &company.id,
+                    session_company_id: &company.id,
+                    active_company: Some(ActiveCompany {
+                        id: &company.id,
+                        name: &company.name,
+                    }),
+                    now_ms: now_ms(),
+                    cancel_reason: None,
+                },
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).ok();
+        }
+        std::fs::write(path, &bytes)
+            .map_err(|error| self.note_app(AppError::message(error.to_string())))?;
+        self.ok("已导出风险 PDF");
+        Ok(())
+    }
+
+    pub fn export_risk_excel(&mut self, path: &Path) -> Result<(), AppError> {
+        let company = self.company_for_risk()?;
+        self.reload_risk()?;
+        let book = {
+            let db = self.db()?;
+            build_risk_workbook(
+                db,
+                &company.id,
+                &company.id,
+                Some(&ActiveCompany {
+                    id: &company.id,
+                    name: &company.name,
+                }),
+                "界面导出".to_string(),
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.excel_headers = book
+            .risk_sheet
+            .first()
+            .map(|row| row.iter().map(cell_text).collect())
+            .unwrap_or_default();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).ok();
+        }
+        std::fs::write(path, workbook_text(&book))
+            .map_err(|error| self.note_app(AppError::message(error.to_string())))?;
+        self.ok("已导出风险 Excel");
+        Ok(())
+    }
+
+    pub fn excel_headers(&self) -> &[String] {
+        &self.risk.excel_headers
+    }
+
+    fn reload_risk(&mut self) -> Result<(), AppError> {
+        let company = self.company_for_risk()?;
+        let path = self.runtime.db_data_path().ok_or_else(db_not_ready)?;
+        let switched = self.risk.loaded_for.as_deref() != Some(company.id.as_str())
+            || self.risk.loaded_path.as_deref() != Some(path.as_path());
+        if switched || self.risk.db.is_none() {
+            let db = match RiskDb::open(&path) {
+                Ok(db) => db,
+                Err(error) => return Err(self.note_err(error)),
+            };
+            self.risk.db = Some(db);
+            self.risk.candidates = RiskCandidateService::default();
+            self.risk.followup = RiskFollowupService::default();
+            self.risk.candidates_shown.clear();
+            self.risk.followups_shown.clear();
+            self.risk.loaded_for = Some(company.id.clone());
+            self.risk.loaded_path = Some(path);
+            self.load_profile_form(&company.id)?;
+        }
+        self.refresh_lists()?;
+        Ok(())
+    }
+
+    fn load_profile_form(&mut self, company_id: &str) -> Result<(), AppError> {
+        let profile = {
+            let db = self.db()?;
+            get_risk_company_profile(db, company_id).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.scale = profile.scale.clone();
+        self.risk.process_desc = profile.process_desc.clone();
+        self.risk.equipment = profile.special_equipment.join("，");
+        self.risk.chemicals = profile.chemicals.join("，");
+        self.risk.tags = profile.risk_tags.join("，");
+        self.risk.profile_line = format!("{} · {}", profile.name, profile.industry);
+        Ok(())
+    }
+
+    fn refresh_lists(&mut self) -> Result<(), AppError> {
+        let company_id = self.company_id()?;
+        let activities = self.with_risk_db(|db| list_activities(db, &company_id))?;
+        if self
+            .risk
+            .selected_activity
+            .is_some_and(|id| !activities.iter().any(|activity| activity.id == id))
+        {
+            self.risk.selected_activity = None;
+        }
+        self.risk.activities = activities;
+        let risks = if let Some(activity_id) = self.risk.selected_activity {
+            self.with_risk_db(|db| list_risk_items(db, &company_id, activity_id))?
+        } else {
+            Vec::new()
+        };
+        if self
+            .risk
+            .selected_risk
+            .is_some_and(|id| !risks.iter().any(|risk| risk.id == id))
+        {
+            self.risk.selected_risk = None;
+        }
+        self.risk.risks = risks;
+        let controls = if let Some(risk_id) = self.risk.selected_risk {
+            self.with_risk_db(|db| list_controls(db, &company_id, risk_id))?
+        } else {
+            Vec::new()
+        };
+        if self
+            .risk
+            .selected_control
+            .is_some_and(|id| !controls.iter().any(|control| control.id == id))
+        {
+            self.risk.selected_control = None;
+        }
+        self.risk.controls = controls;
+        let inspections = if let Some(risk_id) = self.risk.selected_risk {
+            self.with_risk_db(|db| list_inspection_items(db, &company_id, risk_id))?
+        } else {
+            Vec::new()
+        };
+        if self
+            .risk
+            .selected_inspection
+            .is_some_and(|id| !inspections.iter().any(|item| item.id == id))
+        {
+            self.risk.selected_inspection = None;
+        }
+        self.risk.inspections = inspections;
+        let executions = {
+            let db = self.db()?;
+            list_inspection_executions(db, &company_id).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.risk.executions = executions;
+        self.refresh_orders()?;
+        Ok(())
+    }
+
+    fn refresh_orders(&mut self) -> Result<(), AppError> {
+        let company_id = match self.company_id() {
+            Ok(id) => id,
+            Err(_) => return Ok(()),
+        };
+        if self.risk.db.is_none() {
+            return Ok(());
+        }
+        let orders = {
+            let db = self.db()?;
+            list_remediations(db, &company_id).map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        if !self.risk.selected_order.is_empty()
+            && !orders
+                .iter()
+                .any(|order| order.id == self.risk.selected_order)
+        {
+            self.risk.selected_order.clear();
+        }
+        self.risk.orders = orders;
+        Ok(())
+    }
+
+    fn parse_form_lec(&mut self) -> Result<(f64, f64, f64), AppError> {
+        parse_lec(&self.risk.lec_l, &self.risk.lec_e, &self.risk.lec_c)
+            .map_err(|error| self.note_err(error))
+    }
+
+    fn ai_settings(&self) -> AiSettings {
+        AiSettings {
+            api_enabled: self.risk.api_enabled,
+            api_base_url: self.risk.api_base_url.clone(),
+            api_model: self.risk.api_model.clone(),
+            credential: self.risk.credential.clone(),
+        }
+    }
+
+    fn company_for_risk(&self) -> Result<vault_session::CompanyInfo, AppError> {
+        self.active_company().ok_or_else(db_not_ready)
+    }
+
+    fn company_id(&self) -> Result<String, AppError> {
+        Ok(self.company_for_risk()?.id)
+    }
+
+    fn db(&self) -> Result<&RiskDb, AppError> {
+        self.risk.db.as_ref().ok_or_else(db_not_ready)
+    }
+
+    fn with_risk_db<T>(
+        &mut self,
+        work: impl FnOnce(&RiskDb) -> Result<T, vault_risk::AppError>,
+    ) -> Result<T, AppError> {
+        let result = match self.risk.db.as_ref() {
+            Some(db) => work(db),
+            None => return Err(self.note_app(db_not_ready())),
+        };
+        result.map_err(|error| self.note_err(error))
+    }
+
+    fn note_err(&mut self, error: vault_risk::AppError) -> AppError {
+        self.note_app(lift(error))
+    }
+
+    fn note_app(&mut self, error: AppError) -> AppError {
+        self.risk.error = Some(error.message.clone());
+        self.risk.notice = None;
+        error
+    }
+
+    fn ok(&mut self, text: impl Into<String>) {
+        self.risk.notice = Some(text.into());
+        self.risk.error = None;
+    }
+}
+
+fn db_not_ready() -> AppError {
+    AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()")
+}
+
+fn missing_db() -> vault_risk::AppError {
+    vault_risk::AppError::new("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()")
+}
+
+fn lift(error: vault_risk::AppError) -> AppError {
+    AppError::with_code(error.code, error.message)
+}
+
+fn session_pair(company_id: &str, revision: u64) -> (SessionState, vault_risk::CompanySession) {
+    let state = SessionState::new(company_id, revision);
+    let received = state.current();
+    (state, received)
+}
+
+fn split_list(value: &str) -> Vec<String> {
+    value
+        .split(|ch| ch == ',' || ch == '，' || ch == '\n' || ch == '、')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn empty_to_none(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn parse_lec(l: &str, e: &str, c: &str) -> Result<(f64, f64, f64), vault_risk::AppError> {
+    let parse = |text: &str| {
+        text.trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+    };
+    match (parse(l), parse(e), parse(c)) {
+        (Some(l), Some(e), Some(c)) => {
+            validate_lec(l, e, c)?;
+            Ok((l, e, c))
+        }
+        _ => validate_lec(f64::NAN, f64::NAN, f64::NAN).map(|_| (0.0, 0.0, 0.0)),
+    }
+}
+
+pub(crate) fn format_d(number: f64) -> String {
+    if number.fract() == 0.0 && number.abs() < 1e15 {
+        format!("{}", number as i64)
+    } else {
+        number.to_string()
+    }
+}
+
+pub(crate) fn level_label(value: &str) -> &'static str {
+    match value {
+        "red" => "重大风险",
+        "orange" => "较大风险",
+        "yellow" => "一般风险",
+        "blue" => "低风险",
+        _ => "未分级",
+    }
+}
+
+pub(crate) fn order_status_label(value: &str) -> &'static str {
+    match value {
+        "open" => "待整改",
+        "in_progress" => "整改中",
+        "pending_review" => "待复查",
+        "closed" => "已关闭",
+        _ => "未知状态",
+    }
+}
+
+pub(crate) fn activity_type_label(value: &str) -> &'static str {
+    match value {
+        "regular" => "常规作业",
+        "unusual" => "非常规作业",
+        "emergency" => "紧急作业",
+        _ => "作业",
+    }
+}
+
+pub(crate) fn activity_status_label(value: &str) -> &'static str {
+    match value {
+        "confirmed" => "已确认",
+        _ => "草稿",
+    }
+}
+
+fn numbered_citations(names: impl IntoIterator<Item = (String, String)>) -> Vec<String> {
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(index, (regulation, article))| format!("R{} {regulation} {article}", index + 1))
+        .collect()
+}
+
+fn followup_line(item: &RiskFollowupCandidate) -> FollowupLine {
+    match item {
+        RiskFollowupCandidate::Control(item) => FollowupLine {
+            id: item.id.clone(),
+            kind: "管控措施".to_string(),
+            summary: item.content.clone(),
+            citations: numbered_citations(item.citations.iter().map(|citation| {
+                (
+                    citation.regulation_name.clone(),
+                    citation.article_number.clone(),
+                )
+            })),
+        },
+        RiskFollowupCandidate::Inspection(item) => FollowupLine {
+            id: item.id.clone(),
+            kind: "排查项".to_string(),
+            summary: item.content.clone(),
+            citations: numbered_citations(item.citations.iter().map(|citation| {
+                (
+                    citation.regulation_name.clone(),
+                    citation.article_number.clone(),
+                )
+            })),
+        },
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(1_700_000_000_000)
+}
+
+fn cell_text(cell: &Cell) -> String {
+    match cell {
+        Cell::Empty => String::new(),
+        Cell::Text(text) => text.clone(),
+        Cell::Int(value) => value.to_string(),
+        Cell::Number(value) => format_d(*value),
+    }
+}
+
+fn workbook_text(book: &Workbook) -> String {
+    let mut text = String::from("风险分级\n");
+    text.push_str(&sheet(&book.risk_sheet));
+    text.push_str("\n排查项\n");
+    text.push_str(&sheet(&book.inspection_sheet));
+    text.push('\n');
+    text
+}
+
+fn sheet(rows: &[Vec<Cell>]) -> String {
+    rows.iter()
+        .map(|row| row.iter().map(cell_text).collect::<Vec<_>>().join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}

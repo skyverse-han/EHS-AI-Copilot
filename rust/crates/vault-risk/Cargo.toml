@@ -1,0 +1,20 @@
+[package]
+name = "vault-risk"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+publish = false
+description = "风险画像、作业活动、LEC、排查、法规引用候选、整改状态机与风险 PDF"
+
+[dependencies]
+# serde 与当前分支的 vault-docs 锁在同一份解析里，风险规则没有改。
+chrono = { version = "0.4.39", default-features = false, features = ["std", "clock"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "=1.0.215", features = ["derive"] }
+serde_json = "=1.0.133"
+sha2 = "=0.10.8"
+ttf-parser = "=0.21.1"
+uuid = { version = "=1.11.0", features = ["v4"] }
+
+[dev-dependencies]
+vault-db = { path = "../vault-db" }
