@@ -1,0 +1,559 @@
+//! 法规工作台：左侧法规，中间虚拟条款表，右侧检索和关键词重合。
+
+use egui::{Color32, RichText, ScrollArea, TextEdit};
+
+use crate::desk::{
+    visible_row_range, ManualJudgment, ARTICLE_ROW_HEIGHT, COMPACT_MAX_WIDTH, SCORE_DISCLAIMER,
+};
+use crate::model::{CompactPane, ShellModel, UNAVAILABLE_FEATURES};
+use crate::theme::Palette;
+
+pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
+    model.ensure_compliance_loaded();
+    handle_shortcuts(ctx, model);
+    let compact = is_compact(ctx);
+    top_bar(ctx, model, palette, compact);
+    if compact {
+        egui::CentralPanel::default().show(ctx, |ui| match model.compact_pane {
+            CompactPane::Navigation => navigation(ui, model, palette),
+            CompactPane::Work => articles(ui, model, palette),
+            CompactPane::Detail => details(ui, model, palette),
+        });
+    } else {
+        if !model.left_collapsed {
+            egui::SidePanel::left("compliance-nav")
+                .resizable(true)
+                .default_width(280.0)
+                .width_range(200.0..=420.0)
+                .show(ctx, |ui| navigation(ui, model, palette));
+        }
+        if !model.right_collapsed {
+            egui::SidePanel::right("compliance-detail")
+                .resizable(true)
+                .default_width(360.0)
+                .width_range(240.0..=520.0)
+                .show(ctx, |ui| details(ui, model, palette));
+        }
+        egui::CentralPanel::default().show(ctx, |ui| articles(ui, model, palette));
+    }
+    non_compliance_dialog(ctx, model, palette);
+}
+
+fn is_compact(ctx: &egui::Context) -> bool {
+    let width = ctx.screen_rect().width();
+    width > 0.0 && width < COMPACT_MAX_WIDTH
+}
+
+fn handle_shortcuts(ctx: &egui::Context, model: &mut ShellModel) {
+    let compact = is_compact(ctx);
+    let side = ctx.input_mut(|input| {
+        let shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+        if input.consume_key(shift, egui::Key::B) {
+            Some(true)
+        } else if input.consume_key(egui::Modifiers::COMMAND, egui::Key::B) {
+            Some(false)
+        } else {
+            None
+        }
+    });
+    let Some(right) = side else {
+        return;
+    };
+    if model.non_compliance_open() {
+        return;
+    }
+    if compact {
+        model.compact_pane = if right {
+            if model.compact_pane == CompactPane::Detail {
+                CompactPane::Work
+            } else {
+                CompactPane::Detail
+            }
+        } else if model.compact_pane == CompactPane::Navigation {
+            CompactPane::Work
+        } else {
+            CompactPane::Navigation
+        };
+    } else if right {
+        model.right_collapsed = !model.right_collapsed;
+    } else {
+        model.left_collapsed = !model.left_collapsed;
+    }
+}
+
+fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compact: bool) {
+    egui::TopBottomPanel::top("compliance-bar").show(ctx, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("法规合规")
+                    .color(palette.text_heading)
+                    .strong(),
+            );
+            if let Some(company) = model.active_company() {
+                ui.label(RichText::new(company.name).color(palette.text_primary));
+            }
+            if compact {
+                if ui
+                    .selectable_label(model.compact_pane == CompactPane::Navigation, "导航")
+                    .clicked()
+                {
+                    model.compact_pane = CompactPane::Navigation;
+                }
+                if ui
+                    .selectable_label(model.compact_pane == CompactPane::Work, "工作区")
+                    .clicked()
+                {
+                    model.compact_pane = CompactPane::Work;
+                }
+                if ui
+                    .selectable_label(model.compact_pane == CompactPane::Detail, "详情")
+                    .clicked()
+                {
+                    model.compact_pane = CompactPane::Detail;
+                }
+            } else {
+                let left = if model.left_collapsed {
+                    "展开导航"
+                } else {
+                    "隐藏导航"
+                };
+                if ui.button(left).on_hover_text("Ctrl+B").clicked() {
+                    model.left_collapsed = !model.left_collapsed;
+                }
+                let right = if model.right_collapsed {
+                    "展开详情"
+                } else {
+                    "隐藏详情"
+                };
+                if ui.button(right).on_hover_text("Ctrl+Shift+B").clicked() {
+                    model.right_collapsed = !model.right_collapsed;
+                }
+            }
+            for (id, label) in UNAVAILABLE_FEATURES {
+                if ui.button(*label).clicked() {
+                    let _ = model.open_unavailable(id);
+                }
+            }
+            let theme = if model.is_dark() {
+                "使用浅色"
+            } else {
+                "使用深色"
+            };
+            if ui.button(theme).clicked() {
+                model.toggle_theme();
+            }
+        });
+        if let Some(error) = model.error() {
+            ui.label(RichText::new(error).color(palette.danger));
+        }
+    });
+}
+
+fn navigation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
+    ui.heading(RichText::new("法规").color(palette.text_heading));
+    ui.label(
+        RichText::new("录入法规名称后即可记条款。分类由人工指定。")
+            .color(palette.text_muted)
+            .size(12.0),
+    );
+    ui.add(
+        TextEdit::singleline(&mut model.desk.regulation_name)
+            .hint_text("法规名称")
+            .desired_width(f32::INFINITY),
+    );
+    let choices = model.category_choices();
+    let mut category = model.desk.category_id.clone();
+    let selected = choices
+        .iter()
+        .find(|choice| choice.id == category)
+        .map(|choice| choice.name.as_str())
+        .unwrap_or("不指定分类");
+    egui::ComboBox::from_id_salt("regulation-category")
+        .selected_text(selected)
+        .width(ui.available_width())
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut category, String::new(), "不指定分类");
+            for choice in &choices {
+                ui.selectable_value(&mut category, choice.id.clone(), choice.name.as_str());
+            }
+        });
+    model.desk.category_id = category;
+    let name = model.desk.regulation_name.clone();
+    let category_id = model.desk.category_id.clone();
+    if ui
+        .add_enabled(!name.trim().is_empty(), egui::Button::new("录入法规"))
+        .clicked()
+    {
+        let category = if category_id.trim().is_empty() {
+            None
+        } else {
+            Some(category_id.as_str())
+        };
+        let _ = model.create_regulation(&name, category);
+    }
+    ui.separator();
+    let files = model.regulations();
+    if files.is_empty() {
+        ui.label(RichText::new("还没有法规。").color(palette.text_muted));
+        return;
+    }
+    let height = ui.available_height().max(120.0);
+    ScrollArea::vertical()
+        .max_height(height)
+        .show_rows(ui, 56.0, files.len(), |ui, range| {
+            for file in &files[range] {
+                let selected = model.desk.selected_file_id.as_deref() == Some(file.id.as_str());
+                let category = file.category_name.as_deref().unwrap_or("未分类");
+                let text = format!("{}\n{category} · {} 条", file.name, file.article_count);
+                if ui.selectable_label(selected, text).clicked() {
+                    let _ = model.select_file(&file.id);
+                }
+            }
+        });
+}
+
+fn articles(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
+    ui.heading(RichText::new("条款").color(palette.text_heading));
+    let counts = model.status_counts();
+    ui.label(
+        RichText::new(format!(
+            "人工判定 · 合规 {} · 不合规 {} · 不适用 {} · 未判定 {}",
+            counts[1].2, counts[2].2, counts[3].2, counts[4].2
+        ))
+        .color(palette.text_secondary),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for (filter, label, count) in counts {
+            let text = format!("{count} {label}");
+            if ui
+                .selectable_label(model.desk.filter == filter, text)
+                .clicked()
+            {
+                model.set_filter(filter);
+            }
+        }
+    });
+    if model.desk.selected_file_id.is_none() {
+        ui.label(RichText::new("请先在左侧录入一部法规。").color(palette.text_muted));
+        return;
+    }
+    ui.add(
+        TextEdit::singleline(&mut model.desk.article_number)
+            .hint_text("条款编号，如第一条")
+            .desired_width(220.0),
+    );
+    ui.add(
+        TextEdit::multiline(&mut model.desk.article_content)
+            .hint_text("条款内容")
+            .desired_rows(3)
+            .desired_width(f32::INFINITY),
+    );
+    let number = model.desk.article_number.clone();
+    let content = model.desk.article_content.clone();
+    if ui
+        .add_enabled(
+            !number.trim().is_empty() && !content.trim().is_empty(),
+            egui::Button::new("确认添加"),
+        )
+        .clicked()
+    {
+        let _ = model.create_article(&number, &content);
+    }
+    if let Some(text) = selected_text(model) {
+        ui.label(RichText::new(snippet(&text, 180)).color(palette.text_primary));
+    }
+    if model.article_count() == 0 {
+        ui.label(RichText::new("这部法规还没有条款。").color(palette.text_muted));
+        model.note_painted(0.0, 0.0, Vec::new());
+        return;
+    }
+    let viewport = ui.available_height().clamp(ARTICLE_ROW_HEIGHT, 10_000.0);
+    let scroll = model.desk.article_scroll;
+    let total = model.filtered_indexes().len();
+    if total == 0 {
+        ui.label(RichText::new("没有符合筛选的条款。").color(palette.text_muted));
+        model.note_painted(scroll, viewport, Vec::new());
+        return;
+    }
+    let range = visible_row_range(total, scroll, viewport);
+    let rows = model.article_views(range.clone());
+    let mut painted = Vec::new();
+    let output = ScrollArea::vertical()
+        .id_salt("article-rows")
+        .scroll_offset(egui::vec2(0.0, scroll))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if range.start > 0 {
+                ui.add_space(range.start as f32 * ARTICLE_ROW_HEIGHT);
+            }
+            for row in &rows {
+                painted.push(row.id.clone());
+                article_row(ui, model, palette, row);
+            }
+            let tail = total.saturating_sub(range.end);
+            if tail > 0 {
+                ui.add_space(tail as f32 * ARTICLE_ROW_HEIGHT);
+            }
+        });
+    model.note_painted(scroll, viewport, painted);
+    model.desk.article_scroll = output.state.offset.y.max(0.0);
+}
+
+fn article_row(
+    ui: &mut egui::Ui,
+    model: &mut ShellModel,
+    palette: Palette,
+    row: &crate::desk::ArticleRow,
+) {
+    let width = ui.available_width().max(1.0);
+    ui.push_id(&row.id, |ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(width, ARTICLE_ROW_HEIGHT),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                let selected = model.desk.selected_article_id.as_deref() == Some(row.id.as_str());
+                let label = RichText::new(format!("{} {}", row.number, snippet(&row.content, 18)))
+                    .size(13.0);
+                if ui
+                    .add_sized(
+                        [width * 0.42, ARTICLE_ROW_HEIGHT],
+                        egui::SelectableLabel::new(selected, label),
+                    )
+                    .clicked()
+                {
+                    let _ = model.select_article(&row.id);
+                }
+                for judgment in [
+                    ManualJudgment::Compliant,
+                    ManualJudgment::NonCompliant,
+                    ManualJudgment::NotApplicable,
+                    ManualJudgment::Unassessed,
+                ] {
+                    if status_button(ui, palette, judgment, row.judgment == judgment).clicked() {
+                        let _ = model.judge(&row.id, judgment);
+                    }
+                }
+            },
+        );
+    });
+}
+
+fn status_button(
+    ui: &mut egui::Ui,
+    palette: Palette,
+    judgment: ManualJudgment,
+    active: bool,
+) -> egui::Response {
+    let color = match judgment {
+        ManualJudgment::Compliant => palette.success,
+        ManualJudgment::NonCompliant => palette.danger,
+        ManualJudgment::NotApplicable => palette.info,
+        ManualJudgment::Unassessed => palette.warning,
+    };
+    let text = if active {
+        RichText::new(judgment.label())
+            .size(12.0)
+            .color(Color32::WHITE)
+    } else {
+        RichText::new(judgment.label()).size(12.0).color(color)
+    };
+    let mut button = egui::Button::new(text);
+    if active {
+        button = button.fill(color);
+    }
+    ui.add(button)
+}
+
+fn details(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
+    ScrollArea::vertical().show(ui, |ui| {
+        ui.heading(RichText::new("检索").color(palette.text_heading));
+        ui.label(RichText::new(SCORE_DISCLAIMER).color(palette.warning));
+        ui.add(
+            TextEdit::singleline(&mut model.desk.search_query)
+                .hint_text("检索词")
+                .desired_width(f32::INFINITY),
+        );
+        let query = model.desk.search_query.clone();
+        if ui
+            .add_enabled(!query.trim().is_empty(), egui::Button::new("检索"))
+            .clicked()
+        {
+            let _ = model.search();
+        }
+        let hits = model.desk.search_hits.clone();
+        if hits.is_empty() {
+            ui.label(
+                RichText::new("输入检索词后查找条款。这里的分数不是合规结论。")
+                    .color(palette.text_muted),
+            );
+        } else {
+            ui.label(
+                RichText::new(format!("找到 {} 条", hits.len())).color(palette.text_secondary),
+            );
+            ScrollArea::vertical().max_height(220.0).show_rows(
+                ui,
+                48.0,
+                hits.len(),
+                |ui, range| {
+                    for hit in &hits[range] {
+                        let score = hit
+                            .score
+                            .map(|score| format!("检索排序分 {score:.2}，不是合规结论"))
+                            .unwrap_or_else(|| "文本匹配，没有合规结论".to_string());
+                        let text = format!(
+                            "{}\n{} {}\n{score}",
+                            hit.regulation_name, hit.article_number, hit.snippet
+                        );
+                        if ui.button(text).clicked() {
+                            let ticket = model.navigation_ticket();
+                            let _ = model.complete_navigation(
+                                &ticket,
+                                &hit.regulation_file_id,
+                                &hit.article_id,
+                            );
+                        }
+                    }
+                },
+            );
+        }
+        ui.separator();
+        ui.heading(RichText::new("关键词候选").color(palette.text_heading));
+        ui.label(
+            RichText::new("文本重合只帮助查找相似条款，不能代替人工四态判定。")
+                .color(palette.text_muted)
+                .size(12.0),
+        );
+        let keywords = model.keyword_hits().to_vec();
+        if model.desk.selected_article_id.is_none() {
+            ui.label(
+                RichText::new("选择一条条款后，这里列出与其他条款的文本重合。")
+                    .color(palette.text_muted),
+            );
+        } else if keywords.is_empty() {
+            ui.label(RichText::new("没有与其他条款重合的关键词。").color(palette.text_muted));
+        } else {
+            for hit in &keywords {
+                let text = format!(
+                    "{} {} {}\n{}",
+                    hit.regulation_name,
+                    hit.article_number,
+                    hit.overlap_label(),
+                    hit.snippet
+                );
+                if ui.button(text).clicked() {
+                    let ticket = model.navigation_ticket();
+                    let _ = model.complete_navigation(
+                        &ticket,
+                        &hit.regulation_file_id,
+                        &hit.article_id,
+                    );
+                }
+            }
+        }
+        for line in model.reasoning_lines() {
+            ui.label(RichText::new(line).color(palette.text_secondary).size(12.0));
+        }
+        if model.desk.selected_article_id.is_some() && model.conclusion_absent() {
+            ui.label(RichText::new("没有合规结论。需要人工判定。").color(palette.text_secondary));
+        }
+        ui.separator();
+        ui.heading(RichText::new("嵌入").color(palette.text_heading));
+        let state = if model.embedding_available() {
+            "可用"
+        } else {
+            "不可用"
+        };
+        ui.label(RichText::new(format!("嵌入{state}")).color(palette.text_secondary));
+        ui.label(
+            RichText::new(model.embedding_reason())
+                .color(palette.text_muted)
+                .size(12.0),
+        );
+        if ui.button("检查嵌入").clicked() {
+            model.probe_embedding();
+        }
+        if let Some(code) = model.embedding_code() {
+            ui.label(RichText::new(code).color(palette.danger).size(12.0));
+        }
+    });
+}
+
+fn non_compliance_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
+    let Some(mut draft) = model.desk.draft.clone() else {
+        return;
+    };
+    let mut action = 0;
+    egui::Window::new("不合规详情")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.label(
+                RichText::new("请填写不合规条款的详细信息和整改计划").color(palette.text_muted),
+            );
+            ui.label("不合规情况描述 *");
+            ui.add(
+                TextEdit::multiline(&mut draft.description)
+                    .hint_text("请描述不合规的具体情况...")
+                    .desired_rows(3)
+                    .desired_width(360.0),
+            );
+            ui.label("整改措施");
+            ui.add(
+                TextEdit::multiline(&mut draft.remediation_plan)
+                    .desired_rows(3)
+                    .desired_width(360.0),
+            );
+            ui.label("整改负责人");
+            ui.add(
+                TextEdit::singleline(&mut draft.responsible_person)
+                    .hint_text("姓名")
+                    .desired_width(360.0),
+            );
+            ui.label("计划完成时间");
+            ui.add(
+                TextEdit::singleline(&mut draft.deadline)
+                    .hint_text("例如 2026-12-31")
+                    .desired_width(360.0),
+            );
+            ui.horizontal(|ui| {
+                if ui.button("取消").clicked() {
+                    action = 2;
+                }
+                if ui
+                    .add_enabled(
+                        !draft.description.trim().is_empty(),
+                        egui::Button::new("确认"),
+                    )
+                    .clicked()
+                {
+                    action = 1;
+                }
+            });
+        });
+    model.desk.draft = Some(draft);
+    if action == 1 {
+        let _ = model.confirm_non_compliance();
+    } else if action == 2 {
+        model.cancel_non_compliance();
+    }
+}
+
+fn selected_text(model: &ShellModel) -> Option<String> {
+    let id = model.desk.selected_article_id.as_deref()?;
+    model
+        .desk
+        .articles
+        .iter()
+        .find(|article| article.id == id)
+        .map(|article| article.content.clone())
+}
+
+fn snippet(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max).collect();
+    format!("{head}…")
+}
