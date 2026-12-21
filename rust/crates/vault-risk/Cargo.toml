@@ -1,0 +1,14 @@
+[package]
+name = "vault-risk"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+publish = false
+description = "风险画像、作业活动、LEC、排查、法规引用候选、整改状态机与风险 PDF"
+
+[dependencies]
+chrono = { version = "=0.4.39", default-features = false, features = ["std", "clock"] }
+serde = { version = "=1.0.210", features = ["derive"] }
+serde_json = "=1.0.132"
+sha2 = "=0.10.8"
+uuid = { version = "=1.11.0", features = ["v4"] }
