@@ -1,0 +1,26 @@
+[package]
+name = "vault-ui"
+version = "0.1.0"
+edition = "2021"
+description = "ComplianceVault 企业窗口（egui）"
+license = "ISC"
+publish = false
+
+[lib]
+name = "vault_ui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "compliancevault"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+vault-session = { path = "../vault-session" }
+
+[dev-dependencies]
+vault-db = { path = "../vault-db" }
