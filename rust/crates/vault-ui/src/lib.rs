@@ -1,9 +1,12 @@
-//! egui 企业窗口和法规工作台。中文字体随程序带上，深浅色可以在窗口里切换。
+//! egui 企业窗口、法规工作台、文档导入、报告、Excel、Vault 与备份。中文字体随程序带上，深浅色可以在窗口里切换。
 
 mod desk;
+mod export_desk;
+mod export_view;
 mod import;
 mod import_view;
 mod model;
+mod report_md;
 mod theme;
 mod view;
 mod workbench;
@@ -16,8 +19,10 @@ pub use desk::{
     visible_row_range, CategoryChoice, ManualJudgment, NavigationTicket, RegulationSummary,
     SearchHit, ARTICLE_ROW_HEIGHT, COMPACT_MAX_WIDTH, SCORE_DISCLAIMER,
 };
+pub use export_desk::{ExportPane, SavedReport, SuggestionLine};
 pub use import::ArticleRecord;
 pub use model::{CompactPane, Screen, SessionSnapshot, SetupForm, ShellModel};
+pub use report_md::{parse_report_markdown, ReportBlock};
 
 pub fn run() -> eframe::Result<()> {
     let user_data = vault_session::resolve_user_data_dir().unwrap_or_else(|error| {

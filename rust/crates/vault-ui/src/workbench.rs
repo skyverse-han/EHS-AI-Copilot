@@ -38,6 +38,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     }
     non_compliance_dialog(ctx, model, palette);
     crate::import_view::show(ctx, model, palette);
+    crate::export_view::show(ctx, model, palette);
 }
 
 fn is_compact(ctx: &egui::Context) -> bool {
@@ -132,6 +133,18 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
             }
             if ui.button("导入文档").clicked() {
                 model.open_import();
+            }
+            if ui.button("合规报告").clicked() {
+                model.open_export(crate::export_desk::ExportPane::Report);
+            }
+            if ui.button("Excel").clicked() {
+                model.open_export(crate::export_desk::ExportPane::Excel);
+            }
+            if ui.button("Vault").clicked() {
+                model.open_export(crate::export_desk::ExportPane::Vault);
+            }
+            if ui.button("备份").clicked() {
+                model.open_export(crate::export_desk::ExportPane::Backup);
             }
             for (id, label) in UNAVAILABLE_FEATURES {
                 if ui.button(*label).clicked() {
