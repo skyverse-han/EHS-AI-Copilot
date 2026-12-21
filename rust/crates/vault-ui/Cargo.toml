@@ -2,7 +2,7 @@
 name = "vault-ui"
 version = "0.1.0"
 edition = "2021"
-description = "ComplianceVault 企业窗口、法规工作台、文档导入与报告备份（egui）"
+description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份与法规版本（egui）"
 license = "ISC"
 publish = false
 
@@ -26,6 +26,7 @@ uuid = { version = "1", features = ["v4"] }
 vault-compliance = { path = "../vault-compliance" }
 vault-docs = { path = "../vault-docs" }
 vault-export = { path = "../vault-export" }
+vault-regulations = { path = "../vault-regulations" }
 vault-session = { path = "../vault-session" }
 
 [dev-dependencies]

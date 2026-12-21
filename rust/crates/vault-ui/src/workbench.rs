@@ -39,6 +39,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     non_compliance_dialog(ctx, model, palette);
     crate::import_view::show(ctx, model, palette);
     crate::export_view::show(ctx, model, palette);
+    crate::regulations_view::show(ctx, model, palette);
 }
 
 fn is_compact(ctx: &egui::Context) -> bool {
@@ -146,6 +147,12 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
             if ui.button("备份").clicked() {
                 model.open_export(crate::export_desk::ExportPane::Backup);
             }
+            if ui.button("法规版本").clicked() {
+                model.open_versions();
+            }
+            if ui.button("适用范围").clicked() {
+                model.open_scope_dialog();
+            }
             for (id, label) in UNAVAILABLE_FEATURES {
                 if ui.button(*label).clicked() {
                     let _ = model.open_unavailable(id);
@@ -162,6 +169,9 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
         });
         if let Some(error) = model.error() {
             ui.label(RichText::new(error).color(palette.danger));
+        }
+        if let Some(notice) = model.scope.notice.clone() {
+            ui.label(RichText::new(notice).color(palette.success));
         }
     });
 }

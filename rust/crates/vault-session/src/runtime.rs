@@ -163,6 +163,15 @@ impl CompanyRuntime {
         work(db.connection())
     }
 
+    /// 版本关联要在同一条连接上开立即事务，所以需要可变连接。
+    pub fn with_app_mut<T>(
+        &mut self,
+        work: impl FnOnce(&mut rusqlite::Connection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let db = self.db.as_mut().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
+        work(db.connection_mut())
+    }
+
     pub fn set_vault_path_raw(&self, value: &str) -> Result<(), AppError> {
         let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
         db.set_setting_raw("vaultPath", value).map_err(AppError::from)

@@ -15,7 +15,7 @@ use vault_export::path_security::{
 use vault_export::report::{
     adopt_reasoning_suggestion, build_compliance_report_snapshot, ReportBuildInput, ReportKind,
 };
-use vault_export::types::EnterpriseInfo;
+use vault_export::types::{EnterpriseInfo, RegulationScopeSnapshot};
 use vault_export::vault::{get_vault_report_relative_path, SqliteVaultSource, VaultSync};
 use vault_session::{AppError, CompanyInfo};
 
@@ -157,13 +157,21 @@ impl ShellModel {
             let file_id = self.desk.selected_file_id.clone().ok_or_else(|| {
                 AppError::with_code("INVALID_PARAMS", "单法规报告缺少法规文件 ID")
             })?;
-            self.generate_report(ReportKind::Single, Some(file_id), None)
+            self.generate_report(ReportKind::Single, Some(file_id), None, None)
         })();
         self.record(result)
     }
 
     pub fn generate_enterprise_report(&mut self) -> Result<SavedReport, AppError> {
-        let result = self.generate_report(ReportKind::Enterprise, None, None);
+        let result = self.generate_report(ReportKind::Enterprise, None, None, None);
+        self.record(result)
+    }
+
+    pub fn generate_enterprise_report_with_scope(
+        &mut self,
+        scope: RegulationScopeSnapshot,
+    ) -> Result<SavedReport, AppError> {
+        let result = self.generate_report(ReportKind::Enterprise, None, None, Some(scope));
         self.record(result)
     }
 
@@ -505,6 +513,7 @@ impl ShellModel {
         kind: ReportKind,
         file_id: Option<String>,
         file_ids: Option<Vec<String>>,
+        scope: Option<RegulationScopeSnapshot>,
     ) -> Result<SavedReport, AppError> {
         let company = self.require_company()?;
         let enterprise = enterprise_info(&company);
@@ -517,7 +526,7 @@ impl ShellModel {
                     kind,
                     regulation_file_id: file_id.as_deref(),
                     file_ids: file_ids.as_deref(),
-                    scope: None,
+                    scope: scope.as_ref(),
                     enterprise,
                 },
             )

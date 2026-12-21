@@ -84,7 +84,7 @@ fn apply(model: &mut ShellModel, action: Action) {
             let _ = model.generate_single_report();
         }
         Action::GenerateEnterprise => {
-            let _ = model.generate_enterprise_report();
+            model.open_scope_for_report();
         }
         Action::OpenReport(id) => {
             let _ = model.open_saved_report(&id);
