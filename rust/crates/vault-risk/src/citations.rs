@@ -1,8 +1,12 @@
+use rusqlite::Connection;
 use serde_json::json;
 
-use crate::db::Data;
+use crate::error::AppError;
 use crate::hashutil::canonical_hash;
-use crate::types::{char_index, slice_chars, Article, CitationSnapshot, RiskCandidateCitation};
+use crate::repo;
+use crate::types::{
+    char_index, slice_chars, Activity, Article, CitationSnapshot, RiskCandidateCitation,
+};
 
 pub const MAX_CITATIONS: usize = 6;
 
@@ -51,7 +55,7 @@ pub fn article_fingerprint(article: &Article) -> serde_json::Value {
     })
 }
 
-pub fn activity_fingerprint(activity: &crate::types::Activity) -> serde_json::Value {
+pub fn activity_fingerprint(activity: &Activity) -> serde_json::Value {
     json!({
         "id": activity.id,
         "company_id": activity.company_id,
@@ -66,10 +70,10 @@ pub fn activity_fingerprint(activity: &crate::types::Activity) -> serde_json::Va
 }
 
 pub fn find_citations(
-    data: &Data,
+    conn: &Connection,
     name: &str,
     regulation_file_ids: Option<&[String]>,
-) -> Vec<CitationSnapshot> {
+) -> Result<Vec<CitationSnapshot>, AppError> {
     let trimmed = slice_chars(name.trim(), 0, 160);
     let mut queries = vec![trimmed];
     for term in TERMS
@@ -83,20 +87,7 @@ pub fn find_citations(
     let mut seen = Vec::new();
     let mut citations = Vec::new();
     for query in queries.into_iter().filter(|query| !query.is_empty()) {
-        let mut hits = Vec::new();
-        for article in &data.articles {
-            if let Some(file_ids) = regulation_file_ids {
-                if !file_ids.iter().any(|id| id == &article.regulation_file_id) {
-                    continue;
-                }
-            }
-            if article.content.contains(&query) {
-                hits.push(article);
-            }
-        }
-        hits.sort_by(|left, right| left.id.cmp(&right.id));
-        hits.truncate(MAX_CITATIONS);
-        for article in hits {
+        for article in repo::search_articles(conn, &query, regulation_file_ids)? {
             if seen.iter().any(|id: &String| id == &article.id) || article.content.trim().is_empty()
             {
                 continue;
@@ -112,13 +103,13 @@ pub fn find_citations(
                     article_number: slice_chars(&article.article_number, 0, 80),
                     excerpt,
                 },
-                hash: canonical_hash(&article_fingerprint(article)),
+                hash: canonical_hash(&article_fingerprint(&article)),
             });
-            seen.push(article.id.clone());
+            seen.push(article.id);
             if citations.len() == MAX_CITATIONS {
-                return citations;
+                return Ok(citations);
             }
         }
     }
-    citations
+    Ok(citations)
 }

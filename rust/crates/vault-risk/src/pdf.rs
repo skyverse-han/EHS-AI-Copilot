@@ -1,4 +1,4 @@
-use crate::db::Data;
+use crate::db::RiskDb;
 use crate::error::AppError;
 use crate::snapshot::{
     read_risk_export_snapshot, ActiveCompany, RiskExportSnapshot, SnapshotLimits, MAX_HTML_BYTES,
@@ -42,34 +42,36 @@ pub struct PdfRequest<'a> {
     pub cancel_reason: Option<&'a str>,
 }
 
-pub fn generate_risk_pdf(data: &Data, request: PdfRequest<'_>) -> Result<Vec<u8>, AppError> {
+pub fn generate_risk_pdf(db: &RiskDb, request: PdfRequest<'_>) -> Result<Vec<u8>, AppError> {
     if let Some(reason) = request.cancel_reason {
         return Err(AppError::new("USER_CANCELED", reason));
     }
-    let text = render_risk_report_text(data, &request)?;
+    let text = render_risk_report_text(db, &request)?;
     Ok(write_pdf(&text))
 }
 
-pub fn render_risk_report_text(data: &Data, request: &PdfRequest<'_>) -> Result<String, AppError> {
-    let snapshot = load_snapshot(data, request)?;
+pub fn render_risk_report_text(db: &RiskDb, request: &PdfRequest<'_>) -> Result<String, AppError> {
+    let snapshot = load_snapshot(db, request)?;
     let _html_len = html_byte_length(&snapshot, request.company_id)?;
     Ok(plain_text(&snapshot, request.company_id))
 }
 
-fn load_snapshot(data: &Data, request: &PdfRequest<'_>) -> Result<RiskExportSnapshot, AppError> {
+fn load_snapshot(db: &RiskDb, request: &PdfRequest<'_>) -> Result<RiskExportSnapshot, AppError> {
     let limits = SnapshotLimits {
         max_rows: MAX_ROWS,
         max_text_bytes: MAX_HTML_BYTES,
         error_message: SIZE_ERROR.to_string(),
     };
-    read_risk_export_snapshot(
-        data,
-        request.session_company_id,
-        request.company_id,
-        request.active_company.as_ref(),
-        Some(&limits),
-        iso_millis(request.now_ms),
-    )
+    db.with_conn(|conn| {
+        read_risk_export_snapshot(
+            conn,
+            request.session_company_id,
+            request.company_id,
+            request.active_company.as_ref(),
+            Some(&limits),
+            iso_millis(request.now_ms),
+        )
+    })
 }
 
 fn iso_millis(ms: i64) -> String {
@@ -311,28 +313,173 @@ fn html_byte_length(snapshot: &RiskExportSnapshot, company_id: &str) -> Result<u
     Ok(html.len())
 }
 
+const CJK_FONT: &[u8] = include_bytes!("../../../assets/NotoSansCJKsc-Regular.otf");
+
 pub fn write_pdf(report: &str) -> Vec<u8> {
-    let stream = report.as_bytes();
-    let mut objects: Vec<Vec<u8>> = Vec::new();
-    objects.push(b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 5 0 R >> >>".to_vec());
-    objects.push(b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec());
-    objects.push(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> >> >>".to_vec());
-    let page_stream = b"BT /F1 12 Tf 48 800 Td (ComplianceVault risk report) Tj ET\n".to_vec();
-    let mut file_obj = format!(
-        "<< /Type /EmbeddedFile /Subtype /text#2Fplain /Length {} >>\nstream\n",
-        stream.len()
+    let face = ttf_parser::Face::parse(CJK_FONT, 0).expect("Noto Sans CJK");
+    let units = face.units_per_em() as i32;
+    let scale = |value: i16| -> i32 { value as i32 * 1000 / units.max(1) };
+    let bbox = face.global_bounding_box();
+    let mut cmap = String::from(
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+    );
+    let mut used: Vec<(u16, char)> = Vec::new();
+    let mut content = String::from("BT\n/F1 11 Tf\n48 800 Td\n14 TL\n");
+    for line in report.split('\n') {
+        let mut hex = String::new();
+        for ch in line.chars() {
+            let cid = face.glyph_index(ch).map(|glyph| glyph.0).unwrap_or(0);
+            if !used
+                .iter()
+                .any(|(existing, _)| *existing == cid && used.iter().any(|(_, seen)| *seen == ch))
+            {
+                if !used.iter().any(|(_, seen)| *seen == ch) {
+                    used.push((cid, ch));
+                }
+            }
+            hex.push_str(&format!("{cid:04X}"));
+        }
+        content.push('<');
+        content.push_str(&hex);
+        content.push_str("> Tj\nT*\n");
+    }
+    content.push_str("ET\n");
+    let mut batch = Vec::new();
+    for (cid, ch) in &used {
+        let mut utf16 = Vec::new();
+        utf16.extend(
+            ch.encode_utf16(&mut [0; 2])
+                .iter()
+                .flat_map(|unit| unit.to_be_bytes()),
+        );
+        let encoded: String = utf16.iter().map(|byte| format!("{byte:02X}")).collect();
+        batch.push(format!("<{cid:04X}> <{encoded}>"));
+    }
+    for chunk in batch.chunks(100) {
+        cmap.push_str(&format!("{} beginbfchar\n", chunk.len()));
+        for line in chunk {
+            cmap.push_str(line);
+            cmap.push('\n');
+        }
+        cmap.push_str("endbfchar\n");
+    }
+    cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    let descriptor = format!(
+        "<< /Type /FontDescriptor /FontName /NotoSansCJKsc-Regular /Flags 4 /FontBBox [{llx} {lly} {urx} {ury}] /ItalicAngle 0 /Ascent {ascent} /Descent {descent} /CapHeight {cap} /FontFile3 9 0 R >>",
+        llx = scale(bbox.x_min),
+        lly = scale(bbox.y_min),
+        urx = scale(bbox.x_max),
+        ury = scale(bbox.y_max),
+        ascent = scale(face.ascender()),
+        descent = scale(face.descender()),
+        cap = scale(face.ascender()),
+    );
+    let mut font_file = format!(
+        "<< /Length {} /Subtype /CIDFontType0C >>\nstream\n",
+        CJK_FONT.len()
     )
     .into_bytes();
-    file_obj.extend_from_slice(stream);
-    if !stream.ends_with(b"\n") {
-        file_obj.push(b'\n');
+    font_file.extend_from_slice(CJK_FONT);
+    font_file.extend_from_slice(b"\nendstream");
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{content}endstream", content.len()).into_bytes(),
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /NotoSansCJKsc-Regular /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>".to_vec(),
+        b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /NotoSansCJKsc-Regular /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 8 0 R /DW 1000 >>".to_vec(),
+        format!("<< /Length {} >>\nstream\n{cmap}endstream", cmap.len()).into_bytes(),
+        descriptor.into_bytes(),
+        font_file,
+    ];
+    assemble_pdf(&objects)
+}
+
+pub fn extract_pdf_text(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    let cmap_at = text.find("begincmap").unwrap_or(0);
+    let cmap_end = text[cmap_at..]
+        .find("endcmap")
+        .map(|index| cmap_at + index)
+        .unwrap_or(text.len());
+    let mut map = std::collections::HashMap::<u16, String>::new();
+    for line in text[cmap_at..cmap_end].lines() {
+        let Some(src_at) = line.find('<') else {
+            continue;
+        };
+        let Some(src_end) = line[src_at + 1..].find('>') else {
+            continue;
+        };
+        let dst_from = src_at + 1 + src_end;
+        let Some(dst_at) = line[dst_from..].find('<') else {
+            continue;
+        };
+        let dst_abs = dst_from + dst_at;
+        let Some(dst_end) = line[dst_abs + 1..].find('>') else {
+            continue;
+        };
+        let src = &line[src_at + 1..src_at + 1 + src_end];
+        let dst = &line[dst_abs + 1..dst_abs + 1 + dst_end];
+        let Ok(cid) = u16::from_str_radix(src, 16) else {
+            continue;
+        };
+        let bytes = hex_bytes(dst);
+        let units: Vec<u16> = bytes
+            .chunks(2)
+            .filter_map(|pair| {
+                if pair.len() == 2 {
+                    Some(u16::from_be_bytes([pair[0], pair[1]]))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if let Ok(rendered) = String::from_utf16(&units) {
+            map.insert(cid, rendered);
+        }
     }
-    file_obj.extend_from_slice(b"endstream");
-    objects.push(page_stream);
-    objects.push(file_obj);
-    objects.push(b"<< /Names [(risk-report.txt) 7 0 R] >>".to_vec());
-    objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
-    objects.push(b"<< /Type /Filespec /F (risk-report.txt) /EF << /F 5 0 R >> >>".to_vec());
+    let bt = text
+        .find("\nBT\n")
+        .or_else(|| text.find("BT\n"))
+        .unwrap_or(0);
+    let et = text[bt..]
+        .find("\nET")
+        .map(|index| bt + index)
+        .unwrap_or(text.len());
+    let mut extracted = String::new();
+    let body = &text[bt..et];
+    let mut cursor = 0;
+    while let Some(start) = body[cursor..].find('<') {
+        let abs = cursor + start;
+        let Some(end) = body[abs + 1..].find('>') else {
+            break;
+        };
+        let hex = &body[abs + 1..abs + 1 + end];
+        if body[abs + end + 2..].trim_start().starts_with("Tj") {
+            let bytes = hex_bytes(hex);
+            for pair in bytes.chunks(2) {
+                if pair.len() == 2 {
+                    let cid = u16::from_be_bytes([pair[0], pair[1]]);
+                    if let Some(chars) = map.get(&cid) {
+                        extracted.push_str(chars);
+                    }
+                }
+            }
+            extracted.push('\n');
+        }
+        cursor = abs + 1 + end;
+    }
+    extracted
+}
+
+fn hex_bytes(value: &str) -> Vec<u8> {
+    let digits: String = value.chars().filter(|ch| ch.is_ascii_hexdigit()).collect();
+    (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap_or(0))
+        .collect()
+}
+
+fn assemble_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut output = b"%PDF-1.4\n".to_vec();
     let mut offsets = vec![0u64];
     for (index, object) in objects.iter().enumerate() {

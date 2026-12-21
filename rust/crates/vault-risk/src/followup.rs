@@ -7,6 +7,7 @@ use crate::citations::{activity_fingerprint, find_citations};
 use crate::db::RiskDb;
 use crate::error::{invalid, AppError};
 use crate::hashutil::canonical_hash;
+use crate::repo;
 use crate::session::{feature_unavailable, Clock, SessionState};
 use crate::types::{
     chars_len, control_level_ok, frequency_ok, hierarchy_ok, slice_chars, AiSettings,
@@ -150,14 +151,14 @@ impl RiskFollowupService {
             .map(crate::candidate::file_ids_of)
             .transpose()?;
         let (source_hash, source_json, query, kind) =
-            db.with(|data| read_source(data, &received.company_id, input))?;
+            db.with_conn(|conn| read_source(conn, &received.company_id, input))?;
         if !settings.api_enabled {
             return Err(invalid("请先在设置中启用 AI API"));
         }
         if settings.credential.is_empty() || settings.api_base_url.is_empty() {
             return Err(invalid("请先在设置中配置 AI API 的地址和凭证"));
         }
-        let citations = db.with(|data| find_citations(data, &query, file_ids.as_deref()));
+        let citations = db.with_conn(|conn| find_citations(conn, &query, file_ids.as_deref()))?;
         let prompt = make_prompt(kind, &source_json, &citations);
         let response = match transport(settings, &prompt) {
             Ok(response) => response,
@@ -167,7 +168,7 @@ impl RiskFollowupService {
             }
         };
         session.assert_current(received)?;
-        let current = db.with(|data| read_source(data, &received.company_id, input))?;
+        let current = db.with_conn(|conn| read_source(conn, &received.company_id, input))?;
         if current.0 != source_hash {
             return Err(invalid("作业活动、风险或管控措施已变更，请重新生成候选"));
         }
@@ -226,22 +227,21 @@ impl RiskFollowupService {
         let now = self.clock.now();
         self.prune(session, now);
         let prepared = self.cache.get(candidate_id).cloned();
-        let result = db.transaction(|data| {
-            if let Some(existing) = data.followups.iter().find(|row| {
-                row.candidate_id == candidate_id && row.company_id == received.company_id
-            }) {
+        let result = db.transaction(|conn| {
+            if let Some(existing) = repo::followup(conn, &received.company_id, candidate_id)? {
                 let alive = match existing.kind.as_str() {
-                    "control" => data.controls.iter().any(|item| {
-                        item.id == existing.item_id
-                            && data.risks.iter().any(|risk| {
-                                risk.id == item.risk_item_id
-                                    && risk.id == existing.risk_id
-                                    && risk.company_id == received.company_id
-                            })
+                    "control" => repo::control(conn, existing.item_id)?.is_some_and(|item| {
+                        item.risk_item_id == existing.risk_id
+                            && repo::risk(conn, item.risk_item_id)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|risk| {
+                                    risk.company_id == received.company_id
+                                        && risk.id == existing.risk_id
+                                })
                     }),
-                    _ => data.inspections.iter().any(|item| {
-                        item.id == existing.item_id
-                            && item.company_id == received.company_id
+                    _ => repo::inspection(conn, existing.item_id)?.is_some_and(|item| {
+                        item.company_id == received.company_id
                             && item.risk_item_id == existing.risk_id
                     }),
                 };
@@ -266,35 +266,34 @@ impl RiskFollowupService {
                     control_measure_id: item.control_measure_id,
                 },
             };
-            let (hash, _, _, _) = read_source(data, &received.company_id, &input)?;
+            let (hash, _, _, _) = read_source(conn, &received.company_id, &input)?;
             if hash != cached.source_hash {
                 return Err(invalid("作业活动、风险或管控措施已变更，请重新生成候选"));
             }
             for citation in &cached.citations {
-                match data.article(&citation.citation.article_id) {
+                match repo::article(conn, &citation.citation.article_id)? {
                     Some(article)
-                        if canonical_hash(&crate::citations::article_fingerprint(article))
+                        if canonical_hash(&crate::citations::article_fingerprint(&article))
                             == citation.hash => {}
                     _ => return Err(invalid("法规条款已变更或删除，请重新生成候选")),
                 }
             }
             let item_id = match &cached.candidate {
-                RiskFollowupCandidate::Control(item) => {
-                    let id = data.alloc_control_id();
-                    data.controls.push(ControlMeasure {
-                        id,
+                RiskFollowupCandidate::Control(item) => repo::insert_control(
+                    conn,
+                    &ControlMeasure {
+                        id: 0,
                         risk_item_id: item.risk_id,
                         hierarchy: item.hierarchy.clone(),
                         control_level: item.control_level.clone(),
                         content: item.content.clone(),
                         responsible_role: Some(item.responsible_role.clone()),
-                    });
-                    id
-                }
-                RiskFollowupCandidate::Inspection(item) => {
-                    let id = data.alloc_inspection_id();
-                    data.inspections.push(InspectionItem {
-                        id,
+                    },
+                )?,
+                RiskFollowupCandidate::Inspection(item) => repo::insert_inspection(
+                    conn,
+                    &InspectionItem {
+                        id: 0,
                         risk_item_id: item.risk_id,
                         company_id: received.company_id.clone(),
                         frequency: item.frequency.clone(),
@@ -303,52 +302,54 @@ impl RiskFollowupService {
                         standard: item.standard.clone(),
                         method: Some(item.method.clone()),
                         responsible_role: Some(item.responsible_role.clone()),
-                    });
-                    id
-                }
+                    },
+                )?,
             };
             let kind = match &cached.candidate {
                 RiskFollowupCandidate::Control(_) => "control",
                 RiskFollowupCandidate::Inspection(_) => "inspection",
             };
             let suggestion = suggestion_json(&cached.candidate);
-            data.followups.push(FollowupAdoption {
-                candidate_id: candidate_id.to_string(),
-                company_id: received.company_id.clone(),
-                kind: kind.to_string(),
-                risk_id: cached.candidate.risk_id(),
-                item_id,
-                control_measure_id: match &cached.candidate {
-                    RiskFollowupCandidate::Inspection(item) => Some(item.control_measure_id),
-                    RiskFollowupCandidate::Control(_) => cached
-                        .source_json
-                        .get("controlMeasure")
-                        .and_then(|value| value.get("id"))
-                        .and_then(|id| id.as_i64()),
-                },
-                suggestion_json: suggestion.to_string(),
-                source_json: cached.source_json.to_string(),
-                source_hash: cached.source_hash.clone(),
-                citations_json: serde_json::to_string(
-                    &cached
-                        .citations
-                        .iter()
-                        .map(|citation| {
-                            json!({
-                                "articleId": citation.citation.article_id,
-                                "regulationName": citation.citation.regulation_name,
-                                "articleNumber": citation.citation.article_number,
-                                "excerpt": citation.citation.excerpt,
-                                "hash": citation.hash,
+            repo::insert_followup(
+                conn,
+                &FollowupAdoption {
+                    candidate_id: candidate_id.to_string(),
+                    company_id: received.company_id.clone(),
+                    kind: kind.to_string(),
+                    risk_id: cached.candidate.risk_id(),
+                    item_id,
+                    control_measure_id: match &cached.candidate {
+                        RiskFollowupCandidate::Inspection(item) => Some(item.control_measure_id),
+                        RiskFollowupCandidate::Control(_) => cached
+                            .source_json
+                            .get("controlMeasure")
+                            .and_then(|value| value.get("id"))
+                            .and_then(|id| id.as_i64()),
+                    },
+                    suggestion_json: suggestion.to_string(),
+                    source_json: cached.source_json.to_string(),
+                    source_hash: cached.source_hash.clone(),
+                    citations_json: serde_json::to_string(
+                        &cached
+                            .citations
+                            .iter()
+                            .map(|citation| {
+                                json!({
+                                    "articleId": citation.citation.article_id,
+                                    "regulationName": citation.citation.regulation_name,
+                                    "articleNumber": citation.citation.article_number,
+                                    "excerpt": citation.citation.excerpt,
+                                    "hash": citation.hash,
+                                })
                             })
-                        })
-                        .collect::<Vec<_>>(),
-                )
-                .unwrap_or_else(|_| "[]".to_string()),
-                prompt_version: PROMPT_VERSION.to_string(),
-                model: cached.model.clone(),
-                adopted_at: now,
-            });
+                            .collect::<Vec<_>>(),
+                    )
+                    .unwrap_or_else(|_| "[]".to_string()),
+                    prompt_version: PROMPT_VERSION.to_string(),
+                    model: cached.model.clone(),
+                    adopted_at: now,
+                },
+            )?;
             Ok(AdoptFollowupResult {
                 kind: kind.to_string(),
                 risk_id: cached.candidate.risk_id(),
@@ -400,7 +401,7 @@ fn validate_ids(input: &FollowupGenerateInput) -> Result<(), AppError> {
 }
 
 fn read_source(
-    data: &crate::db::Data,
+    conn: &rusqlite::Connection,
     company_id: &str,
     input: &FollowupGenerateInput,
 ) -> Result<(String, Value, String, &'static str), AppError> {
@@ -408,15 +409,11 @@ fn read_source(
         FollowupGenerateInput::Control { risk_id }
         | FollowupGenerateInput::Inspection { risk_id, .. } => *risk_id,
     };
-    let risk = data
-        .risks
-        .iter()
-        .find(|risk| risk.id == risk_id && risk.company_id == company_id)
+    let risk = repo::risk(conn, risk_id)?
+        .filter(|risk| risk.company_id == company_id)
         .ok_or_else(|| invalid("请选择当前企业已保存的风险"))?;
-    let activity = data
-        .activities
-        .iter()
-        .find(|activity| activity.id == risk.activity_id && activity.company_id == company_id)
+    let activity = repo::activity(conn, risk.activity_id)?
+        .filter(|activity| activity.company_id == company_id)
         .ok_or_else(|| invalid("请先确认当前企业的风险所属作业活动"))?;
     if activity.status != "confirmed" {
         return Err(invalid("请先确认当前企业的风险所属作业活动"));
@@ -424,23 +421,23 @@ fn read_source(
     let control = match input {
         FollowupGenerateInput::Inspection {
             control_measure_id, ..
-        } => Some(
-            data.controls
-                .iter()
-                .find(|item| item.id == *control_measure_id && item.risk_item_id == risk.id)
-                .ok_or_else(|| invalid("请选择该风险下已保存的管控措施"))?,
-        ),
+        } => Some({
+            let item = repo::control(conn, *control_measure_id)?
+                .filter(|item| item.risk_item_id == risk.id)
+                .ok_or_else(|| invalid("请选择该风险下已保存的管控措施"))?;
+            item
+        }),
         FollowupGenerateInput::Control { .. } => None,
     };
     let snapshot = json!({
         "activity": { "id": activity.id, "name": slice_chars(&activity.name, 0, 160), "type": slice_chars(&activity.activity_type, 0, 80) },
         "risk": { "id": risk.id, "description": slice_chars(&risk.hazard_source, 0, 500), "accidentType": slice_chars(&risk.accident_type, 0, 80) },
-        "controlMeasure": control.map(|item| json!({ "id": item.id, "content": slice_chars(&item.content, 0, 1000) })),
+        "controlMeasure": control.as_ref().map(|item| json!({ "id": item.id, "content": slice_chars(&item.content, 0, 1000) })),
     });
     let hash = canonical_hash(&json!({
-        "activity": activity_fingerprint(activity),
+        "activity": activity_fingerprint(&activity),
         "risk": { "id": risk.id, "hazard_source": risk.hazard_source, "accident_type": risk.accident_type, "company_id": risk.company_id },
-        "control": control.map(|item| json!({ "id": item.id, "content": item.content, "hierarchy": item.hierarchy, "control_level": item.control_level })),
+        "control": control.as_ref().map(|item| json!({ "id": item.id, "content": item.content, "hierarchy": item.hierarchy, "control_level": item.control_level })),
     }));
     let activity_name = snapshot["activity"]["name"].as_str().unwrap_or("");
     let description = snapshot["risk"]["description"].as_str().unwrap_or("");

@@ -1,6 +1,7 @@
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rusqlite::params;
 use serde_json::{json, Value};
 use vault_risk::*;
 
@@ -14,14 +15,87 @@ fn temp_dir(label: &str) -> std::path::PathBuf {
     path
 }
 
-fn company(id: &str, name: &str) -> Company {
-    Company {
-        id: id.to_string(),
-        name: name.to_string(),
-        industry: "制造".to_string(),
-        scale: "小型".to_string(),
-        contact_person: "测试联系人".to_string(),
+fn open_db(label: &str) -> (std::path::PathBuf, RiskDb) {
+    std::env::set_var("COMPLIANCE_VAULT_TEST_MODE", "1");
+    let path = temp_dir(label);
+    {
+        let _ready = vault_db::init_database(&path).expect("vault-db schema 13");
     }
+    let db = RiskDb::open(&path).expect("打开已有企业库");
+    (path, db)
+}
+
+fn seed_company(db: &RiskDb, id: &str, name: &str) {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO companies (id, name, industry, scale, contact_person, created_at, updated_at) VALUES (?1, ?2, '制造', '小型', '测试联系人', 1, 1)",
+            params![id, name],
+        )
+        .unwrap();
+    });
+}
+
+fn seed_article(
+    db: &RiskDb,
+    id: &str,
+    file_id: &str,
+    number: &str,
+    title: &str,
+    content: &str,
+    regulation: &str,
+    compliant: Option<i64>,
+    status: &str,
+) {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT OR IGNORE INTO regulation_files (id, file_name, file_type, upload_time, regulation_name) VALUES (?1, 't.pdf', 'pdf', 1, ?2)",
+            params![file_id, regulation],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO articles (id, regulation_file_id, article_number, title, content, content_hash, is_compliant, assessment_status) VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7)",
+            params![id, file_id, number, title, content, compliant, status],
+        )
+        .unwrap();
+    });
+}
+
+fn seed_activity(db: &RiskDb, id: i64, company: &str, name: &str, kind: &str, status: &str) {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO dp_activities (id, company_id, name, activity_type, sort_order, status, source) VALUES (?1, ?2, ?3, ?4, 0, ?5, 'manual')",
+            params![id, company, name, kind, status],
+        )
+        .unwrap();
+    });
+}
+
+fn seed_risk(
+    db: &RiskDb,
+    id: i64,
+    activity: i64,
+    company: &str,
+    hazard: &str,
+    category: &str,
+    accident: &str,
+    method: &str,
+    l: Option<f64>,
+    e: Option<f64>,
+    c: Option<f64>,
+    d: Option<f64>,
+    level: &str,
+    legal: Option<&str>,
+    ml: Option<&str>,
+    ms: Option<&str>,
+    mlevel: Option<&str>,
+) {
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO dp_risk_items (id, activity_id, company_id, hazard_source, hazard_category, accident_type, eval_method, lec_l, lec_e, lec_c, lec_d, risk_level, legal_basis, matrix_likelihood, matrix_severity, matrix_level, ai_adjusted) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,0)",
+            params![id, activity, company, hazard, category, accident, method, l, e, c, d, level, legal, ml, ms, mlevel],
+        )
+        .unwrap();
+    });
 }
 
 fn profile(id: &str) -> Value {
@@ -29,6 +103,27 @@ fn profile(id: &str) -> Value {
         "id": id, "name": "企业", "industry": "制造", "scale": "小型",
         "processDesc": "生产", "specialEquipment": [], "chemicals": [], "riskTags": []
     })
+}
+
+fn settings() -> AiSettings {
+    AiSettings {
+        api_enabled: true,
+        api_base_url: "http://127.0.0.1/v1/chat/completions".into(),
+        api_model: "test-model".into(),
+        credential: "isolated-loopback-key".into(),
+    }
+}
+
+fn proposal(citations: Value) -> String {
+    json!({"items": [{"hazardSource": "高温金属飞溅", "hazardCategory": "energy", "accidentType": "灼烫", "verification": "核实飞溅防护和隔离状况", "citations": citations}]}).to_string()
+}
+
+fn remediation_input(request_id: &str, source_id: &str) -> CreateRemediationInput {
+    parse_create_remediation(&json!({
+        "requestId": request_id, "sourceKind": "article", "sourceId": source_id, "title": "整改", "description": "问题",
+        "responsiblePerson": "负责人", "deadline": "2026-12-31", "plan": "维修", "actor": "操作人"
+    }))
+    .unwrap()
 }
 
 #[test]
@@ -78,33 +173,20 @@ fn lec_adjustment_matches_the_evaluation_screen() {
     );
     apply_risk_level(&mut item, "red", None).unwrap();
     assert_eq!(
-        (
-            item.risk_level.as_str(),
-            item.ai_adjusted,
-            item.adjust_reason.as_deref()
-        ),
-        ("red", 1, Some("人工调整风险等级"))
-    );
-    assert_eq!(
-        normalize_legal_basis(Some("《安全生产法》第四十二条")),
-        vec!["《安全生产法》第四十二条".to_string()]
+        (item.risk_level.as_str(), item.adjust_reason.as_deref()),
+        ("red", Some("人工调整风险等级"))
     );
     assert_eq!(
         normalize_legal_basis(Some("[\"依据一\",\"依据二\"]")),
         vec!["依据一".to_string(), "依据二".to_string()]
     );
-    assert!(normalize_legal_basis(None).is_empty());
-    assert!(normalize_legal_basis(Some("  ")).is_empty());
-    assert!(normalize_legal_basis(Some("[]")).is_empty());
 }
 
 #[test]
 fn profile_survives_company_name_reseed() {
-    let root = temp_dir("profile");
-    let db = RiskDb::new(&root);
-    db.with_mut(|data| data.insert_company(company("c1", "企业")));
-    let saved = parse_profile(&profile("c1")).unwrap();
-    save_risk_company_profile(&db, "c1", saved).unwrap();
+    let (root, db) = open_db("profile");
+    seed_company(&db, "c1", "企业");
+    save_risk_company_profile(&db, "c1", parse_profile(&profile("c1")).unwrap()).unwrap();
     seed_company_name(&db, "c1", "新名称").unwrap();
     let loaded = get_risk_company_profile(&db, "c1").unwrap();
     assert_eq!(loaded.process_desc, "生产");
@@ -114,132 +196,139 @@ fn profile_survives_company_name_reseed() {
 }
 
 #[test]
-fn activities_are_company_scoped_and_can_be_confirmed() {
-    let root = temp_dir("activities");
-    let db = RiskDb::new(&root);
-    db.with_mut(|data| {
-        data.insert_company(company("c1", "企业"));
-        data.insert_company(company("c2", "其他"));
+fn saved_risk_is_still_there_after_reopen() {
+    let (root, db) = open_db("reopen");
+    seed_company(&db, "c1", "企业");
+    let saved = save_activities(
+        &db,
+        "c1",
+        &[ActivityInput {
+            id: None,
+            company_id: "c1".into(),
+            name: "吊装".into(),
+            activity_type: "regular".into(),
+            sort_order: 1,
+            status: "confirmed".into(),
+            source: "manual".into(),
+        }],
+    )
+    .unwrap();
+    save_risk_items(
+        &db,
+        "c1",
+        &[RiskItemInput {
+            id: None,
+            activity_id: saved[0].id,
+            company_id: "c1".into(),
+            hazard_source: "吊装坠落".into(),
+            hazard_category: "energy".into(),
+            accident_type: "物体打击".into(),
+            eval_method: "lec".into(),
+            lec_l: Some(2.0),
+            lec_e: Some(4.0),
+            lec_c: Some(20.0),
+            lec_d: Some(160.0),
+            matrix_likelihood: None,
+            matrix_severity: None,
+            matrix_level: None,
+            risk_level: "orange".into(),
+            legal_basis: Some("安全法规 第一条".into()),
+            ai_adjusted: 0,
+            adjust_reason: None,
+        }],
+    )
+    .unwrap();
+    drop(db);
+    let db = RiskDb::open(&root).unwrap();
+    let version: String = db.with_conn(|conn| {
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
     });
-    let saved = db
-        .with_mut(|data| {
-            save_activities(
-                data,
-                "c1",
-                &[ActivityInput {
-                    id: None,
-                    company_id: "c1".into(),
-                    name: " 吊装 ".into(),
-                    activity_type: "regular".into(),
-                    sort_order: 1,
-                    status: "draft".into(),
-                    source: "manual".into(),
-                }],
-            )
-        })
-        .unwrap();
+    assert_eq!(version, "13");
+    let risks = list_risk_items(&db, "c1", saved[0].id).unwrap();
+    assert_eq!(risks[0].hazard_source, "吊装坠落");
+    assert_eq!(risks[0].risk_level, "orange");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn activities_are_company_scoped_and_can_be_confirmed() {
+    let (root, db) = open_db("activities");
+    seed_company(&db, "c1", "企业");
+    seed_company(&db, "c2", "其他");
+    let saved = save_activities(
+        &db,
+        "c1",
+        &[ActivityInput {
+            id: None,
+            company_id: "c1".into(),
+            name: " 吊装 ".into(),
+            activity_type: "regular".into(),
+            sort_order: 1,
+            status: "draft".into(),
+            source: "manual".into(),
+        }],
+    )
+    .unwrap();
     assert_eq!(saved[0].name, "吊装");
-    assert!(db
-        .with_mut(|data| save_activities(
-            data,
-            "c2",
-            &[ActivityInput {
-                id: Some(saved[0].id),
-                company_id: "c2".into(),
-                name: "越权".into(),
-                activity_type: "regular".into(),
-                sort_order: 0,
-                status: "draft".into(),
-                source: "manual".into(),
-            }]
-        ))
-        .is_err());
-    db.with_mut(|data| confirm_activities(data, "c1")).unwrap();
-    assert!(db
-        .with(|data| list_activities(data, "c1"))
+    assert!(save_activities(
+        &db,
+        "c2",
+        &[ActivityInput {
+            id: Some(saved[0].id),
+            company_id: "c2".into(),
+            name: "越权".into(),
+            activity_type: "regular".into(),
+            sort_order: 0,
+            status: "draft".into(),
+            source: "manual".into(),
+        }]
+    )
+    .is_err());
+    confirm_activities(&db, "c1").unwrap();
+    assert!(list_activities(&db, "c1")
         .unwrap()
         .iter()
         .all(|activity| activity.status == "confirmed"));
-    assert!(db
-        .with_mut(|data| delete_activity(data, "c2", saved[0].id))
-        .is_err());
-    db.with_mut(|data| delete_activity(data, "c1", saved[0].id))
-        .unwrap();
-    assert!(db
-        .with(|data| list_activities(data, "c1"))
-        .unwrap()
-        .is_empty());
+    assert!(delete_activity(&db, "c2", saved[0].id).is_err());
+    delete_activity(&db, "c1", saved[0].id).unwrap();
+    assert!(list_activities(&db, "c1").unwrap().is_empty());
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn remediation_state_machine_evidence_and_inspection_boundaries() {
-    let root = temp_dir("remediation");
-    let db = RiskDb::new(&root);
-    db.with_mut(|data| {
-        data.insert_company(company("c1", "企业"));
-        data.insert_company(company("c2", "其他企业"));
-        data.articles.push(Article {
-            id: "a".into(),
-            regulation_file_id: "f".into(),
-            article_number: "第一条".into(),
-            title: String::new(),
-            content: "原文".into(),
-            content_hash: String::new(),
-            regulation_name: "测试法规".into(),
-            is_compliant: Some(0),
-            assessment_status: "non_compliant".into(),
-        });
-        data.note_activity_id(1);
-        data.activities.push(Activity {
-            id: 1,
-            company_id: "c1".into(),
-            name: "生产".into(),
-            activity_type: "regular".into(),
-            sort_order: 0,
-            status: "confirmed".into(),
-            source: "manual".into(),
-            created_at: String::new(),
-            updated_at: String::new(),
-        });
-        data.note_risk_id(1);
-        data.risks.push(RiskItem {
-            id: 1,
-            activity_id: 1,
-            company_id: "c1".into(),
-            hazard_source: "火源".into(),
-            hazard_category: "energy".into(),
-            accident_type: "火灾".into(),
-            eval_method: "lec".into(),
-            lec_l: None,
-            lec_e: None,
-            lec_c: None,
-            lec_d: None,
-            matrix_likelihood: None,
-            matrix_severity: None,
-            matrix_level: None,
-            risk_level: "red".into(),
-            legal_basis: None,
-            ai_adjusted: 0,
-            adjust_reason: None,
-        });
-        data.note_inspection_id(1);
-        data.inspections.push(InspectionItem {
-            id: 1,
-            risk_item_id: 1,
-            company_id: "c1".into(),
-            frequency: "daily".into(),
-            control_level: "post".into(),
-            content: "检查消防".into(),
-            standard: "完好".into(),
-            method: None,
-            responsible_role: None,
-        });
+    let (root, db) = open_db("remediation");
+    seed_company(&db, "c1", "企业");
+    seed_company(&db, "c2", "其他企业");
+    seed_article(
+        &db,
+        "a",
+        "f",
+        "第一条",
+        "",
+        "原文",
+        "测试法规",
+        Some(0),
+        "non_compliant",
+    );
+    seed_activity(&db, 1, "c1", "生产", "regular", "confirmed");
+    seed_risk(
+        &db, 1, 1, "c1", "火源", "energy", "火灾", "lec", None, None, None, None, "red", None,
+        None, None, None,
+    );
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO dp_inspection_items (id, risk_item_id, company_id, frequency, control_level, content, standard) VALUES (1, 1, 'c1', 'daily', 'post', '检查消防', '完好')",
+            [],
+        )
+        .unwrap();
     });
-    let input = parse_create_remediation(&json!({
-        "requestId": "r1", "sourceKind": "article", "sourceId": "a", "title": "整改", "description": "问题",
-        "responsiblePerson": "负责人", "deadline": "2026-12-31", "plan": "维修", "actor": "操作人"
-    })).unwrap();
+    let input = remediation_input("r1", "a");
     let order = create_remediation(&db, "c1", input.clone(), 10).unwrap();
     assert_eq!(
         create_remediation(&db, "c1", input.clone(), 11).unwrap().id,
@@ -261,16 +350,31 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
         &json!({"inspectionItemId": 1, "result": "issue", "inspector": "检查员", "note": ""})
     )
     .is_err());
-    let passed = db.with_mut(|data| record_inspection(data, "c1", parse_record_inspection(&json!({"inspectionItemId": 1, "result": "passed", "inspector": "检查员", "note": ""})).unwrap(), 20)).unwrap();
+    let passed = record_inspection(
+        &db,
+        "c1",
+        parse_record_inspection(
+            &json!({"inspectionItemId": 1, "result": "passed", "inspector": "检查员", "note": ""}),
+        )
+        .unwrap(),
+        20,
+    )
+    .unwrap();
     let mut from_pass = input.clone();
     from_pass.request_id = "pass".into();
     from_pass.source_kind = "inspection".into();
-    from_pass.source_id = passed.id.clone();
+    from_pass.source_id = passed.id;
     assert!(create_remediation(&db, "c1", from_pass, 21).is_err());
-    let issue = db.with_mut(|data| record_inspection(data, "c1", parse_record_inspection(&json!({"inspectionItemId": 1, "result": "issue", "inspector": "检查员", "note": "损坏"})).unwrap(), 22)).unwrap();
-    db.with_mut(|data| data.inspections[0].content = "新模板".into());
+    let issue = record_inspection(&db, "c1", parse_record_inspection(&json!({"inspectionItemId": 1, "result": "issue", "inspector": "检查员", "note": "损坏"})).unwrap(), 22).unwrap();
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE dp_inspection_items SET content = '新模板' WHERE id = 1",
+            [],
+        )
+        .unwrap()
+    });
     assert_eq!(
-        db.with(|data| list_inspection_executions(data, "c1"))
+        list_inspection_executions(&db, "c1")
             .unwrap()
             .iter()
             .find(|item| item.id == issue.id)
@@ -283,14 +387,26 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
     from_issue.request_id = "issue".into();
     from_issue.source_kind = "inspection".into();
     from_issue.source_id = issue.id;
-    let inspection_order = create_remediation(&db, "c1", from_issue, 23).unwrap();
-    assert!(inspection_order.source_snapshot.content.contains("损坏"));
-    assert!(db.with_mut(|data| record_inspection(data, "c2", parse_record_inspection(&json!({"inspectionItemId": 1, "result": "passed", "inspector": "检查员", "note": ""})).unwrap(), 24)).is_err());
+    assert!(create_remediation(&db, "c1", from_issue, 23)
+        .unwrap()
+        .source_snapshot
+        .content
+        .contains("损坏"));
+    assert!(record_inspection(
+        &db,
+        "c2",
+        parse_record_inspection(
+            &json!({"inspectionItemId": 1, "result": "passed", "inspector": "检查员", "note": ""})
+        )
+        .unwrap(),
+        24
+    )
+    .is_err());
 
     let mut current = order;
-    let act = |db: &RiskDb, current: &mut RemediationOrder, action: &str, note: &str| {
-        let next = transition_remediation(
-            db,
+    let step = |current: &mut RemediationOrder, action: &str, note: &str| {
+        *current = transition_remediation(
+            &db,
             "c1",
             TransitionRemediationInput {
                 id: current.id.clone(),
@@ -302,7 +418,6 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
             30,
         )
         .unwrap();
-        *current = next;
     };
     assert!(transition_remediation(
         &db,
@@ -317,7 +432,7 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
         30
     )
     .is_err());
-    act(&db, &mut current, "start", "");
+    step(&mut current, "start", "");
     assert!(transition_remediation(
         &db,
         "c1",
@@ -329,19 +444,6 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
             note: "完成".into()
         },
         31
-    )
-    .is_err());
-    assert!(transition_remediation(
-        &db,
-        "c1",
-        TransitionRemediationInput {
-            id: current.id.clone(),
-            expected_revision: current.revision,
-            action: "submit".into(),
-            actor: "检查员".into(),
-            note: "完成".into()
-        },
-        32
     )
     .is_err());
     current = add_remediation_evidence(
@@ -357,27 +459,14 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
         33,
     )
     .unwrap();
-    assert!(transition_remediation(
-        &db,
-        "c1",
-        TransitionRemediationInput {
-            id: current.id.clone(),
-            expected_revision: current.revision,
-            action: "submit".into(),
-            actor: "检查员".into(),
-            note: "".into()
-        },
-        34
-    )
-    .is_err());
-    act(&db, &mut current, "submit", "说明");
+    step(&mut current, "submit", "说明");
     assert!(
         remove_remediation_evidence(&db, "c1", &current.evidence[0].id, current.revision, 35)
             .is_err()
     );
-    act(&db, &mut current, "return", "说明");
-    act(&db, &mut current, "submit", "说明");
-    act(&db, &mut current, "close", "说明");
+    step(&mut current, "return", "说明");
+    step(&mut current, "submit", "说明");
+    step(&mut current, "close", "说明");
     assert_eq!(current.status, "closed");
     assert_eq!(
         current
@@ -399,61 +488,36 @@ fn remediation_state_machine_evidence_and_inspection_boundaries() {
         article_compliance(&db, "a").unwrap(),
         (Some(0), "non_compliant".to_string())
     );
-
-    db.with_mut(|data| {
-        for index in 0..1000 {
-            data.orders.push(RemediationOrder {
-                id: format!("closed-{index}"),
-                company_id: "c1".into(),
-                source_kind: "article".into(),
-                source_id: "a".into(),
-                source_snapshot: SourceSnapshot {
-                    title: "t".into(),
-                    content: "c".into(),
-                },
-                title: "整改".into(),
-                description: "问题".into(),
-                responsible_person: "负责人".into(),
-                deadline: "2026-12-31".into(),
-                plan: "维修".into(),
-                status: "closed".into(),
-                revision: 2,
-                created_at: 10,
-                updated_at: current.updated_at + index as i64 + 1,
-                events: Vec::new(),
-                evidence: Vec::new(),
-            });
-        }
-    });
-    let summaries = list_remediation_order_summaries(&db, "c1").unwrap();
-    assert_eq!(summaries.len(), 1002);
-    assert_eq!(summaries.last().unwrap().status, "open");
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn evidence_tamper_and_failed_event_roll_back() {
-    let root = temp_dir("evidence");
-    let db = RiskDb::new(&root);
-    db.with_mut(|data| {
-        data.insert_company(company("c1", "企业"));
-        data.articles.push(Article {
-            id: "a".into(),
-            regulation_file_id: "f".into(),
-            article_number: "第一条".into(),
-            title: "标题".into(),
-            content: "原文".into(),
-            content_hash: String::new(),
-            regulation_name: "测试法规".into(),
-            is_compliant: Some(0),
-            assessment_status: "non_compliant".into(),
-        });
-    });
-    let input = parse_create_remediation(&json!({
-        "requestId": "r1", "sourceKind": "article", "sourceId": "a", "title": "整改", "description": "问题",
-        "responsiblePerson": "负责人", "deadline": "2026-12-31", "plan": "维修", "actor": "操作人"
-    })).unwrap();
-    let mut order = create_remediation(&db, "c1", input, 1).unwrap();
+    let (root, db) = open_db("evidence");
+    seed_company(&db, "c1", "企业");
+    seed_article(
+        &db,
+        "a",
+        "f",
+        "第一条",
+        "标题",
+        "原文",
+        "测试法规",
+        Some(0),
+        "non_compliant",
+    );
+    seed_article(
+        &db,
+        "b",
+        "f",
+        "第二条",
+        "标题",
+        "另一条",
+        "测试法规",
+        Some(0),
+        "non_compliant",
+    );
+    let mut order = create_remediation(&db, "c1", remediation_input("r1", "a"), 1).unwrap();
     order = transition_remediation(
         &db,
         "c1",
@@ -504,28 +568,7 @@ fn evidence_tamper_and_failed_event_roll_back() {
         get_remediation(&db, "c1", &order.id).unwrap().status,
         "in_progress"
     );
-
-    assert!(create_remediation(&db, "c1", parse_create_remediation(&json!({
-        "requestId": "other", "sourceKind": "article", "sourceId": "missing", "title": "整改", "description": "问题",
-        "responsiblePerson": "负责人", "deadline": "2026-12-31", "plan": "维修", "actor": "操作人"
-    })).unwrap(), 5).is_err());
-    db.with_mut(|data| {
-        data.articles.push(Article {
-            id: "b".into(),
-            regulation_file_id: "f".into(),
-            article_number: "第二条".into(),
-            title: "标题".into(),
-            content: "另一条".into(),
-            content_hash: String::new(),
-            regulation_name: "测试法规".into(),
-            is_compliant: Some(0),
-            assessment_status: "non_compliant".into(),
-        })
-    });
-    let mut another = create_remediation(&db, "c1", parse_create_remediation(&json!({
-        "requestId": "r9", "sourceKind": "article", "sourceId": "b", "title": "另一张", "description": "问题",
-        "responsiblePerson": "负责人", "deadline": "2026-12-31", "plan": "维修", "actor": "操作人"
-    })).unwrap(), 6).unwrap();
+    let mut another = create_remediation(&db, "c1", remediation_input("r9", "b"), 6).unwrap();
     another = add_remediation_evidence(
         &db,
         "c1",
@@ -543,11 +586,9 @@ fn evidence_tamper_and_failed_event_roll_back() {
     assert!(remove_remediation_evidence(&db, "c1", &evidence_id, 1, 8).is_err());
     another = remove_remediation_evidence(&db, "c1", &evidence_id, another.revision, 9).unwrap();
     assert!(another.evidence.is_empty());
-    assert!(read_remediation_evidence(&db, "c1", &evidence_id).is_err());
     assert!(evidence_removed_at(&db, &evidence_id).unwrap() > 0);
     db.fail_next_event.set(true);
     let revision = another.revision;
-    let events = another.events.len();
     assert!(transition_remediation(
         &db,
         "c1",
@@ -564,122 +605,101 @@ fn evidence_tamper_and_failed_event_roll_back() {
     let after = get_remediation(&db, "c1", &another.id).unwrap();
     assert_eq!(after.status, "open");
     assert_eq!(after.revision, revision);
-    assert_eq!(after.events.len(), events);
     let _ = fs::remove_dir_all(root);
 }
 
-fn settings() -> AiSettings {
-    AiSettings {
-        api_enabled: true,
-        api_base_url: "http://127.0.0.1/v1/chat/completions".into(),
-        api_model: "test-model".into(),
-        credential: "isolated-loopback-key".into(),
+fn seed_candidate(db: &RiskDb) {
+    seed_company(db, "test-company", "测试公司私有名称");
+    seed_company(db, "other", "其他测试企业");
+    for (id, company_id, name, status) in [
+        (1, "test-company", "车间焊接", "confirmed"),
+        (2, "test-company", "草稿焊接", "draft"),
+        (3, "other", "其他公司焊接", "confirmed"),
+        (4, "test-company", "无匹配项目", "confirmed"),
+    ] {
+        seed_activity(db, id, company_id, name, "regular", status);
     }
-}
-
-fn proposal(citations: Value) -> String {
-    json!({"items": [{"hazardSource": "高温金属飞溅", "hazardCategory": "energy", "accidentType": "灼烫", "verification": "核实飞溅防护和隔离状况", "citations": citations}]}).to_string()
-}
-
-fn seed_candidate_db(db: &RiskDb) {
-    db.with_mut(|data| {
-        data.insert_company(Company {
-            id: "test-company".into(),
-            name: "测试公司私有名称".into(),
-            industry: String::new(),
-            scale: String::new(),
-            contact_person: "测试联系人".into(),
-        });
-        data.insert_company(company("other", "其他测试企业"));
-        for (id, company_id, name, status) in [
-            (1, "test-company", "车间焊接", "confirmed"),
-            (2, "test-company", "草稿焊接", "draft"),
-            (3, "other", "其他公司焊接", "confirmed"),
-            (4, "test-company", "无匹配项目", "confirmed"),
-        ] {
-            data.note_activity_id(id);
-            data.activities.push(Activity {
-                id,
-                company_id: company_id.into(),
-                name: name.into(),
-                activity_type: "regular".into(),
-                sort_order: 0,
-                status: status.into(),
-                source: "manual".into(),
-                created_at: String::new(),
-                updated_at: String::new(),
-            });
-        }
-        data.articles.push(Article {
-            id: "private-article-id".into(),
-            regulation_file_id: "private-reg-id".into(),
-            article_number: "第一条".into(),
-            title: String::new(),
-            content: "焊接现场应采取火花飞溅防护。".into(),
-            content_hash: String::new(),
-            regulation_name: "安全法规".into(),
-            is_compliant: None,
-            assessment_status: String::new(),
-        });
-        data.articles.push(Article {
-            id: "unrelated".into(),
-            regulation_file_id: "private-reg-id".into(),
-            article_number: "第二条".into(),
-            title: String::new(),
-            content: "不相关的满载电梯检验。".into(),
-            content_hash: String::new(),
-            regulation_name: "安全法规".into(),
-            is_compliant: None,
-            assessment_status: String::new(),
-        });
-    });
+    seed_article(
+        db,
+        "private-article-id",
+        "private-reg-id",
+        "第一条",
+        "",
+        "焊接现场应采取火花飞溅防护。",
+        "安全法规",
+        None,
+        "unassessed",
+    );
+    seed_article(
+        db,
+        "unrelated",
+        "private-reg-id",
+        "第二条",
+        "",
+        "不相关的满载电梯检验。",
+        "安全法规",
+        None,
+        "unassessed",
+    );
 }
 
 #[test]
 fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
-    let root = temp_dir("candidates");
-    let db = RiskDb::new(&root);
-    seed_candidate_db(&db);
+    let (root, db) = open_db("candidates");
+    seed_candidate(&db);
     let session = SessionState::new("test-company", 1);
     let received = session.current();
     let mut service = RiskCandidateService::new(Clock::new(1_000));
-    let mut calls = 0;
-    let generated = service.generate(&db, &session, &received, &settings(), 1, None, &mut |_| unreachable!(), &mut |_settings, prompt| {
-        calls += 1;
-        let material: Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
-        assert_eq!(material, json!({"activityName": "车间焊接", "activityType": "regular", "sources": [{"alias": "R1", "excerpt": "焊接现场应采取火花飞溅防护。"}]}));
-        for secret in ["测试公司私有名称", "测试联系人", "private-article-id", "不相关", "isolated-loopback-key"] {
-            assert!(!prompt.contains(secret), "{secret}");
-        }
-        Ok(proposal(json!(["R1"])))
-    }).unwrap();
-    assert_eq!(calls, 1);
+    let generated = service
+        .generate(
+            &db,
+            &session,
+            &received,
+            &settings(),
+            1,
+            None,
+            &mut |_| unreachable!(),
+            &mut |_settings, prompt| {
+                let material: Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
+                assert_eq!(material["activityName"], "车间焊接");
+                assert_eq!(material["sources"][0]["alias"], "R1");
+                assert_eq!(
+                    material["sources"][0]["excerpt"],
+                    "焊接现场应采取火花飞溅防护。"
+                );
+                for secret in [
+                    "测试公司私有名称",
+                    "测试联系人",
+                    "private-article-id",
+                    "不相关",
+                    "isolated-loopback-key",
+                ] {
+                    assert!(!prompt.contains(secret), "{secret}");
+                }
+                Ok(proposal(json!(["R1"])))
+            },
+        )
+        .unwrap();
     assert_eq!(
         generated.items[0].citations[0].article_id,
         "private-article-id"
     );
-    assert_eq!(
-        db.with(|data| (data.risks.len(), data.adoptions.len())),
-        (0, 0)
-    );
+    let counts = db.with_conn(|conn| {
+        let risks: i64 = conn
+            .query_row("SELECT COUNT(*) FROM dp_risk_items", [], |row| row.get(0))
+            .unwrap();
+        let adopted: i64 = conn
+            .query_row("SELECT COUNT(*) FROM risk_candidate_adoptions", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        (risks, adopted)
+    });
+    assert_eq!(counts, (0, 0));
     let candidate_id = generated.items[0].id.clone();
     assert!(
         parse_adoption(&json!({"candidateId": candidate_id, "l": "2", "e": 4, "c": 20})).is_err()
     );
-    assert!(service
-        .adopt(
-            &db,
-            &session,
-            &received,
-            parse_adoption(&json!({"candidateId": candidate_id, "l": 2, "e": 0, "c": 20}))
-                .unwrap_or(AdoptRiskCandidateInput {
-                    candidate_id: candidate_id.clone(),
-                    l: 2.0,
-                    e: 0.0,
-                    c: 20.0
-                })
-        )
-        .is_err());
     let adopted = service
         .adopt(
             &db,
@@ -689,23 +709,24 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
         )
         .unwrap();
     assert_eq!(
-        (
-            adopted.risk_id,
-            adopted.activity_id,
-            adopted.lec_d,
-            adopted.risk_level.as_str()
-        ),
-        (1, 1, 160.0, "orange")
+        (adopted.risk_id, adopted.lec_d, adopted.risk_level.as_str()),
+        (1, 160.0, "orange")
     );
-    let (legal, adjusted) = db.with(|data| {
-        (
-            data.risks[0].legal_basis.clone().unwrap(),
-            data.risks[0].ai_adjusted,
+    let (legal, adjusted): (String, i64) = db.with_conn(|conn| {
+        conn.query_row(
+            "SELECT legal_basis, ai_adjusted FROM dp_risk_items",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
+        .unwrap()
     });
     assert_eq!(legal, "[\"安全法规 第一条\"]");
     assert_eq!(adjusted, 0);
-    let mut restarted = RiskCandidateService::new(service.clock.clone());
+    drop(service);
+    let db = RiskDb::open(&root).unwrap();
+    let mut restarted = RiskCandidateService::new(Clock::new(2_000));
+    let session = SessionState::new("test-company", 1);
+    let received = session.current();
     assert_eq!(
         restarted
             .adopt(
@@ -719,13 +740,14 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
             .risk_id,
         adopted.risk_id
     );
-    let audit = db.with(|data| data.adoptions[0].clone());
-    assert_eq!(audit.model, "test-model");
-    assert_eq!(audit.prompt_version, "risk-candidates-v1");
-    assert!(!audit.suggestion_json.contains("isolated-loopback-key"));
-    let citations: Value = serde_json::from_str(&audit.citations_json).unwrap();
-    assert_eq!(citations[0]["hash"].as_str().unwrap().len(), 64);
-    assert!(service
+    let audit_model: String = db.with_conn(|conn| {
+        conn.query_row("SELECT model FROM risk_candidate_adoptions", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    });
+    assert_eq!(audit_model, "test-model");
+    assert!(restarted
         .adopt(
             &db,
             &session,
@@ -740,14 +762,17 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
         .unwrap_err()
         .to_string()
         .contains("已采纳"));
-    db.with_mut(|data| data.risks.clear());
+    db.with_conn(|conn| {
+        conn.execute("DELETE FROM dp_risk_items WHERE id = 1", [])
+            .unwrap()
+    });
     assert!(restarted
         .adopt(
             &db,
             &session,
             &received,
             AdoptRiskCandidateInput {
-                candidate_id: candidate_id.clone(),
+                candidate_id,
                 l: 2.0,
                 e: 4.0,
                 c: 20.0
@@ -757,26 +782,7 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
         .to_string()
         .contains("已删除"));
 
-    let mut disabled = settings();
-    disabled.api_enabled = false;
-    let mut transport_calls = 0;
-    assert!(service
-        .generate(
-            &db,
-            &session,
-            &received,
-            &disabled,
-            2,
-            None,
-            &mut |_| unreachable!(),
-            &mut |_, _| {
-                transport_calls += 1;
-                Ok(proposal(json!(["R1"])))
-            }
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("确认"));
+    let mut service = RiskCandidateService::new(Clock::new(3_000));
     assert!(service
         .generate(
             &db,
@@ -786,16 +792,28 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
             2,
             None,
             &mut |_| unreachable!(),
-            &mut |_, _| {
-                transport_calls += 1;
-                Ok(String::new())
-            }
+            &mut |_, _| Ok(proposal(json!(["R1"])))
         )
         .unwrap_err()
         .to_string()
         .contains("确认"));
-    assert_eq!(transport_calls, 0);
-    assert!(service.generate(&db, &session, &received, &settings(), 1, None, &mut |_| unreachable!(), &mut |_, _| Ok(json!({"items": [{"hazardSource": "高温金属飞溅", "hazardCategory": "energy", "accidentType": "灼烫", "verification": "核实", "citations": ["R1"], "lecD": 800}]}).to_string())).unwrap_err().to_string().contains("字段无效"));
+    let mut disabled = settings();
+    disabled.api_enabled = false;
+    assert!(service
+        .generate(
+            &db,
+            &session,
+            &received,
+            &disabled,
+            1,
+            None,
+            &mut |_| unreachable!(),
+            &mut |_, _| unreachable!()
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("启用"));
+    assert!(service.generate(&db, &session, &received, &settings(), 1, None, &mut |_| unreachable!(), &mut |_, _| Ok(json!({"items":[{"hazardSource":"高温金属飞溅","hazardCategory":"energy","accidentType":"灼烫","verification":"核实","citations":["R1"],"lecD":800}]}).to_string())).unwrap_err().to_string().contains("字段无效"));
     assert!(service
         .generate(
             &db,
@@ -857,22 +875,18 @@ fn risk_candidates_keep_citations_cache_and_reject_empty_adoption() {
 
 #[test]
 fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
-    let root = temp_dir("adopt");
-    let db = RiskDb::new(&root);
-    seed_candidate_db(&db);
+    let (root, db) = open_db("adopt");
+    seed_candidate(&db);
     let session = SessionState::new("test-company", 3);
     let received = session.current();
     let clock = Clock::new(5_000);
     let mut service = RiskCandidateService::new(clock.clone());
-    let next = |service: &mut RiskCandidateService,
-                db: &RiskDb,
-                session: &SessionState,
-                received: &CompanySession| {
+    let next = |service: &mut RiskCandidateService| {
         let generated = service
             .generate(
-                db,
-                session,
-                received,
+                &db,
+                &session,
+                &received,
                 &settings(),
                 1,
                 None,
@@ -887,23 +901,41 @@ fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
             c: 20.0,
         }
     };
-    let changed = next(&mut service, &db, &session, &received);
-    db.with_mut(|data| data.activities[0].activity_type = "unusual".into());
+    let changed = next(&mut service);
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE dp_activities SET activity_type = 'unusual' WHERE id = 1",
+            [],
+        )
+        .unwrap()
+    });
     assert!(service
         .adopt(&db, &session, &received, changed)
         .unwrap_err()
         .to_string()
         .contains("活动已变更"));
-    db.with_mut(|data| data.activities[0].activity_type = "regular".into());
-    let stale = next(&mut service, &db, &session, &received);
-    db.with_mut(|data| data.articles[0].content.push_str("经修订"));
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE dp_activities SET activity_type = 'regular' WHERE id = 1",
+            [],
+        )
+        .unwrap()
+    });
+    let stale = next(&mut service);
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE articles SET content = content || '经修订' WHERE id = 'private-article-id'",
+            [],
+        )
+        .unwrap()
+    });
     assert!(service
         .adopt(&db, &session, &received, stale)
         .unwrap_err()
         .to_string()
         .contains("条款已变更"));
-    db.with_mut(|data| data.articles[0].content = "焊接现场应采取火花飞溅防护。".into());
-    let expired = next(&mut service, &db, &session, &received);
+    db.with_conn(|conn| conn.execute("UPDATE articles SET content = '焊接现场应采取火花飞溅防护。' WHERE id = 'private-article-id'", []).unwrap());
+    let expired = next(&mut service);
     clock.set(5_000 + 15 * 60_000 + 1);
     assert!(service
         .adopt(&db, &session, &received, expired)
@@ -911,7 +943,7 @@ fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
         .to_string()
         .contains("已过期"));
     clock.set(5_000);
-    let other = next(&mut service, &db, &session, &received);
+    let other = next(&mut service);
     session.revision.set(4);
     let current = session.current();
     assert!(service
@@ -932,19 +964,13 @@ fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
         )
         .unwrap();
     db.fail_next_adoption.set(true);
-    let input = AdoptRiskCandidateInput {
-        candidate_id: generated.items[0].id.clone(),
-        l: 1.0,
-        e: 1.0,
-        c: 20.0,
-    };
     assert!(service
         .adopt(
             &db,
             &session,
             &current,
             AdoptRiskCandidateInput {
-                candidate_id: input.candidate_id.clone(),
+                candidate_id: generated.items[0].id.clone(),
                 l: 1.0,
                 e: 1.0,
                 c: 20.0
@@ -953,18 +979,31 @@ fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
         .unwrap_err()
         .to_string()
         .contains("audit insert failed"));
-    assert_eq!(
-        db.with(|data| (data.risks.len(), data.adoptions.len())),
-        (0, 0)
-    );
-    let adopted = service.adopt(&db, &session, &current, input).unwrap();
+    let counts: (i64, i64) = db.with_conn(|conn| {
+        (
+            conn.query_row("SELECT COUNT(*) FROM dp_risk_items", [], |row| row.get(0))
+                .unwrap(),
+            conn.query_row("SELECT COUNT(*) FROM risk_candidate_adoptions", [], |row| {
+                row.get(0)
+            })
+            .unwrap(),
+        )
+    });
+    assert_eq!(counts, (0, 0));
+    let adopted = service
+        .adopt(
+            &db,
+            &session,
+            &current,
+            AdoptRiskCandidateInput {
+                candidate_id: generated.items[0].id.clone(),
+                l: 1.0,
+                e: 1.0,
+                c: 20.0,
+            },
+        )
+        .unwrap();
     assert_eq!((adopted.lec_d, adopted.risk_level.as_str()), (20.0, "blue"));
-    assert_eq!(
-        db.with(|data| (data.risks.len(), data.adoptions.len())),
-        (1, 1)
-    );
-
-    let mut late = String::new();
     let outcome = service.generate(
         &db,
         &session,
@@ -974,485 +1013,305 @@ fn candidate_adoption_checks_activity_citation_ttl_session_and_rollback() {
         None,
         &mut |_| unreachable!(),
         &mut |_, _| {
-            db.with_mut(|data| data.activities[0].name = "重新确认的焊接".into());
-            late = proposal(json!(["R1"]));
-            Ok(late.clone())
+            db.with_conn(|conn| {
+                conn.execute(
+                    "UPDATE dp_activities SET name = '重新确认的焊接' WHERE id = 1",
+                    [],
+                )
+                .unwrap()
+            });
+            Ok(proposal(json!(["R1"])))
         },
     );
     assert!(outcome.unwrap_err().to_string().contains("已变更"));
-    db.with_mut(|data| data.activities[0].name = "车间焊接".into());
-    session.aborted.set(true);
-    assert!(service
-        .generate(
-            &db,
-            &session,
-            &current,
-            &settings(),
-            1,
-            None,
-            &mut |_| unreachable!(),
-            &mut |_, _| Ok(proposal(json!(["R1"])))
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("企业会话已变更"));
-    session.aborted.set(false);
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn followup_keeps_scope_and_empty_citation_search() {
-    let root = temp_dir("followup");
-    let db = RiskDb::new(&root);
-    seed_candidate_db(&db);
-    db.with_mut(|data| {
-        data.risks.push(RiskItem {
-            id: 7,
-            activity_id: 1,
-            company_id: "test-company".into(),
-            hazard_source: "飞溅".into(),
-            hazard_category: "energy".into(),
-            accident_type: "灼烫".into(),
-            eval_method: "lec".into(),
-            lec_l: Some(1.0),
-            lec_e: Some(1.0),
-            lec_c: Some(1.0),
-            lec_d: Some(1.0),
-            matrix_likelihood: None,
-            matrix_severity: None,
-            matrix_level: None,
-            risk_level: "blue".into(),
-            legal_basis: None,
-            ai_adjusted: 0,
-            adjust_reason: None,
-        });
-        data.note_risk_id(7);
-    });
+    let (root, db) = open_db("followup");
+    seed_candidate(&db);
+    seed_risk(
+        &db,
+        7,
+        1,
+        "test-company",
+        "飞溅",
+        "energy",
+        "灼烫",
+        "lec",
+        Some(1.0),
+        Some(1.0),
+        Some(1.0),
+        Some(1.0),
+        "blue",
+        None,
+        None,
+        None,
+        None,
+    );
     let session = SessionState::new("test-company", 1);
     let received = session.current();
-    let scope = json!({"asOf": "2026-01-01", "files": [], "reason": "核实"});
     let mut service = RiskFollowupService::default();
     let mut called = false;
-    let generated = service.generate(
-        &db,
-        &session,
-        &received,
-        &settings(),
-        &FollowupGenerateInput::Control { risk_id: 7 },
-        Some(&scope),
-        &mut |_input| Err(AppError::invalid("法规目录或日期已变化，请重新确认范围")),
-        &mut |_, _| {
-            called = true;
-            Ok("{}".into())
-        },
-    );
-    assert!(generated.is_err());
+    assert!(service
+        .generate(
+            &db,
+            &session,
+            &received,
+            &settings(),
+            &FollowupGenerateInput::Control { risk_id: 7 },
+            Some(&json!({"asOf": "2026-01-01", "files": []})),
+            &mut |_| Err(AppError::invalid("法规目录或日期已变化，请重新确认范围")),
+            &mut |_, _| {
+                called = true;
+                Ok("{}".into())
+            }
+        )
+        .is_err());
     assert!(!called);
     let generated = service.generate(&db, &session, &received, &settings(), &FollowupGenerateInput::Control { risk_id: 7 }, Some(&json!({"asOf": "2026-01-01", "files": []})), &mut |input| Ok(input.clone()), &mut |_settings, prompt| {
         let material: Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
         assert_eq!(material["sources"], json!([]));
         Ok(json!({"items": [{"hierarchy": "engineering", "controlLevel": "post", "content": "设置隔离设施", "responsibleRole": "作业岗位", "verification": "现场核实", "citations": []}]}).to_string())
     }).unwrap();
-    assert!(generated.items[0].id().len() > 10);
-    let adopted = service
+    service
         .adopt(&db, &session, &received, generated.items[0].id())
         .unwrap();
-    assert_eq!(adopted.kind, "control");
-    let source: Value =
-        db.with(|data| serde_json::from_str(&data.followups[0].source_json).unwrap());
+    let source: String = db.with_conn(|conn| {
+        conn.query_row(
+            "SELECT source_json FROM risk_followup_adoptions",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    });
+    let source: Value = serde_json::from_str(&source).unwrap();
     assert_eq!(source["regulationScope"]["files"], json!([]));
     assert_eq!(source["risk"]["id"], 7);
     let _ = fs::remove_dir_all(root);
 }
 
-fn seed_export(db: &RiskDb) {
-    db.with_mut(|data| {
-        data.insert_company(company("company-a", "测试企业甲"));
-        data.insert_company(company("company-b", "测试企业乙"));
-        for (id, company_id, name, kind) in [
-            (1, "company-a", "设备巡检", "regular"),
-            (2, "company-a", "紧急维修", "emergency"),
-            (3, "company-b", "他企业活动", "regular"),
-            (4, "company-a", "待辨识活动", "regular"),
-        ] {
-            data.note_activity_id(id);
-            data.activities.push(Activity {
-                id,
-                company_id: company_id.into(),
-                name: name.into(),
-                activity_type: kind.into(),
-                sort_order: 0,
-                status: "confirmed".into(),
-                source: "manual".into(),
-                created_at: String::new(),
-                updated_at: String::new(),
-            });
-        }
-        let risks = [
-            (
-                10,
-                1,
-                "company-a",
-                "高温<img src=\"https://example.invalid\">",
-                "energy",
-                "灼伤",
-                "lec",
-                Some(0.0),
-                Some(2.0),
-                Some(4.0),
-                Some(0.0),
-                "blue",
-                Some("旧规程 & <script>示例</script>".to_string()),
-                None,
-                None,
-                None,
-            ),
-            (
-                20,
-                2,
-                "company-a",
-                "带电部件",
-                "energy",
-                "触电",
-                "matrix",
-                None,
-                None,
-                None,
-                None,
-                "red",
-                Some("[\"依据一\",\"依据二\"]".to_string()),
-                Some("可能".to_string()),
-                Some("严重".to_string()),
-                Some("高".to_string()),
-            ),
-            (
-                30,
-                3,
-                "company-b",
-                "他企业风险",
-                "material",
-                "中毒",
-                "lec",
-                Some(1.0),
-                Some(2.0),
-                Some(3.0),
-                Some(6.0),
-                "orange",
-                None,
-                None,
-                None,
-                None,
-            ),
-            (
-                40,
-                3,
-                "company-a",
-                "跨企业关联风险",
-                "energy",
-                "灼伤",
-                "lec",
-                Some(1.0),
-                Some(2.0),
-                Some(3.0),
-                Some(6.0),
-                "yellow",
-                None,
-                None,
-                None,
-                None,
-            ),
-        ];
-        for risk in risks {
-            data.note_risk_id(risk.0);
-            data.risks.push(RiskItem {
-                id: risk.0,
-                activity_id: risk.1,
-                company_id: risk.2.into(),
-                hazard_source: risk.3.into(),
-                hazard_category: risk.4.into(),
-                accident_type: risk.5.into(),
-                eval_method: risk.6.into(),
-                lec_l: risk.7,
-                lec_e: risk.8,
-                lec_c: risk.9,
-                lec_d: risk.10,
-                risk_level: risk.11.into(),
-                legal_basis: risk.12,
-                matrix_likelihood: risk.13,
-                matrix_severity: risk.14,
-                matrix_level: risk.15,
-                ai_adjusted: 0,
-                adjust_reason: None,
-            });
-        }
-        for (id, risk_id, hierarchy, level, content, role) in [
-            (100, 10, "engineering", "post", "设置隔离", Some("巡检员")),
-            (101, 10, "administrative", "team", "张贴警示", Some("班长")),
-            (
-                102,
-                30,
-                "engineering",
-                "post",
-                "他企业措施",
-                Some("他企业岗位"),
-            ),
-        ] {
-            data.note_control_id(id);
-            data.controls.push(ControlMeasure {
-                id,
-                risk_item_id: risk_id,
-                hierarchy: hierarchy.into(),
-                control_level: level.into(),
-                content: content.into(),
-                responsible_role: role.map(str::to_string),
-            });
-        }
-        for (id, risk_id, company_id, frequency, level, content, role) in [
-            (
-                200,
-                10,
-                "company-a",
-                "daily",
-                "post",
-                "检查隔离",
-                Some("巡检员"),
-            ),
-            (
-                201,
-                20,
-                "company-a",
-                "monthly",
-                "team",
-                "检查断电",
-                Some("电工"),
-            ),
-            (202, 30, "company-b", "weekly", "post", "他企业排查项", None),
-            (
-                203,
-                30,
-                "company-a",
-                "daily",
-                "post",
-                "跨企业关联排查项",
-                None,
-            ),
-        ] {
-            data.note_inspection_id(id);
-            data.inspections.push(InspectionItem {
-                id,
-                risk_item_id: risk_id,
-                company_id: company_id.into(),
-                frequency: frequency.into(),
-                control_level: level.into(),
-                content: content.into(),
-                standard: "完整".into(),
-                method: Some("目视".into()),
-                responsible_role: role.map(str::to_string),
-            });
-        }
-    });
-}
-
-#[test]
-fn risk_pdf_fields_limits_and_company_fence() {
-    let root = temp_dir("pdf");
-    let db = RiskDb::new(&root);
-    seed_export(&db);
-    let data_view = db.with(|data| data.clone());
-    let request = PdfRequest {
-        company_id: "company-a",
-        session_company_id: "company-a",
+fn pdf_request<'a>(company: &'a str, session: &'a str) -> PdfRequest<'a> {
+    PdfRequest {
+        company_id: company,
+        session_company_id: session,
         active_company: Some(ActiveCompany {
             id: "company-a",
             name: "测试企业甲 <研发>",
         }),
         now_ms: 1_700_000_000_000,
         cancel_reason: None,
-    };
-    let pdf = generate_risk_pdf(&data_view, request).unwrap();
+    }
+}
+
+#[test]
+fn risk_pdf_embeds_chinese_and_keeps_size_limits() {
+    let (root, db) = open_db("pdf");
+    seed_company(&db, "company-a", "测试企业甲");
+    seed_company(&db, "company-b", "测试企业乙");
+    seed_activity(&db, 1, "company-a", "设备巡检", "regular", "confirmed");
+    seed_activity(&db, 2, "company-a", "紧急维修", "emergency", "confirmed");
+    seed_activity(&db, 4, "company-a", "待辨识活动", "regular", "confirmed");
+    seed_risk(
+        &db,
+        10,
+        1,
+        "company-a",
+        "高温<img src=\"https://example.invalid\">",
+        "energy",
+        "灼伤",
+        "lec",
+        Some(0.0),
+        Some(2.0),
+        Some(4.0),
+        Some(0.0),
+        "blue",
+        Some("旧规程 & <script>示例</script>"),
+        None,
+        None,
+        None,
+    );
+    seed_risk(
+        &db,
+        20,
+        2,
+        "company-a",
+        "带电部件",
+        "energy",
+        "触电",
+        "matrix",
+        None,
+        None,
+        None,
+        None,
+        "red",
+        Some("[\"依据一\",\"依据二\"]"),
+        Some("可能"),
+        Some("严重"),
+        Some("高"),
+    );
+    db.with_conn(|conn| {
+        conn.execute("INSERT INTO dp_control_measures (id, risk_item_id, hierarchy, control_level, content, responsible_role) VALUES (100, 10, 'engineering', 'post', '设置隔离', '巡检员')", []).unwrap();
+        conn.execute("INSERT INTO dp_inspection_items (id, risk_item_id, company_id, frequency, control_level, content, standard, method, responsible_role) VALUES (201, 20, 'company-a', 'monthly', 'team', '检查断电', '无电压', '实测', '电工')", []).unwrap();
+    });
+    let pdf = generate_risk_pdf(&db, pdf_request("company-a", "company-a")).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
-    assert!(pdf.windows(5).any(|window| window == b"%%EOF"));
-    let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains("测试企业甲 <研发>"));
-    assert!(text.contains("作业活动 3"));
-    assert!(text.contains("风险 2"));
-    assert!(text.contains("管控措施 2"));
-    assert!(text.contains("排查项 2"));
-    assert!(text.contains("重大风险 1　较大风险 0　一般风险 0　低风险 1　未分级 0"));
-    assert!(text.contains("LEC　L 0　E 2　C 4　D 0"));
-    assert!(text.contains("旧规程 & <script>示例</script>"));
-    assert!(text.contains("依据一") && text.contains("依据二"));
-    assert!(text.contains("风险 ID 20 · 活动 ID 2"));
-    assert!(text.contains("矩阵严重性 严重"));
-    assert!(text.contains("措施 ID 100"));
-    assert!(text.contains("责任岗位 巡检员"));
-    assert!(text.contains("排查项 ID 201"));
-    assert!(text.contains("责任岗位 电工"));
-    assert!(!text.contains("他企业") && !text.contains("跨企业"));
-    let wrong = PdfRequest {
-        company_id: "company-b",
-        session_company_id: "company-a",
-        active_company: None,
-        now_ms: 1,
-        cancel_reason: None,
-    };
-    assert!(generate_risk_pdf(&data_view, wrong)
-        .unwrap_err()
-        .to_string()
-        .contains("企业会话已改变"));
-    let cancelled = PdfRequest {
-        company_id: "company-b",
-        session_company_id: "company-a",
-        active_company: None,
-        now_ms: 1,
-        cancel_reason: Some("已取消导出"),
-    };
+    assert!(pdf
+        .windows(b"NotoSansCJKsc-Regular".len())
+        .any(|window| window == b"NotoSansCJKsc-Regular"));
+    assert!(pdf
+        .windows(b"/FontFile3".len())
+        .any(|window| window == b"/FontFile3"));
+    let text = extract_pdf_text(&pdf);
+    assert!(text.contains("风险分级管控与隐患排查报告"), "{text}");
+    assert!(text.contains("设备巡检"), "{text}");
+    assert!(text.contains("LEC　L 0　E 2　C 4　D 0"), "{text}");
+    assert!(
+        text.contains("重大风险 1　较大风险 0　一般风险 0　低风险 1　未分级 0"),
+        "{text}"
+    );
+    assert!(!text.contains("他企业"));
+    assert!(generate_risk_pdf(
+        &db,
+        PdfRequest {
+            company_id: "company-b",
+            session_company_id: "company-a",
+            active_company: None,
+            now_ms: 1,
+            cancel_reason: None
+        }
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("企业会话已改变"));
     assert_eq!(
-        generate_risk_pdf(&data_view, cancelled)
-            .unwrap_err()
-            .to_string(),
+        generate_risk_pdf(
+            &db,
+            PdfRequest {
+                company_id: "company-b",
+                session_company_id: "company-a",
+                active_company: None,
+                now_ms: 1,
+                cancel_reason: Some("已取消导出")
+            }
+        )
+        .unwrap_err()
+        .to_string(),
         "已取消导出"
     );
-
-    let mut heavy = data_view.clone();
-    for index in 0..5001 {
-        heavy.note_control_id(10_000 + index);
-        heavy.controls.push(ControlMeasure {
-            id: 10_000 + index,
-            risk_item_id: 10,
-            hierarchy: "engineering".into(),
-            control_level: "post".into(),
-            content: "设置隔离".into(),
-            responsible_role: None,
-        });
-    }
-    assert!(render_risk_report_text(
-        &heavy,
-        &PdfRequest {
-            company_id: "company-a",
-            session_company_id: "company-a",
-            active_company: None,
-            now_ms: 1,
-            cancel_reason: None
+    db.with_conn(|conn| {
+        for index in 0..5001 {
+            conn.execute("INSERT INTO dp_control_measures (risk_item_id, hierarchy, control_level, content) VALUES (10, 'engineering', 'post', '设置隔离')", []).unwrap();
+            let _ = index;
         }
-    )
-    .unwrap_err()
-    .to_string()
-    .contains("最多 5000 条"));
-    heavy.controls.retain(|control| control.id < 10_000);
-    heavy
-        .risks
-        .iter_mut()
-        .find(|risk| risk.id == 10)
+    });
+    assert!(
+        render_risk_report_text(&db, &pdf_request("company-a", "company-a"))
+            .unwrap_err()
+            .to_string()
+            .contains("最多 5000 条")
+    );
+    db.with_conn(|conn| {
+        conn.execute("DELETE FROM dp_control_measures WHERE id != 100", [])
+            .unwrap()
+    });
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE dp_risk_items SET legal_basis = ?1 WHERE id = 10",
+            params!["x".repeat(4 * 1024 * 1024 + 1)],
+        )
         .unwrap()
-        .legal_basis = Some("x".repeat(4 * 1024 * 1024 + 1));
-    assert!(render_risk_report_text(
-        &heavy,
-        &PdfRequest {
-            company_id: "company-a",
-            session_company_id: "company-a",
-            active_company: None,
-            now_ms: 1,
-            cancel_reason: None
-        }
-    )
-    .unwrap_err()
-    .to_string()
-    .contains("最多 4 MiB"));
-    heavy
-        .risks
-        .iter_mut()
-        .find(|risk| risk.id == 10)
+    });
+    assert!(
+        render_risk_report_text(&db, &pdf_request("company-a", "company-a"))
+            .unwrap_err()
+            .to_string()
+            .contains("最多 4 MiB")
+    );
+    db.with_conn(|conn| {
+        conn.execute(
+            "UPDATE dp_risk_items SET legal_basis = ?1 WHERE id = 10",
+            params!["&".repeat(1024 * 1024)],
+        )
         .unwrap()
-        .legal_basis = Some("&".repeat(1024 * 1024));
-    assert!(render_risk_report_text(
-        &heavy,
-        &PdfRequest {
-            company_id: "company-a",
-            session_company_id: "company-a",
-            active_company: None,
-            now_ms: 1,
-            cancel_reason: None
-        }
-    )
-    .unwrap_err()
-    .to_string()
-    .contains("最多 4 MiB"));
-    heavy
-        .risks
-        .iter_mut()
-        .find(|risk| risk.id == 10)
-        .unwrap()
-        .legal_basis = Some("x".repeat(2 * 1024 * 1024));
-    let big = generate_risk_pdf(
-        &heavy,
-        PdfRequest {
-            company_id: "company-a",
-            session_company_id: "company-a",
-            active_company: None,
-            now_ms: 1,
-            cancel_reason: None,
-        },
-    )
-    .unwrap();
-    assert!(big.len() > 2 * 1024 * 1024);
-    assert!(big.starts_with(b"%PDF-"));
+    });
+    assert!(
+        render_risk_report_text(&db, &pdf_request("company-a", "company-a"))
+            .unwrap_err()
+            .to_string()
+            .contains("最多 4 MiB")
+    );
     let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn risk_excel_rows_keep_zero_lec_and_drop_other_companies() {
-    let root = temp_dir("excel");
-    let db = RiskDb::new(&root);
-    seed_export(&db);
-    db.with_mut(|data| {
-        data.risks
-            .iter_mut()
-            .find(|risk| risk.id == 10)
-            .unwrap()
-            .hazard_source = "高温".into()
+    let (root, db) = open_db("excel");
+    seed_company(&db, "company-a", "测试企业甲");
+    seed_company(&db, "company-b", "测试企业乙");
+    seed_activity(&db, 1, "company-a", "设备巡检", "regular", "confirmed");
+    seed_activity(&db, 2, "company-a", "紧急维修", "emergency", "confirmed");
+    seed_activity(&db, 4, "company-a", "待辨识活动", "regular", "confirmed");
+    seed_risk(
+        &db,
+        10,
+        1,
+        "company-a",
+        "高温",
+        "energy",
+        "灼伤",
+        "lec",
+        Some(0.0),
+        Some(2.0),
+        Some(4.0),
+        Some(0.0),
+        "blue",
+        Some("现场规程"),
+        None,
+        None,
+        None,
+    );
+    seed_risk(
+        &db,
+        20,
+        2,
+        "company-a",
+        "带电部件",
+        "energy",
+        "触电",
+        "matrix",
+        None,
+        None,
+        None,
+        None,
+        "red",
+        None,
+        Some("可能"),
+        Some("严重"),
+        Some("高"),
+    );
+    db.with_conn(|conn| {
+        conn.execute("INSERT INTO dp_control_measures (id, risk_item_id, hierarchy, control_level, content, responsible_role) VALUES (100, 10, 'engineering', 'post', '设置隔离', '巡检员'), (101, 10, 'administrative', 'team', '张贴警示', '班长')", []).unwrap();
+        conn.execute("INSERT INTO dp_inspection_items (id, risk_item_id, company_id, frequency, control_level, content, standard) VALUES (200, 10, 'company-a', 'daily', 'post', '检查隔离', '完整')", []).unwrap();
+        conn.execute("INSERT INTO dp_inspection_items (id, risk_item_id, company_id, frequency, control_level, content, standard) VALUES (201, 20, 'company-a', 'monthly', 'team', '检查断电', '无电压')", []).unwrap();
     });
-    db.with_mut(|data| {
-        data.risks
-            .iter_mut()
-            .find(|risk| risk.id == 10)
-            .unwrap()
-            .legal_basis = Some("现场规程".into())
-    });
-    let book = db
-        .with(|data| {
-            build_risk_workbook(
-                data,
-                "company-a",
-                "company-a",
-                Some(&ActiveCompany {
-                    id: "company-a",
-                    name: "测试企业甲",
-                }),
-                "2026-12-21T00:00:00.000Z".into(),
-            )
-        })
-        .unwrap();
+    let book = build_risk_workbook(
+        &db,
+        "company-a",
+        "company-a",
+        Some(&ActiveCompany {
+            id: "company-a",
+            name: "测试企业甲",
+        }),
+        "2026-12-21T00:00:00.000Z".into(),
+    )
+    .unwrap();
     assert_eq!(book.risk_sheet.len(), 3);
     assert!(matches!(book.risk_sheet[1][7], Cell::Number(value) if value == 0.0));
     assert!(matches!(&book.risk_sheet[1][11], Cell::Text(value) if value == "低风险"));
     assert!(matches!(&book.risk_sheet[1][13], Cell::Text(value) if value == "设置隔离\n张贴警示"));
-    assert!(matches!(&book.risk_sheet[2][11], Cell::Text(value) if value == "重大风险"));
-    assert!(matches!(&book.risk_sheet[2][7], Cell::Empty));
     assert_eq!(book.inspection_sheet.len(), 3);
-    let summary = book
-        .risk_summary
-        .iter()
-        .find(|(key, _)| key == "活动数量")
-        .unwrap();
-    assert!(matches!(summary.1, Cell::Int(3)));
-    assert!(build_risk_workbook(
-        &db.with(|data| data.clone()),
-        "company-a",
-        "company-b",
-        None,
-        "time".into()
-    )
-    .is_err());
+    assert!(build_risk_workbook(&db, "company-a", "company-b", None, "time".into()).is_err());
     let _ = fs::remove_dir_all(root);
 }

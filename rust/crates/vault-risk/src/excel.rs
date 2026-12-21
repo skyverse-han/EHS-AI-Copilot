@@ -1,4 +1,4 @@
-use crate::db::Data;
+use crate::db::RiskDb;
 use crate::error::AppError;
 use crate::snapshot::{level_label, read_risk_export_snapshot, ActiveCompany, RiskExportSnapshot};
 
@@ -36,14 +36,15 @@ fn opt_text(value: &Option<String>) -> Cell {
 }
 
 pub fn build_risk_workbook(
-    data: &Data,
+    db: &RiskDb,
     session_company_id: &str,
     company_id: &str,
     active: Option<&ActiveCompany<'_>>,
     time: String,
 ) -> Result<Workbook, AppError> {
-    let snapshot =
-        read_risk_export_snapshot(data, session_company_id, company_id, active, None, time)?;
+    let snapshot = db.with_conn(|conn| {
+        read_risk_export_snapshot(conn, session_company_id, company_id, active, None, time)
+    })?;
     let mut risk_sheet = vec![vec![
         text("风险ID"),
         text("活动ID"),

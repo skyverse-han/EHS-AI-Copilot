@@ -8,6 +8,7 @@ use crate::db::RiskDb;
 use crate::error::{invalid, AppError};
 use crate::hashutil::canonical_hash;
 use crate::lec::{calculate_risk_candidate_lec, validate_lec};
+use crate::repo;
 use crate::session::{feature_unavailable, Clock, SessionState};
 use crate::types::{
     chars_len, hazard_category_ok, AiSettings, CitationSnapshot, CompanySession, RiskAdoption,
@@ -94,9 +95,9 @@ impl RiskCandidateService {
             None => None,
         };
         let file_ids = regulation_scope.as_ref().map(file_ids_of).transpose()?;
-        let (activity, activity_hash, citations) = db.with(|data| {
-            let activity = confirmed_activity(data, &received.company_id, activity_id)?;
-            let citations = find_citations(data, &activity.name, file_ids.as_deref());
+        let (activity, activity_hash, citations) = db.with_conn(|conn| {
+            let activity = confirmed_activity(conn, &received.company_id, activity_id)?;
+            let citations = find_citations(conn, &activity.name, file_ids.as_deref())?;
             let activity_hash = canonical_hash(&activity_fingerprint(&activity));
             Ok::<_, AppError>((activity, activity_hash, citations))
         })?;
@@ -115,8 +116,8 @@ impl RiskCandidateService {
             }
         };
         session.assert_current(received)?;
-        let current_hash = db.with(|data| {
-            let activity = confirmed_activity(data, &received.company_id, activity_id)?;
+        let current_hash = db.with_conn(|conn| {
+            let activity = confirmed_activity(conn, &received.company_id, activity_id)?;
             Ok::<_, AppError>(canonical_hash(&activity_fingerprint(&activity)))
         })?;
         if current_hash != activity_hash {
@@ -183,19 +184,17 @@ impl RiskCandidateService {
         self.prune(session, now);
         let candidate_id = input.candidate_id.clone();
         let prepared = self.cache.get(&candidate_id).cloned();
-        let result = db.transaction(|data| {
-            if let Some(existing) = data.adoptions.iter().find(|row| {
-                row.candidate_id == input.candidate_id && row.company_id == received.company_id
-            }) {
+        let result = db.transaction(|conn| {
+            if let Some(existing) = repo::adoption(conn, &received.company_id, &input.candidate_id)?
+            {
                 if existing.lec_l != input.l
                     || existing.lec_e != input.e
                     || existing.lec_c != input.c
                 {
                     return Err(invalid("候选已采纳，请在风险条目中编辑评分"));
                 }
-                let still_there = data.risks.iter().any(|risk| {
-                    risk.id == existing.risk_id
-                        && risk.activity_id == existing.activity_id
+                let still_there = repo::risk(conn, existing.risk_id)?.is_some_and(|risk| {
+                    risk.activity_id == existing.activity_id
                         && risk.company_id == received.company_id
                 });
                 if !still_there {
@@ -212,15 +211,15 @@ impl RiskCandidateService {
                 .as_ref()
                 .ok_or_else(|| invalid("候选已过期或当前企业会话已变更，请重新生成"))?;
             let activity =
-                confirmed_activity(data, &received.company_id, cached.candidate.activity_id)?;
+                confirmed_activity(conn, &received.company_id, cached.candidate.activity_id)?;
             if canonical_hash(&activity_fingerprint(&activity)) != cached.activity_hash {
                 return Err(invalid("作业活动已变更，请重新生成候选"));
             }
             for citation in &cached.citations {
-                let current = data.article(&citation.citation.article_id);
+                let current = repo::article(conn, &citation.citation.article_id)?;
                 match current {
                     Some(article)
-                        if canonical_hash(&crate::citations::article_fingerprint(article))
+                        if canonical_hash(&crate::citations::article_fingerprint(&article))
                             == citation.hash => {}
                     _ => return Err(invalid("法规条款已变更或删除，请重新生成候选")),
                 }
@@ -242,27 +241,29 @@ impl RiskCandidateService {
                     .collect::<Vec<_>>(),
             )
             .unwrap_or_else(|_| "[]".to_string());
-            let risk_id = data.alloc_risk_id();
-            data.risks.push(RiskItem {
-                id: risk_id,
-                activity_id: cached.candidate.activity_id,
-                company_id: received.company_id.clone(),
-                hazard_source: cached.candidate.hazard_source.clone(),
-                hazard_category: cached.candidate.hazard_category.clone(),
-                accident_type: cached.candidate.accident_type.clone(),
-                eval_method: "lec".to_string(),
-                lec_l: Some(input.l),
-                lec_e: Some(input.e),
-                lec_c: Some(input.c),
-                lec_d: Some(lec_d),
-                matrix_likelihood: None,
-                matrix_severity: None,
-                matrix_level: None,
-                risk_level: level.as_str().to_string(),
-                legal_basis: Some(legal_basis),
-                ai_adjusted: 0,
-                adjust_reason: None,
-            });
+            let risk_id = repo::insert_risk(
+                conn,
+                &RiskItem {
+                    id: 0,
+                    activity_id: cached.candidate.activity_id,
+                    company_id: received.company_id.clone(),
+                    hazard_source: cached.candidate.hazard_source.clone(),
+                    hazard_category: cached.candidate.hazard_category.clone(),
+                    accident_type: cached.candidate.accident_type.clone(),
+                    eval_method: "lec".to_string(),
+                    lec_l: Some(input.l),
+                    lec_e: Some(input.e),
+                    lec_c: Some(input.c),
+                    lec_d: Some(lec_d),
+                    matrix_likelihood: None,
+                    matrix_severity: None,
+                    matrix_level: None,
+                    risk_level: level.as_str().to_string(),
+                    legal_basis: Some(legal_basis),
+                    ai_adjusted: 0,
+                    adjust_reason: None,
+                },
+            )?;
             if db.fail_next_adoption.get() {
                 db.fail_next_adoption.set(false);
                 return Err(invalid("audit insert failed"));
@@ -276,30 +277,33 @@ impl RiskCandidateService {
             if let Some(scope) = &cached.regulation_scope {
                 suggestion["regulationScope"] = scope.clone();
             }
-            data.adoptions.push(RiskAdoption {
-                candidate_id: input.candidate_id.clone(),
-                company_id: received.company_id.clone(),
-                activity_id: cached.candidate.activity_id,
-                activity_hash: cached.activity_hash.clone(),
-                risk_id,
-                suggestion_json: suggestion.to_string(),
-                citations_json: serde_json::to_string(
-                    &cached
-                        .citations
-                        .iter()
-                        .map(citation_audit)
-                        .collect::<Vec<_>>(),
-                )
-                .unwrap_or_else(|_| "[]".to_string()),
-                prompt_version: PROMPT_VERSION.to_string(),
-                model: cached.model.clone(),
-                lec_l: input.l,
-                lec_e: input.e,
-                lec_c: input.c,
-                lec_d,
-                risk_level: level.as_str().to_string(),
-                adopted_at: now,
-            });
+            repo::insert_adoption(
+                conn,
+                &RiskAdoption {
+                    candidate_id: input.candidate_id.clone(),
+                    company_id: received.company_id.clone(),
+                    activity_id: cached.candidate.activity_id,
+                    activity_hash: cached.activity_hash.clone(),
+                    risk_id,
+                    suggestion_json: suggestion.to_string(),
+                    citations_json: serde_json::to_string(
+                        &cached
+                            .citations
+                            .iter()
+                            .map(citation_audit)
+                            .collect::<Vec<_>>(),
+                    )
+                    .unwrap_or_else(|_| "[]".to_string()),
+                    prompt_version: PROMPT_VERSION.to_string(),
+                    model: cached.model.clone(),
+                    lec_l: input.l,
+                    lec_e: input.e,
+                    lec_c: input.c,
+                    lec_d,
+                    risk_level: level.as_str().to_string(),
+                    adopted_at: now,
+                },
+            )?;
             Ok(crate::types::AdoptRiskCandidateResult {
                 risk_id,
                 activity_id: cached.candidate.activity_id,
@@ -345,18 +349,11 @@ fn citation_audit(citation: &CitationSnapshot) -> Value {
 }
 
 fn confirmed_activity(
-    data: &crate::db::Data,
+    conn: &rusqlite::Connection,
     company_id: &str,
     activity_id: i64,
 ) -> Result<crate::types::Activity, AppError> {
-    match data
-        .activities
-        .iter()
-        .find(|activity| activity.id == activity_id && activity.company_id == company_id)
-    {
-        Some(activity) if activity.status == "confirmed" => Ok(activity.clone()),
-        _ => Err(invalid("请先确认当前企业的作业活动")),
-    }
+    repo::confirmed_activity(conn, company_id, activity_id)
 }
 
 fn make_prompt(activity: &crate::types::Activity, citations: &[CitationSnapshot]) -> String {

@@ -1,5 +1,7 @@
-use crate::db::Data;
+use rusqlite::{params, Connection};
+
 use crate::error::{invalid, AppError};
+use crate::repo::sql_err;
 
 pub const RISK_LEVELS: &[(&str, &str)] = &[
     ("red", "重大风险"),
@@ -80,7 +82,7 @@ pub struct ActiveCompany<'a> {
 }
 
 pub fn read_risk_export_snapshot(
-    data: &Data,
+    conn: &Connection,
     session_company_id: &str,
     company_id: &str,
     active: Option<&ActiveCompany<'_>>,
@@ -90,98 +92,111 @@ pub fn read_risk_export_snapshot(
     if company_id.is_empty() || session_company_id != company_id {
         return Err(invalid("企业会话已改变"));
     }
-    let activity_count = data
-        .activities
-        .iter()
-        .filter(|activity| activity.company_id == company_id)
-        .count();
+    let activity_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM dp_activities WHERE company_id = ?1",
+            [company_id],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
     let mut risks = Vec::new();
-    for risk in data
-        .risks
-        .iter()
-        .filter(|risk| risk.company_id == company_id)
-    {
-        let Some(activity) = data.activities.iter().find(|activity| {
-            activity.id == risk.activity_id && activity.company_id == risk.company_id
-        }) else {
-            continue;
-        };
-        risks.push(RiskRow {
-            id: risk.id,
-            activity_id: risk.activity_id,
-            activity_name: activity.name.clone(),
-            hazard_source: risk.hazard_source.clone(),
-            hazard_category: risk.hazard_category.clone(),
-            accident_type: risk.accident_type.clone(),
-            eval_method: risk.eval_method.clone(),
-            lec_l: risk.lec_l,
-            lec_e: risk.lec_e,
-            lec_c: risk.lec_c,
-            lec_d: risk.lec_d,
-            risk_level: risk.risk_level.clone(),
-            legal_basis: risk.legal_basis.clone(),
-            matrix_likelihood: risk.matrix_likelihood.clone(),
-            matrix_severity: risk.matrix_severity.clone(),
-            matrix_level: risk.matrix_level.clone(),
-        });
-    }
-    risks.sort_by_key(|risk| risk.id);
+    let mut risk_query = conn
+        .prepare(
+            "SELECT r.id, r.activity_id, a.name, r.hazard_source, r.hazard_category, r.accident_type,
+                    r.eval_method, r.lec_l, r.lec_e, r.lec_c, r.lec_d, r.risk_level, r.legal_basis,
+                    r.matrix_likelihood, r.matrix_severity, r.matrix_level
+             FROM dp_risk_items r
+             JOIN dp_activities a ON a.id = r.activity_id AND a.company_id = r.company_id
+             WHERE r.company_id = ?1 ORDER BY r.id",
+        )
+        .map_err(sql_err)?;
+    let risk_rows = risk_query
+        .query_map([company_id], |row| {
+            Ok(RiskRow {
+                id: row.get(0)?,
+                activity_id: row.get(1)?,
+                activity_name: row.get(2)?,
+                hazard_source: row.get(3)?,
+                hazard_category: row.get(4)?,
+                accident_type: row.get(5)?,
+                eval_method: row.get(6)?,
+                lec_l: row.get(7)?,
+                lec_e: row.get(8)?,
+                lec_c: row.get(9)?,
+                lec_d: row.get(10)?,
+                risk_level: row.get(11)?,
+                legal_basis: row.get(12)?,
+                matrix_likelihood: row.get(13)?,
+                matrix_severity: row.get(14)?,
+                matrix_level: row.get(15)?,
+            })
+        })
+        .map_err(sql_err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql_err)?;
+    risks.extend(risk_rows);
+    drop(risk_query);
     let mut inspections = Vec::new();
-    for item in data
-        .inspections
-        .iter()
-        .filter(|item| item.company_id == company_id)
-    {
-        let Some(risk) = data
-            .risks
-            .iter()
-            .find(|risk| risk.id == item.risk_item_id && risk.company_id == item.company_id)
-        else {
-            continue;
-        };
-        let Some(activity) = data.activities.iter().find(|activity| {
-            activity.id == risk.activity_id && activity.company_id == risk.company_id
-        }) else {
-            continue;
-        };
-        inspections.push(InspectionRow {
-            id: item.id,
-            risk_item_id: item.risk_item_id,
-            activity_id: risk.activity_id,
-            activity_name: activity.name.clone(),
-            hazard_source: risk.hazard_source.clone(),
-            content: item.content.clone(),
-            standard: item.standard.clone(),
-            method: item.method.clone(),
-            frequency: item.frequency.clone(),
-            control_level: item.control_level.clone(),
-            responsible_role: item.responsible_role.clone(),
-        });
-    }
-    inspections.sort_by_key(|item| item.id);
+    let mut inspection_query = conn
+        .prepare(
+            "SELECT i.id, i.risk_item_id, r.activity_id, a.name, r.hazard_source, i.content, i.standard,
+                    i.method, i.frequency, i.control_level, i.responsible_role
+             FROM dp_inspection_items i
+             JOIN dp_risk_items r ON r.id = i.risk_item_id AND r.company_id = i.company_id
+             JOIN dp_activities a ON a.id = r.activity_id AND a.company_id = r.company_id
+             WHERE i.company_id = ?1 ORDER BY i.id",
+        )
+        .map_err(sql_err)?;
+    inspections.extend(
+        inspection_query
+            .query_map([company_id], |row| {
+                Ok(InspectionRow {
+                    id: row.get(0)?,
+                    risk_item_id: row.get(1)?,
+                    activity_id: row.get(2)?,
+                    activity_name: row.get(3)?,
+                    hazard_source: row.get(4)?,
+                    content: row.get(5)?,
+                    standard: row.get(6)?,
+                    method: row.get(7)?,
+                    frequency: row.get(8)?,
+                    control_level: row.get(9)?,
+                    responsible_role: row.get(10)?,
+                })
+            })
+            .map_err(sql_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql_err)?,
+    );
+    drop(inspection_query);
     let mut controls = Vec::new();
-    for control in &data.controls {
-        let Some(risk) = data
-            .risks
-            .iter()
-            .find(|risk| risk.id == control.risk_item_id && risk.company_id == company_id)
-        else {
-            continue;
-        };
-        if data.activities.iter().any(|activity| {
-            activity.id == risk.activity_id && activity.company_id == risk.company_id
-        }) {
-            controls.push(ControlRow {
-                id: control.id,
-                risk_item_id: control.risk_item_id,
-                hierarchy: control.hierarchy.clone(),
-                control_level: control.control_level.clone(),
-                content: control.content.clone(),
-                responsible_role: control.responsible_role.clone(),
-            });
-        }
-    }
-    controls.sort_by_key(|control| control.id);
+    let mut control_query = conn
+        .prepare(
+            "SELECT c.id, c.risk_item_id, c.hierarchy, c.control_level, c.content, c.responsible_role
+             FROM dp_control_measures c
+             JOIN dp_risk_items r ON r.id = c.risk_item_id
+             JOIN dp_activities a ON a.id = r.activity_id AND a.company_id = r.company_id
+             WHERE r.company_id = ?1 ORDER BY c.id",
+        )
+        .map_err(sql_err)?;
+    controls.extend(
+        control_query
+            .query_map([company_id], |row| {
+                Ok(ControlRow {
+                    id: row.get(0)?,
+                    risk_item_id: row.get(1)?,
+                    hierarchy: row.get(2)?,
+                    control_level: row.get(3)?,
+                    content: row.get(4)?,
+                    responsible_role: row.get(5)?,
+                })
+            })
+            .map_err(sql_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sql_err)?,
+    );
+    drop(control_query);
+    let _ = params![];
     if let Some(limits) = limits {
         enforce_limits(&risks, &inspections, &controls, limits)?;
     }
@@ -190,7 +205,7 @@ pub fn read_risk_export_snapshot(
         _ => company_id.to_string(),
     };
     Ok(RiskExportSnapshot {
-        activity_count,
+        activity_count: activity_count as usize,
         risks,
         inspections,
         controls,

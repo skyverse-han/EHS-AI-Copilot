@@ -15,6 +15,7 @@ mod pdf;
 mod profile;
 mod prompts;
 mod remediation;
+mod repo;
 mod session;
 mod snapshot;
 mod types;
@@ -32,7 +33,7 @@ pub use catalog::{
     ControlInput, InspectionInput, RiskItemInput,
 };
 pub use citations::find_citations;
-pub use db::{Data, RiskDb};
+pub use db::RiskDb;
 pub use error::AppError;
 pub use excel::{build_risk_workbook, Cell, Workbook};
 pub use followup::{
@@ -41,7 +42,7 @@ pub use followup::{
 };
 pub use inspection::{list_inspection_executions, record_inspection};
 pub use lec::{apply_lec_change, apply_risk_level, calculate_risk_candidate_lec, validate_lec};
-pub use pdf::{generate_risk_pdf, render_risk_report_text, PdfRequest};
+pub use pdf::{extract_pdf_text, generate_risk_pdf, render_risk_report_text, PdfRequest};
 pub use profile::{get_risk_company_profile, save_risk_company_profile, seed_company_name};
 pub use prompts::{
     build_step1_prompt, build_step2_prompt, build_step3_prompt, build_step4_prompt,

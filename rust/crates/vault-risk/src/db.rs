@@ -1,170 +1,72 @@
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::types::*;
+use rusqlite::Connection;
 
-#[derive(Clone, Debug)]
-pub struct Data {
-    pub companies: Vec<Company>,
-    pub profiles: Vec<RiskCompanyProfile>,
-    pub activities: Vec<Activity>,
-    pub risks: Vec<RiskItem>,
-    pub controls: Vec<ControlMeasure>,
-    pub inspections: Vec<InspectionItem>,
-    pub articles: Vec<Article>,
-    pub executions: Vec<InspectionExecution>,
-    pub orders: Vec<RemediationOrder>,
-    pub requests: Vec<RemediationRequest>,
-    pub adoptions: Vec<RiskAdoption>,
-    pub followups: Vec<FollowupAdoption>,
-    pub next_activity_id: i64,
-    pub next_risk_id: i64,
-    pub next_control_id: i64,
-    pub next_inspection_id: i64,
-}
+use crate::error::{invalid, AppError};
 
-impl Default for Data {
-    fn default() -> Self {
-        Self {
-            companies: Vec::new(),
-            profiles: Vec::new(),
-            activities: Vec::new(),
-            risks: Vec::new(),
-            controls: Vec::new(),
-            inspections: Vec::new(),
-            articles: Vec::new(),
-            executions: Vec::new(),
-            orders: Vec::new(),
-            requests: Vec::new(),
-            adoptions: Vec::new(),
-            followups: Vec::new(),
-            next_activity_id: 1,
-            next_risk_id: 1,
-            next_control_id: 1,
-            next_inspection_id: 1,
-        }
-    }
-}
-
-impl Data {
-    pub fn company(&self, id: &str) -> Option<&Company> {
-        self.companies.iter().find(|company| company.id == id)
-    }
-
-    pub fn company_mut(&mut self, id: &str) -> Option<&mut Company> {
-        self.companies.iter_mut().find(|company| company.id == id)
-    }
-
-    pub fn insert_company(&mut self, company: Company) {
-        if let Some(existing) = self.company_mut(&company.id) {
-            *existing = company;
-        } else {
-            self.companies.push(company);
-        }
-    }
-
-    pub fn alloc_activity_id(&mut self) -> i64 {
-        let id = self.next_activity_id;
-        self.next_activity_id += 1;
-        id
-    }
-
-    pub fn alloc_risk_id(&mut self) -> i64 {
-        let id = self.next_risk_id;
-        self.next_risk_id += 1;
-        id
-    }
-
-    pub fn alloc_control_id(&mut self) -> i64 {
-        let id = self.next_control_id;
-        self.next_control_id += 1;
-        id
-    }
-
-    pub fn alloc_inspection_id(&mut self) -> i64 {
-        let id = self.next_inspection_id;
-        self.next_inspection_id += 1;
-        id
-    }
-
-    pub fn note_activity_id(&mut self, id: i64) {
-        self.next_activity_id = self.next_activity_id.max(id + 1);
-    }
-
-    pub fn note_risk_id(&mut self, id: i64) {
-        self.next_risk_id = self.next_risk_id.max(id + 1);
-    }
-
-    pub fn note_control_id(&mut self, id: i64) {
-        self.next_control_id = self.next_control_id.max(id + 1);
-    }
-
-    pub fn note_inspection_id(&mut self, id: i64) {
-        self.next_inspection_id = self.next_inspection_id.max(id + 1);
-    }
-
-    pub fn activity(&self, id: i64) -> Option<&Activity> {
-        self.activities.iter().find(|activity| activity.id == id)
-    }
-
-    pub fn activity_mut(&mut self, id: i64) -> Option<&mut Activity> {
-        self.activities
-            .iter_mut()
-            .find(|activity| activity.id == id)
-    }
-
-    pub fn risk(&self, id: i64) -> Option<&RiskItem> {
-        self.risks.iter().find(|risk| risk.id == id)
-    }
-
-    pub fn article(&self, id: &str) -> Option<&Article> {
-        self.articles.iter().find(|article| article.id == id)
-    }
-
-    pub fn article_mut(&mut self, id: &str) -> Option<&mut Article> {
-        self.articles.iter_mut().find(|article| article.id == id)
-    }
-}
-
+/// 打开已经迁移到 schema 13 的 `compliance-vault.db`。
+/// 不创建表，不改 `schema_version`，不重放 1–12。
 pub struct RiskDb {
-    data: RefCell<Data>,
-    pub evidence_root: PathBuf,
+    data_path: PathBuf,
+    conn: RefCell<Connection>,
     pub fail_next_event: Cell<bool>,
     pub fail_next_adoption: Cell<bool>,
 }
 
 impl RiskDb {
-    pub fn new(evidence_root: impl Into<PathBuf>) -> Self {
-        Self {
-            data: RefCell::new(Data::default()),
-            evidence_root: evidence_root.into(),
+    pub fn open(data_path: &Path) -> Result<Self, AppError> {
+        let db_path = data_path.join("compliance-vault.db");
+        if !db_path.is_file() {
+            return Err(invalid("数据库文件不存在"));
+        }
+        let conn = Connection::open(&db_path).map_err(|error| invalid(error.to_string()))?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|error| invalid(error.to_string()))?;
+        let version: String = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'schema_version'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| invalid("企业数据库尚未完成迁移"))?;
+        if version != "13" {
+            return Err(invalid(format!(
+                "只能打开 schema 13 的企业库，当前是 {version}"
+            )));
+        }
+        Ok(Self {
+            data_path: data_path.to_path_buf(),
+            conn: RefCell::new(conn),
             fail_next_event: Cell::new(false),
             fail_next_adoption: Cell::new(false),
-        }
+        })
     }
 
-    pub fn with<T>(&self, f: impl FnOnce(&Data) -> T) -> T {
-        f(&self.data.borrow())
+    pub fn data_path(&self) -> &Path {
+        &self.data_path
     }
 
-    pub fn with_mut<T>(&self, f: impl FnOnce(&mut Data) -> T) -> T {
-        f(&mut self.data.borrow_mut())
+    pub fn with_conn<T>(&self, function: impl FnOnce(&Connection) -> T) -> T {
+        function(&self.conn.borrow())
     }
 
     pub fn transaction<T>(
         &self,
-        f: impl FnOnce(&mut Data) -> Result<T, crate::error::AppError>,
-    ) -> Result<T, crate::error::AppError> {
-        let backup = self.data.borrow().clone();
-        let outcome = {
-            let mut data = self.data.borrow_mut();
-            f(&mut data)
-        };
-        match outcome {
-            Ok(value) => Ok(value),
-            Err(err) => {
-                *self.data.borrow_mut() = backup;
-                Err(err)
+        function: impl FnOnce(&Connection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let mut conn = self.conn.borrow_mut();
+        let tx = conn
+            .transaction()
+            .map_err(|error| invalid(error.to_string()))?;
+        match function(&tx) {
+            Ok(value) => {
+                tx.commit().map_err(|error| invalid(error.to_string()))?;
+                Ok(value)
+            }
+            Err(error) => {
+                let _ = tx.rollback();
+                Err(error)
             }
         }
     }

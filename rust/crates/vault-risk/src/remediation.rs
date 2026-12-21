@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
@@ -8,101 +8,17 @@ use uuid::Uuid;
 use crate::db::RiskDb;
 use crate::error::{invalid, AppError};
 use crate::hashutil::sha256_hex;
+use crate::repo::{self, require_company};
 use crate::types::{
     valid_file_name, AddRemediationEvidenceInput, CreateRemediationInput, RemediationEvent,
     RemediationEvidence, RemediationEvidenceRead, RemediationOrder, RemediationOrderSummary,
-    RemediationRequest, SourceSnapshot, TransitionRemediationInput, MAX_EVIDENCE_BYTES,
+    RemediationRequest, SourceSnapshot, TransitionRemediationInput, MAX_EVIDENCE_BYTES, MAX_NOTE,
 };
-
-fn company(data: &crate::db::Data, company_id: &str) -> Result<(), AppError> {
-    if company_id.is_empty() || data.company(company_id).is_none() {
-        return Err(invalid("企业与数据库不匹配"));
-    }
-    Ok(())
-}
-
-fn visible(order: &RemediationOrder) -> RemediationOrder {
-    let mut order = order.clone();
-    order.evidence.retain(|item| item.removed_at.is_none());
-    order
-}
-
-fn find_order<'a>(
-    data: &'a crate::db::Data,
-    company_id: &str,
-    id: &str,
-) -> Result<&'a RemediationOrder, AppError> {
-    data.orders
-        .iter()
-        .find(|order| order.id == id && order.company_id == company_id)
-        .ok_or_else(|| invalid("整改工单不存在"))
-}
-
-pub fn get_remediation(
-    db: &RiskDb,
-    company_id: &str,
-    id: &str,
-) -> Result<RemediationOrder, AppError> {
-    db.with(|data| {
-        company(data, company_id)?;
-        find_order(data, company_id, id).map(visible)
-    })
-}
-
-pub fn list_remediations(db: &RiskDb, company_id: &str) -> Result<Vec<RemediationOrder>, AppError> {
-    db.with(|data| {
-        company(data, company_id)?;
-        let mut rows: Vec<_> = data
-            .orders
-            .iter()
-            .filter(|order| order.company_id == company_id)
-            .cloned()
-            .collect();
-        rows.sort_by(|left, right| {
-            right
-                .updated_at
-                .cmp(&left.updated_at)
-                .then(right.id.cmp(&left.id))
-        });
-        rows.truncate(1000);
-        Ok(rows.iter().map(visible).collect())
-    })
-}
-
-pub fn list_remediation_order_summaries(
-    db: &RiskDb,
-    company_id: &str,
-) -> Result<Vec<RemediationOrderSummary>, AppError> {
-    db.with(|data| {
-        company(data, company_id)?;
-        let mut rows: Vec<_> = data
-            .orders
-            .iter()
-            .filter(|order| order.company_id == company_id)
-            .collect();
-        rows.sort_by(|left, right| {
-            right
-                .updated_at
-                .cmp(&left.updated_at)
-                .then(right.id.cmp(&left.id))
-        });
-        Ok(rows
-            .into_iter()
-            .map(|order| RemediationOrderSummary {
-                id: order.id.clone(),
-                title: order.title.clone(),
-                responsible_person: order.responsible_person.clone(),
-                deadline: order.deadline.clone(),
-                status: order.status.clone(),
-                revision: order.revision,
-            })
-            .collect())
-    })
-}
 
 fn push_event(
     db: &RiskDb,
-    order: &mut RemediationOrder,
+    conn: &rusqlite::Connection,
+    order: &RemediationOrder,
     actor: &str,
     action: &str,
     note: &str,
@@ -113,16 +29,67 @@ fn push_event(
         db.fail_next_event.set(false);
         return Err(invalid("forced event failure"));
     }
-    order.events.push(RemediationEvent {
-        id: Uuid::new_v4().to_string(),
-        actor: actor.to_string(),
-        action: action.to_string(),
-        note: note.to_string(),
-        from_status: from,
-        to_status: order.status.clone(),
-        created_at: now,
-    });
-    Ok(())
+    repo::insert_event(
+        conn,
+        &order.id,
+        &RemediationEvent {
+            id: Uuid::new_v4().to_string(),
+            actor: actor.to_string(),
+            action: action.to_string(),
+            note: note.to_string(),
+            from_status: from,
+            to_status: order.status.clone(),
+            created_at: now,
+        },
+    )
+}
+
+pub fn get_remediation(
+    db: &RiskDb,
+    company_id: &str,
+    id: &str,
+) -> Result<RemediationOrder, AppError> {
+    db.with_conn(|conn| {
+        require_company(conn, company_id)?;
+        repo::load_order(conn, company_id, id)?.ok_or_else(|| invalid("整改工单不存在"))
+    })
+}
+
+pub fn list_remediations(db: &RiskDb, company_id: &str) -> Result<Vec<RemediationOrder>, AppError> {
+    db.with_conn(|conn| {
+        require_company(conn, company_id)?;
+        let mut ids = repo::list_order_ids(conn, company_id)?;
+        ids.truncate(1000);
+        ids.into_iter()
+            .map(|(id, _)| {
+                repo::load_order(conn, company_id, &id)?.ok_or_else(|| invalid("整改工单不存在"))
+            })
+            .collect()
+    })
+}
+
+pub fn list_remediation_order_summaries(
+    db: &RiskDb,
+    company_id: &str,
+) -> Result<Vec<RemediationOrderSummary>, AppError> {
+    db.with_conn(|conn| {
+        require_company(conn, company_id)?;
+        repo::list_order_ids(conn, company_id)?
+            .into_iter()
+            .map(|(id, _)| {
+                let order = repo::load_order(conn, company_id, &id)?
+                    .ok_or_else(|| invalid("整改工单不存在"))?;
+                Ok(RemediationOrderSummary {
+                    id: order.id,
+                    title: order.title,
+                    responsible_person: order.responsible_person,
+                    deadline: order.deadline,
+                    status: order.status,
+                    revision: order.revision,
+                })
+            })
+            .collect()
+    })
 }
 
 pub fn create_remediation(
@@ -132,63 +99,50 @@ pub fn create_remediation(
     now: i64,
 ) -> Result<RemediationOrder, AppError> {
     let input_json = serde_json::to_string(&input).map_err(|_| invalid("请求参数无效"))?;
-    db.transaction(|data| {
-        company(data, company_id)?;
-        if let Some(existing) = data.requests.iter().find(|request| {
-            request.company_id == company_id && request.request_id == input.request_id
-        }) {
+    db.transaction(|conn| {
+        require_company(conn, company_id)?;
+        if let Some(existing) = repo::request_by_id(conn, company_id, &input.request_id)? {
             if existing.input_json != input_json {
                 return Err(invalid("requestId 已用于不同请求"));
             }
-            return find_order(data, company_id, &existing.order_id).map(visible);
+            return repo::load_order(conn, company_id, &existing.order_id)?
+                .ok_or_else(|| invalid("整改工单不存在"));
         }
         let snapshot = if input.source_kind == "article" {
-            let article = data
-                .article(&input.source_id)
+            let article = repo::article(conn, &input.source_id)?
                 .ok_or_else(|| invalid("来源条款不存在或未判为不合规"))?;
             if article.is_compliant != Some(0) {
                 return Err(invalid("来源条款不存在或未判为不合规"));
             }
             SourceSnapshot {
                 title: if article.title.trim().is_empty() {
-                    article.article_number.clone()
+                    article.article_number
                 } else {
-                    article.title.clone()
+                    article.title
                 },
-                content: article.content.clone(),
+                content: article.content,
             }
         } else {
-            let execution = data
-                .executions
-                .iter()
-                .find(|item| item.id == input.source_id && item.company_id == company_id)
+            let execution = repo::execution(conn, company_id, &input.source_id)?
                 .ok_or_else(|| invalid("检查执行不存在"))?;
             if execution.result != "issue" {
                 return Err(invalid("检查执行没有发现问题"));
             }
             SourceSnapshot {
-                title: execution.source_snapshot.title.clone(),
+                title: execution.source_snapshot.title,
                 content: format!(
                     "{}\n发现：{}",
                     execution.source_snapshot.content, execution.note
                 ),
             }
         };
-        let active_id = data
-            .orders
-            .iter()
-            .find(|order| {
-                order.company_id == company_id
-                    && order.source_kind == input.source_kind
-                    && order.source_id == input.source_id
-                    && order.status != "closed"
-            })
-            .map(|order| order.id.clone());
-        let order_id = if let Some(id) = active_id {
+        let order_id = if let Some(id) =
+            repo::active_order_id(conn, company_id, &input.source_kind, &input.source_id)?
+        {
             id
         } else {
             let id = Uuid::new_v4().to_string();
-            let mut order = RemediationOrder {
+            let order = RemediationOrder {
                 id: id.clone(),
                 company_id: company_id.to_string(),
                 source_kind: input.source_kind.clone(),
@@ -206,17 +160,20 @@ pub fn create_remediation(
                 events: Vec::new(),
                 evidence: Vec::new(),
             };
-            push_event(db, &mut order, &input.actor, "create", "", None, now)?;
-            data.orders.push(order);
+            repo::insert_order(conn, &order)?;
+            push_event(db, conn, &order, &input.actor, "create", "", None, now)?;
             id
         };
-        data.requests.push(RemediationRequest {
-            company_id: company_id.to_string(),
-            request_id: input.request_id.clone(),
-            order_id: order_id.clone(),
-            input_json,
-        });
-        find_order(data, company_id, &order_id).map(visible)
+        repo::insert_request(
+            conn,
+            &RemediationRequest {
+                company_id: company_id.to_string(),
+                request_id: input.request_id.clone(),
+                order_id: order_id.clone(),
+                input_json,
+            },
+        )?;
+        repo::load_order(conn, company_id, &order_id)?.ok_or_else(|| invalid("整改工单不存在"))
     })
 }
 
@@ -254,11 +211,7 @@ fn symlink_dir(path: &Path) -> Result<bool, AppError> {
 
 fn verified(root: &Path, evidence: &RemediationEvidence) -> Result<Vec<u8>, AppError> {
     let file = evidence_path(root, &evidence.id)?;
-    let bytes = match fs::read(&file) {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Err(invalid("附件文件缺失")),
-        Err(_) => return Err(invalid("附件文件缺失")),
-    };
+    let bytes = fs::read(&file).map_err(|_| invalid("附件文件缺失"))?;
     if bytes.len() as u64 != evidence.byte_size || sha256_hex(&bytes) != evidence.sha256 {
         return Err(invalid("附件校验失败"));
     }
@@ -273,78 +226,59 @@ fn require_revision(order: &RemediationOrder, expected: i64) -> Result<(), AppEr
     }
 }
 
-fn editable(order: &RemediationOrder, expected: i64) -> Result<(), AppError> {
-    require_revision(order, expected)?;
-    if order.status != "open" && order.status != "in_progress" {
-        return Err(invalid("待复查或关闭后不能修改附件"));
-    }
-    Ok(())
-}
-
 pub fn transition_remediation(
     db: &RiskDb,
     company_id: &str,
     input: TransitionRemediationInput,
     now: i64,
 ) -> Result<RemediationOrder, AppError> {
-    let root = db.evidence_root.clone();
-    db.transaction(|data| {
-        company(data, company_id)?;
-        let index = data
-            .orders
-            .iter()
-            .position(|order| order.id == input.id && order.company_id == company_id)
+    let root = db.data_path().to_path_buf();
+    db.transaction(|conn| {
+        require_company(conn, company_id)?;
+        let mut order = repo::load_order(conn, company_id, &input.id)?
             .ok_or_else(|| invalid("整改工单不存在"))?;
-        require_revision(&data.orders[index], input.expected_revision)?;
+        require_revision(&order, input.expected_revision)?;
         let allowed = match input.action.as_str() {
             "start" => "open",
             "submit" => "in_progress",
-            "close" => "pending_review",
-            "return" => "pending_review",
+            "close" | "return" => "pending_review",
             _ => return Err(invalid("当前状态不允许此操作")),
         };
-        if data.orders[index].status != allowed {
+        if order.status != allowed {
             return Err(invalid("当前状态不允许此操作"));
         }
         if input.action != "start" && input.note.trim().is_empty() {
             return Err(invalid("必须填写操作说明"));
         }
         if input.action == "submit" || input.action == "close" {
-            let evidence: Vec<_> = data.orders[index]
-                .evidence
-                .iter()
-                .filter(|item| item.removed_at.is_none())
-                .cloned()
-                .collect();
-            if evidence.is_empty() {
+            if order.evidence.is_empty() {
                 return Err(invalid("必须提供整改附件"));
             }
-            for item in &evidence {
+            for item in &order.evidence {
                 verified(&root, item)?;
             }
         }
-        let from = data.orders[index].status.clone();
-        data.orders[index].status = match input.action.as_str() {
+        let from = order.status.clone();
+        order.status = match input.action.as_str() {
             "start" | "return" => "in_progress",
             "submit" => "pending_review",
             _ => "closed",
         }
         .to_string();
-        data.orders[index].revision += 1;
-        data.orders[index].updated_at = now;
-        let actor = input.actor.clone();
-        let action = input.action.clone();
-        let note = input.note.clone();
+        order.revision += 1;
+        order.updated_at = now;
+        repo::update_order(conn, &order)?;
         push_event(
             db,
-            &mut data.orders[index],
-            &actor,
-            &action,
-            &note,
+            conn,
+            &order,
+            &input.actor,
+            &input.action,
+            &input.note,
             Some(from),
             now,
         )?;
-        Ok(visible(&data.orders[index]))
+        repo::load_order(conn, company_id, &order.id)?.ok_or_else(|| invalid("整改工单不存在"))
     })
 }
 
@@ -354,25 +288,22 @@ pub fn add_remediation_evidence(
     input: AddRemediationEvidenceInput,
     now: i64,
 ) -> Result<RemediationOrder, AppError> {
-    if !valid_file_name(&input.file_name) {
+    if !valid_file_name(&input.file_name) || input.note.chars().count() > MAX_NOTE {
         return Err(invalid("请求参数无效"));
     }
     if input.bytes.is_empty() || input.bytes.len() > MAX_EVIDENCE_BYTES {
         return Err(invalid("附件需为1字节至20MB"));
     }
-    if chars_too_long(&input.note) {
-        return Err(invalid("请求参数无效"));
-    }
-    let written: RefCell<Option<PathBuf>> = RefCell::new(None);
-    let root = db.evidence_root.clone();
-    let result = db.transaction(|data| {
-        company(data, company_id)?;
-        let index = data
-            .orders
-            .iter()
-            .position(|order| order.id == input.order_id && order.company_id == company_id)
+    let written = RefCell::new(None);
+    let root = db.data_path().to_path_buf();
+    let result = db.transaction(|conn| {
+        require_company(conn, company_id)?;
+        let mut order = repo::load_order(conn, company_id, &input.order_id)?
             .ok_or_else(|| invalid("整改工单不存在"))?;
-        editable(&data.orders[index], input.expected_revision)?;
+        require_revision(&order, input.expected_revision)?;
+        if order.status != "open" && order.status != "in_progress" {
+            return Err(invalid("待复查或关闭后不能修改附件"));
+        }
         let id = Uuid::new_v4().to_string();
         let path = evidence_path(&root, &id)?;
         let mut file = fs::OpenOptions::new()
@@ -380,13 +311,12 @@ pub fn add_remediation_evidence(
             .create_new(true)
             .open(&path)
             .map_err(|_| invalid("附件文件无效"))?;
-        use std::io::Write;
         file.write_all(&input.bytes)
             .map_err(|_| invalid("附件文件无效"))?;
         *written.borrow_mut() = Some(path);
         let evidence = RemediationEvidence {
             id,
-            order_id: data.orders[index].id.clone(),
+            order_id: order.id.clone(),
             file_name: input.file_name.clone(),
             sha256: sha256_hex(&input.bytes),
             byte_size: input.bytes.len() as u64,
@@ -395,20 +325,22 @@ pub fn add_remediation_evidence(
             removed_at: None,
         };
         let file_name = evidence.file_name.clone();
-        data.orders[index].evidence.push(evidence);
-        data.orders[index].revision += 1;
-        data.orders[index].updated_at = now;
-        let status = data.orders[index].status.clone();
+        repo::insert_evidence(conn, &evidence)?;
+        order.revision += 1;
+        order.updated_at = now;
+        let status = order.status.clone();
+        repo::update_order(conn, &order)?;
         push_event(
             db,
-            &mut data.orders[index],
+            conn,
+            &order,
             "本机操作",
             "add_evidence",
             &file_name,
             Some(status),
             now,
         )?;
-        Ok(visible(&data.orders[index]))
+        repo::load_order(conn, company_id, &order.id)?.ok_or_else(|| invalid("整改工单不存在"))
     });
     if result.is_err() {
         if let Some(path) = written.borrow().as_ref() {
@@ -418,10 +350,6 @@ pub fn add_remediation_evidence(
     result
 }
 
-fn chars_too_long(value: &str) -> bool {
-    value.chars().count() > crate::types::MAX_NOTE
-}
-
 pub fn remove_remediation_evidence(
     db: &RiskDb,
     company_id: &str,
@@ -429,41 +357,37 @@ pub fn remove_remediation_evidence(
     expected_revision: i64,
     now: i64,
 ) -> Result<RemediationOrder, AppError> {
-    db.transaction(|data| {
-        company(data, company_id)?;
-        let located = data.orders.iter().enumerate().find_map(|(index, order)| {
-            order
-                .evidence
-                .iter()
-                .find(|item| item.id == evidence_id && item.removed_at.is_none())
-                .map(|item| (index, item.file_name.clone(), order.company_id.clone()))
-        });
-        let Some((index, file_name, owner)) = located else {
+    db.transaction(|conn| {
+        require_company(conn, company_id)?;
+        let Some((owner, evidence)) = repo::evidence_anywhere(conn, evidence_id)? else {
             return Err(invalid("附件不存在"));
         };
-        if owner != company_id {
+        if owner != company_id || evidence.removed_at.is_some() {
             return Err(invalid("附件不存在"));
         }
-        editable(&data.orders[index], expected_revision)?;
-        let evidence = data.orders[index]
-            .evidence
-            .iter_mut()
-            .find(|item| item.id == evidence_id)
-            .unwrap();
-        evidence.removed_at = Some(now);
-        data.orders[index].revision += 1;
-        data.orders[index].updated_at = now;
-        let status = data.orders[index].status.clone();
+        let mut order = repo::load_order(conn, company_id, &evidence.order_id)?
+            .ok_or_else(|| invalid("整改工单不存在"))?;
+        require_revision(&order, expected_revision)?;
+        if order.status != "open" && order.status != "in_progress" {
+            return Err(invalid("待复查或关闭后不能修改附件"));
+        }
+        repo::mark_evidence_removed(conn, evidence_id, now)?;
+        order.revision += 1;
+        order.updated_at = now;
+        let status = order.status.clone();
+        let file_name = evidence.file_name.clone();
+        repo::update_order(conn, &order)?;
         push_event(
             db,
-            &mut data.orders[index],
+            conn,
+            &order,
             "本机操作",
             "remove_evidence",
             &file_name,
             Some(status),
             now,
         )?;
-        Ok(visible(&data.orders[index]))
+        repo::load_order(conn, company_id, &order.id)?.ok_or_else(|| invalid("整改工单不存在"))
     })
 }
 
@@ -472,49 +396,40 @@ pub fn read_remediation_evidence(
     company_id: &str,
     evidence_id: &str,
 ) -> Result<RemediationEvidenceRead, AppError> {
-    let (file_name, sha256, evidence) = db.with(|data| -> Result<_, AppError> {
-        company(data, company_id)?;
-        let located = data.orders.iter().find_map(|order| {
-            order
-                .evidence
-                .iter()
-                .find(|item| item.id == evidence_id && item.removed_at.is_none())
-                .map(|item| (order.company_id.clone(), item.clone()))
-        });
-        let Some((owner, evidence)) = located else {
+    let evidence = db.with_conn(|conn| -> Result<RemediationEvidence, AppError> {
+        require_company(conn, company_id)?;
+        let Some((owner, evidence)) = repo::evidence_anywhere(conn, evidence_id)? else {
             return Err(invalid("附件不存在"));
         };
-        if owner != company_id {
+        if owner != company_id || evidence.removed_at.is_some() {
             return Err(invalid("附件不存在"));
         }
-        let _ = find_order(data, company_id, &evidence.order_id)?;
-        Ok((
-            evidence.file_name.clone(),
-            evidence.sha256.clone(),
-            evidence,
-        ))
+        let _ = repo::load_order(conn, company_id, &evidence.order_id)?
+            .ok_or_else(|| invalid("整改工单不存在"))?;
+        Ok(evidence)
     })?;
-    let bytes = verified(&db.evidence_root, &evidence)?;
+    let bytes = verified(db.data_path(), &evidence)?;
     Ok(RemediationEvidenceRead {
-        file_name,
+        file_name: evidence.file_name,
         bytes,
-        sha256,
+        sha256: evidence.sha256,
     })
 }
 
 pub fn evidence_removed_at(db: &RiskDb, evidence_id: &str) -> Option<i64> {
-    db.with(|data| {
-        data.orders
-            .iter()
-            .flat_map(|order| order.evidence.iter())
-            .find(|item| item.id == evidence_id)
-            .and_then(|item| item.removed_at)
+    db.with_conn(|conn| {
+        repo::evidence_anywhere(conn, evidence_id)
+            .ok()
+            .flatten()
+            .and_then(|(_, evidence)| evidence.removed_at)
     })
 }
 
 pub fn article_compliance(db: &RiskDb, article_id: &str) -> Option<(Option<i64>, String)> {
-    db.with(|data| {
-        data.article(article_id)
-            .map(|article| (article.is_compliant, article.assessment_status.clone()))
+    db.with_conn(|conn| {
+        repo::article(conn, article_id)
+            .ok()
+            .flatten()
+            .map(|article| (article.is_compliant, article.assessment_status))
     })
 }
