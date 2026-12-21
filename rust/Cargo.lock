@@ -659,7 +659,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
+ "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -3459,6 +3461,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-regulations"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+]
+
+[[package]]
 name = "vault-session"
 version = "0.1.0"
 dependencies = [
@@ -3487,6 +3502,7 @@ dependencies = [
  "vault-db",
  "vault-docs",
  "vault-export",
+ "vault-regulations",
  "vault-session",
 ]
 

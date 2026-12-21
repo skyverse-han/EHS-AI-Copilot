@@ -10,6 +10,7 @@ use vault_session::{
 use crate::desk::ComplianceDesk;
 use crate::export_desk::ExportDesk;
 use crate::import::ImportDesk;
+use crate::regulations_desk::{ScopeDesk, VersionsDesk};
 use crate::theme::ThemeFile;
 
 pub const INDUSTRIES: &[&str] = &[
@@ -84,6 +85,8 @@ pub struct ShellModel {
     pub(crate) desk: ComplianceDesk,
     pub(crate) imports: ImportDesk,
     pub(crate) exports: ExportDesk,
+    pub(crate) versions: VersionsDesk,
+    pub(crate) scope: ScopeDesk,
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
     pub(crate) compact_pane: CompactPane,
@@ -105,6 +108,8 @@ impl ShellModel {
             desk: ComplianceDesk::default(),
             imports: ImportDesk::default(),
             exports: ExportDesk::default(),
+            versions: VersionsDesk::default(),
+            scope: ScopeDesk::default(),
             left_collapsed: false,
             right_collapsed: false,
             compact_pane: CompactPane::Work,

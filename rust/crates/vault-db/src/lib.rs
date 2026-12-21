@@ -65,6 +65,10 @@ impl VaultDb {
         &self.conn
     }
 
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
     pub fn settings_schema_version(&self) -> Result<Option<String>, DbError> {
         if !migrate::table_exists(&self.conn, "settings")? {
             return Ok(None);
