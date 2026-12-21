@@ -2370,7 +2370,7 @@ version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
- "ttf-parser",
+ "ttf-parser 0.25.1",
 ]
 
 [[package]]
@@ -3309,6 +3309,12 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "ttf-parser"
+version = "0.21.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c591d83f69777866b9126b24c6dd9a18351f177e49d625920d19f989fd31cf8"
+
+[[package]]
+name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
@@ -3474,6 +3480,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-risk"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ttf-parser 0.21.1",
+ "uuid",
+ "vault-db",
+]
+
+[[package]]
 name = "vault-session"
 version = "0.1.0"
 dependencies = [
@@ -3503,6 +3523,7 @@ dependencies = [
  "vault-docs",
  "vault-export",
  "vault-regulations",
+ "vault-risk",
  "vault-session",
 ]
 

@@ -1,4 +1,4 @@
-//! egui 企业窗口、法规工作台、文档导入、报告、Excel、Vault、备份、法规版本与适用范围。
+//! egui 企业窗口、法规工作台、文档导入、报告、Excel、Vault、备份、法规版本与风险整改。
 //! 中文字体随程序带上，深浅色可以在窗口里切换。
 
 mod desk;
@@ -10,6 +10,11 @@ mod model;
 mod regulations_desk;
 mod regulations_view;
 mod report_md;
+mod risk_desk;
+mod risk_view;
+
+#[cfg(test)]
+mod risk_ui_tests;
 mod theme;
 mod view;
 mod workbench;
