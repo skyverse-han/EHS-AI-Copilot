@@ -1,0 +1,21 @@
+[package]
+name = "vault-docs"
+version = "0.1.0"
+edition = "2021"
+description = "文档导入、条款切分与离线 OCR 限制"
+publish = false
+license = "ISC"
+
+[dependencies]
+fancy-regex = "=0.14.0"
+regex = "=1.11.1"
+roxmltree = "=0.20.0"
+serde = { version = "=1.0.215", features = ["derive"] }
+serde_json = "=1.0.133"
+sha2 = "=0.10.8"
+uuid = { version = "=1.11.0", features = ["v4"] }
+zip = { version = "=2.2.2", default-features = false, features = ["deflate"] }
+# 锁住能在 Rust 1.83 上编译的传递依赖。新版本要求更新的工具链。
+indexmap = "=2.7.1"
+thiserror = "=2.0.12"
+zopfli = "=0.8.1"
