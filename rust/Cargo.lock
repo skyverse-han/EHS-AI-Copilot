@@ -3384,8 +3384,11 @@ dependencies = [
  "eframe",
  "egui",
  "rfd",
+ "rusqlite",
  "serde",
  "serde_json",
+ "uuid",
+ "vault-compliance",
  "vault-db",
  "vault-session",
 ]

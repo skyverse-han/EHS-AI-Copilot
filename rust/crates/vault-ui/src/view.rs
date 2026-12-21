@@ -1,13 +1,18 @@
-//! 三个企业屏幕：创建、选择、配置丢失后从目录恢复。不画法规、风险、许可、培训工作台。
+//! 企业屏幕：创建、选择、配置丢失后从目录恢复。企业就绪后进入法规工作台。
 
 use egui::{Color32, CornerRadius, Frame, RichText, Stroke, TextEdit};
 
-use crate::model::{Screen, ShellModel, INDUSTRIES, UNAVAILABLE_FEATURES};
+use crate::model::{Screen, ShellModel, INDUSTRIES};
 use crate::theme::Palette;
+use crate::workbench;
 
 pub fn show(ctx: &egui::Context, model: &mut ShellModel) {
     let palette = if model.is_dark() { Palette::dark() } else { Palette::light() };
     ctx.set_visuals(palette.visuals());
+    if model.screen() == Screen::Ready {
+        workbench::show(ctx, model, palette);
+        return;
+    }
     egui::CentralPanel::default().show(ctx, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new("EHS management system").color(palette.text_heading).strong());
@@ -25,7 +30,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel) {
                 Screen::Setup => setup_screen(ui, model, palette, model.startup_kind() == "first_time" && !model.creating),
                 Screen::Selection => list_screen(ui, model, palette, false),
                 Screen::Recovery => list_screen(ui, model, palette, true),
-                Screen::Ready => ready_screen(ui, model, palette),
+                Screen::Ready => {}
             });
         });
     });
@@ -150,25 +155,6 @@ fn list_screen(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, reco
             model.show_create_form();
         }
     });
-}
-
-fn ready_screen(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
-    ui.heading(RichText::new("企业已就绪").color(palette.text_heading));
-    if let Some(company) = model.active_company() {
-        ui.label(RichText::new(company.name).color(palette.text_primary).strong());
-        if !company.industry.is_empty() {
-            ui.label(RichText::new(company.industry).color(palette.text_secondary));
-        }
-        ui.label(RichText::new(company.data_path).color(palette.text_muted).size(12.0));
-    }
-    ui.add_space(8.0);
-    ui.label(RichText::new("这一阶段只打开企业库。下面的模块尚未实现。").color(palette.text_secondary));
-    for (id, _label) in UNAVAILABLE_FEATURES {
-        if ui.button(*_label).clicked() {
-            let _ = model.open_unavailable(id);
-        }
-    }
-    show_error(ui, model, palette);
 }
 
 fn import_directory(model: &mut ShellModel) {

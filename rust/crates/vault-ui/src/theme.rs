@@ -21,6 +21,9 @@ pub struct Palette {
     pub text_heading: Color32,
     pub accent: Color32,
     pub danger: Color32,
+    pub success: Color32,
+    pub warning: Color32,
+    pub info: Color32,
     pub border: Color32,
 }
 
@@ -37,6 +40,9 @@ impl Palette {
             text_heading: hex(0xfa, 0xf9, 0xf5),
             accent: hex(0xd9, 0x77, 0x57),
             danger: hex(0xc7, 0x5c, 0x3f),
+            success: hex(0x78, 0x8c, 0x5d),
+            warning: hex(0xd9, 0xa0, 0x57),
+            info: hex(0x6a, 0x9b, 0xcc),
             border: hex(0x38, 0x38, 0x36),
         }
     }
@@ -53,12 +59,19 @@ impl Palette {
             text_heading: hex(0x14, 0x14, 0x13),
             accent: hex(0xa8, 0x50, 0x30),
             danger: hex(0x9e, 0x3a, 0x28),
+            success: hex(0x4a, 0x6e, 0x2e),
+            warning: hex(0x8f, 0x6a, 0x1e),
+            info: hex(0x3d, 0x65, 0x85),
             border: hex(0xe8, 0xe6, 0xdc),
         }
     }
 
     pub fn visuals(self) -> Visuals {
-        let mut visuals = if self.bg_darkest.r() < 40 { Visuals::dark() } else { Visuals::light() };
+        let mut visuals = if self.bg_darkest.r() < 40 {
+            Visuals::dark()
+        } else {
+            Visuals::light()
+        };
         visuals.window_fill = self.bg_card;
         visuals.panel_fill = self.bg_dark;
         visuals.extreme_bg_color = self.bg_darkest;

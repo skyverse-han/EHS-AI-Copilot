@@ -145,6 +145,15 @@ impl CompanyRuntime {
             .map_err(AppError::from)
     }
 
+    /// 在已经打开的 schema 13 企业库上执行读写。界面用它调用法规库，不另开一套表。
+    pub fn with_connection<T, E>(&self, work: impl FnOnce(&rusqlite::Connection) -> Result<T, E>) -> Result<T, AppError>
+    where
+        E: std::fmt::Display,
+    {
+        let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
+        work(db.connection()).map_err(|error| AppError::message(error.to_string()))
+    }
+
     pub fn set_vault_path_raw(&self, value: &str) -> Result<(), AppError> {
         let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
         db.set_setting_raw("vaultPath", value).map_err(AppError::from)

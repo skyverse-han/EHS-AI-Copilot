@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use serde_json::Value;
-use vault_session::{AppError, CompanyInfo, CompanyRuntime, CompanySession, NewCompany, StartupState};
+use vault_session::{
+    AppError, CompanyInfo, CompanyRuntime, CompanySession, NewCompany, StartupState,
+};
 
+use crate::desk::ComplianceDesk;
 use crate::theme::ThemeFile;
 
 pub const INDUSTRIES: &[&str] = &[
@@ -21,7 +24,6 @@ pub const INDUSTRIES: &[&str] = &[
 ];
 
 pub const UNAVAILABLE_FEATURES: &[(&str, &str)] = &[
-    ("compliance", "法规合规"),
     ("risk_control", "风险分级"),
     ("work_permit", "危险作业许可"),
     ("safety_training", "安全培训"),
@@ -62,14 +64,25 @@ pub struct SessionSnapshot {
     pub revision: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactPane {
+    Navigation,
+    Work,
+    Detail,
+}
+
 pub struct ShellModel {
-    runtime: CompanyRuntime,
+    pub(crate) runtime: CompanyRuntime,
     pub dark: bool,
     pub form: SetupForm,
     pub creating: bool,
-    pub error: Option<String>,
+    pub(crate) error: Option<String>,
     pub busy: bool,
     user_data: std::path::PathBuf,
+    pub(crate) desk: ComplianceDesk,
+    pub(crate) left_collapsed: bool,
+    pub(crate) right_collapsed: bool,
+    pub(crate) compact_pane: CompactPane,
 }
 
 impl ShellModel {
@@ -85,11 +98,20 @@ impl ShellModel {
             error,
             busy: false,
             user_data: user_data.to_path_buf(),
+            desk: ComplianceDesk::default(),
+            left_collapsed: false,
+            right_collapsed: false,
+            compact_pane: CompactPane::Work,
         })
     }
 
     pub fn screen(&self) -> Screen {
-        if self.creating && matches!(self.runtime.startup(), StartupState::CompanySelection { .. } | StartupState::ConfigRecovery { .. }) {
+        if self.creating
+            && matches!(
+                self.runtime.startup(),
+                StartupState::CompanySelection { .. } | StartupState::ConfigRecovery { .. }
+            )
+        {
             return Screen::Setup;
         }
         match self.runtime.startup() {
@@ -156,7 +178,11 @@ impl ShellModel {
             contact_email: self.form.contact_email.trim().to_string(),
             base_path: {
                 let path = self.form.base_path.trim();
-                if path.is_empty() { None } else { Some(path.to_string()) }
+                if path.is_empty() {
+                    None
+                } else {
+                    Some(path.to_string())
+                }
             },
         };
         let result = self.runtime.create_company(draft);
@@ -202,7 +228,10 @@ impl ShellModel {
 
     pub fn capture_session(&self) -> SessionSnapshot {
         let session = self.runtime.session();
-        SessionSnapshot { company_id: session.company_id, revision: session.revision }
+        SessionSnapshot {
+            company_id: session.company_id,
+            revision: session.revision,
+        }
     }
 
     pub fn session(&self) -> CompanySession {
@@ -231,7 +260,9 @@ fn load_theme(user_data: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(theme_path(user_data)) else {
         return true;
     };
-    serde_json::from_str::<ThemeFile>(&text).map(|file| file.is_dark_mode).unwrap_or(true)
+    serde_json::from_str::<ThemeFile>(&text)
+        .map(|file| file.is_dark_mode)
+        .unwrap_or(true)
 }
 
 fn save_theme(user_data: &Path, dark: bool) -> Result<(), Value> {
