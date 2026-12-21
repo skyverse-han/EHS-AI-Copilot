@@ -41,3 +41,6 @@ models/
 # 本机验收输出。可复跑样本与精选证据单独提交。
 /artifacts/
 /dogfood-output/
+
+# Rust 构建输出
+/rust/target/
