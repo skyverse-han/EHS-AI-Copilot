@@ -1,0 +1,16 @@
+[package]
+name = "vault-compliance"
+version = "0.1.0"
+edition = "2021"
+description = "法规合规核心：四态、条款、FTS 检索、关键词相关度与推理日志。供 rust-version 合并，不是安装包。"
+license = "ISC"
+publish = false
+
+[dependencies]
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+vault-db = { path = "../vault-db" }

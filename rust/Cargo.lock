@@ -3341,6 +3341,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-compliance"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+ "vault-db",
+]
+
+[[package]]
 name = "vault-db"
 version = "0.1.0"
 dependencies = [
