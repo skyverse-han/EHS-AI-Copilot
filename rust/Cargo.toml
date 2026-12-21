@@ -4,4 +4,5 @@ members = [
     "crates/vault-db",
     "crates/vault-session",
     "crates/vault-ui",
+    "crates/vault-compliance",
 ]
