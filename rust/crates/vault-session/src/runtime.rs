@@ -154,6 +154,15 @@ impl CompanyRuntime {
         work(db.connection()).map_err(|error| AppError::message(error.to_string()))
     }
 
+    /// 与 `with_connection` 相同，但保留调用方已经写好的 `AppError` 错误码。
+    pub fn with_app<T>(
+        &self,
+        work: impl FnOnce(&rusqlite::Connection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
+        work(db.connection())
+    }
+
     pub fn set_vault_path_raw(&self, value: &str) -> Result<(), AppError> {
         let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
         db.set_setting_raw("vaultPath", value).map_err(AppError::from)

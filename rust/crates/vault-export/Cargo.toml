@@ -1,0 +1,17 @@
+[package]
+name = "vault-export"
+version = "0.1.0"
+edition = "2021"
+description = "合规报告、Excel、Vault Markdown 与备份 ZIP"
+license = "ISC"
+publish = false
+
+[dependencies]
+# 版本下限与 origin/rust-export 相同。去掉精确等号，是为了和本工作区里已有 crate 的
+# serde / serde_json / rusqlite 锁放在同一份解析里；报告、备份和路径规则没有改。
+chrono = { version = "0.4.38", default-features = false, features = ["clock", "std"] }
+rusqlite = { version = "0.32.1", features = ["backup", "bundled"] }
+serde = { version = "1.0.210", features = ["derive"] }
+serde_json = "1.0.128"
+sha2 = "0.10.8"
+flate2 = { version = "1.0.28", default-features = false, features = ["rust_backend"] }

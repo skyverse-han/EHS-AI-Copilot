@@ -8,6 +8,7 @@ use vault_session::{
 };
 
 use crate::desk::ComplianceDesk;
+use crate::export_desk::ExportDesk;
 use crate::import::ImportDesk;
 use crate::theme::ThemeFile;
 
@@ -79,9 +80,10 @@ pub struct ShellModel {
     pub creating: bool,
     pub(crate) error: Option<String>,
     pub busy: bool,
-    user_data: std::path::PathBuf,
+    pub(crate) user_data: std::path::PathBuf,
     pub(crate) desk: ComplianceDesk,
     pub(crate) imports: ImportDesk,
+    pub(crate) exports: ExportDesk,
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
     pub(crate) compact_pane: CompactPane,
@@ -102,6 +104,7 @@ impl ShellModel {
             user_data: user_data.to_path_buf(),
             desk: ComplianceDesk::default(),
             imports: ImportDesk::default(),
+            exports: ExportDesk::default(),
             left_collapsed: false,
             right_collapsed: false,
             compact_pane: CompactPane::Work,
