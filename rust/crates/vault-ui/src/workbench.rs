@@ -37,6 +37,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
         egui::CentralPanel::default().show(ctx, |ui| articles(ui, model, palette));
     }
     non_compliance_dialog(ctx, model, palette);
+    crate::import_view::show(ctx, model, palette);
 }
 
 fn is_compact(ctx: &egui::Context) -> bool {
@@ -128,6 +129,9 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
                 if ui.button(right).on_hover_text("Ctrl+Shift+B").clicked() {
                     model.right_collapsed = !model.right_collapsed;
                 }
+            }
+            if ui.button("导入文档").clicked() {
+                model.open_import();
             }
             for (id, label) in UNAVAILABLE_FEATURES {
                 if ui.button(*label).clicked() {

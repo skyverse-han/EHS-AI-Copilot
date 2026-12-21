@@ -2,7 +2,7 @@
 name = "vault-ui"
 version = "0.1.0"
 edition = "2021"
-description = "ComplianceVault 企业窗口与法规工作台（egui）"
+description = "ComplianceVault 企业窗口、法规工作台与文档导入核对（egui）"
 license = "ISC"
 publish = false
 
@@ -21,9 +21,12 @@ rfd = "0.15"
 rusqlite = "0.32"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 vault-compliance = { path = "../vault-compliance" }
+vault-docs = { path = "../vault-docs" }
 vault-session = { path = "../vault-session" }
 
 [dev-dependencies]
 vault-db = { path = "../vault-db" }
+vault-docs = { path = "../vault-docs" }

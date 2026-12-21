@@ -833,7 +833,7 @@ impl ShellModel {
             && self.desk.selected_article_id == ticket.article_id
     }
 
-    fn with_db<T>(
+    pub(crate) fn with_db<T>(
         &self,
         work: impl FnOnce(&rusqlite::Connection) -> vault_compliance::Result<T>,
     ) -> Result<T, AppError> {
