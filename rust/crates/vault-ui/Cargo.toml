@@ -5,6 +5,7 @@ edition = "2021"
 description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份、法规版本、风险整改、危险作业许可、安全培训与模型设置（egui）"
 license = "ISC"
 publish = false
+default-run = "compliancevault"
 
 [lib]
 name = "vault_ui"

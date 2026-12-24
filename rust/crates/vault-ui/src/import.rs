@@ -15,7 +15,7 @@ use vault_compliance::{
 use vault_docs::{
     parse_document_import_bytes, DocumentDraft, DocumentError, DocumentStore, DraftClause,
     DraftMetadata, FileType, ImportJob, ImportStatus, OcrError, OcrGate, PageRecognizer,
-    ParsedCheckpoint, SourceAnchor, TesseractCli, DOCUMENT_IMPORT_PARSER_VERSION,
+    default_ocr_dir, ParsedCheckpoint, SourceAnchor, TesseractCli, DOCUMENT_IMPORT_PARSER_VERSION,
     PARSED_DOCUMENT_CHECKPOINT_STAGE,
 };
 use vault_session::AppError;
@@ -1311,21 +1311,7 @@ fn utf16_slice(text: &str, start: usize, end: usize) -> String {
 }
 
 fn ocr_tessdata_dir() -> PathBuf {
-    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../src/assets/ocr");
-    if compiled.join("sources.json").is_file() {
-        return compiled;
-    }
-    for relative in [
-        "src/assets/ocr",
-        "../src/assets/ocr",
-        "../../src/assets/ocr",
-    ] {
-        let path = PathBuf::from(relative);
-        if path.join("sources.json").is_file() {
-            return path;
-        }
-    }
-    compiled
+    default_ocr_dir()
 }
 
 #[cfg(test)]

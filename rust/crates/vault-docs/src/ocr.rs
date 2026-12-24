@@ -1,5 +1,5 @@
 //! 离线 OCR 门闩。只接受 PNG，边长不超过 8192，像素不超过 2000 万，
-//! 同时只跑一页，可以取消。语言包仍在 `src/assets/ocr/`，并核对 `sources.json` 的 SHA-256。
+//! 同时只跑一页，可以取消。语言包在 `rust/assets/ocr/`，并核对 `sources.json` 的 SHA-256。
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -196,6 +196,47 @@ fn sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// 开发树、安装目录和可执行文件旁的语言包目录。找到 `sources.json` 即返回。
+pub fn default_ocr_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("COMPLIANCE_VAULT_OCR_DIR") {
+        let path = PathBuf::from(dir);
+        if path.join("sources.json").is_file() {
+            return path;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for candidate in [
+                dir.join("ocr"),
+                dir.join("assets").join("ocr"),
+                dir.join("../share/ehs-management-system/ocr"),
+                dir.join("../lib/ehs-management-system/ocr"),
+                dir.join("../../share/ehs-management-system/ocr"),
+            ] {
+                if candidate.join("sources.json").is_file() {
+                    return candidate;
+                }
+            }
+        }
+    }
+    let compiled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/ocr");
+    if compiled.join("sources.json").is_file() {
+        return compiled;
+    }
+    for relative in [
+        "rust/assets/ocr",
+        "assets/ocr",
+        "../assets/ocr",
+        "../../assets/ocr",
+    ] {
+        let path = PathBuf::from(relative);
+        if path.join("sources.json").is_file() {
+            return path;
+        }
+    }
+    compiled
+}
+
 #[derive(Clone, Debug)]
 pub struct TesseractCli {
     pub tessdata_dir: PathBuf,
@@ -375,5 +416,16 @@ mod tests {
         release.1.notify_all();
         let next = gate.recognize("page-3", &image, None).unwrap();
         assert_eq!(next, "识别完成");
+    }
+
+    #[test]
+    fn rust_side_language_packs_match_sources_json() {
+        let dir = default_ocr_dir();
+        assert!(
+            dir.ends_with("ocr"),
+            "OCR 目录应落在 rust 侧 assets/ocr，实际是 {}",
+            dir.display()
+        );
+        verify_ocr_sources(&dir).unwrap();
     }
 }

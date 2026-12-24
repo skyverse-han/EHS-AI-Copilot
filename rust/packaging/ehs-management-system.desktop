@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=EHS management system
+Comment=本地 EHS 管理工作台
+Exec=compliancevault
+Icon=ehs-management-system
+Terminal=false
+Categories=Office;
+StartupNotify=true

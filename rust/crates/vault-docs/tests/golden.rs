@@ -764,7 +764,7 @@ fn pdf_and_docx_bytes_reach_needs_review_with_the_same_article_numbers() {
 
 #[test]
 fn language_packs_match_sources_json_and_a_png_can_be_read() {
-    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../src/assets/ocr");
+    let dir = vault_docs::default_ocr_dir();
     verify_ocr_sources(&dir).unwrap();
     let png = include_bytes!("fixtures/hello.png");
     validate_ocr_image(png).unwrap();

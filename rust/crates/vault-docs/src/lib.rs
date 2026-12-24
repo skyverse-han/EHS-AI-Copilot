@@ -2,7 +2,7 @@
 //!
 //! 移植 `src/renderer/utils/parsers/`、`documentImportParser.ts`、
 //! `documentService.ts` 的导入状态机，以及 `ocrService.ts` 的 PNG、像素、单飞和取消限制。
-//! 不包含 egui，也不替换现有的 Electron 进程。
+//! 不包含 egui。OCR 语言包在 `rust/assets/ocr/`。
 
 mod articles;
 mod docx;
@@ -30,8 +30,8 @@ pub use import_state::{
 };
 pub use metadata::{extract as extract_metadata, ExtractedMetadata};
 pub use ocr::{
-    validate_ocr_image, verify_ocr_sources, OcrError, OcrGate, PageRecognizer, TesseractCli,
-    OCR_MAX_IMAGE_BYTES, OCR_MAX_PIXELS, OCR_MAX_SIDE, OCR_PAGE_TIMEOUT,
+    default_ocr_dir, validate_ocr_image, verify_ocr_sources, OcrError, OcrGate, PageRecognizer,
+    TesseractCli, OCR_MAX_IMAGE_BYTES, OCR_MAX_PIXELS, OCR_MAX_SIDE, OCR_PAGE_TIMEOUT,
 };
 pub use pdf::{
     extract_page_text, parse_pdf_bytes, parse_pdf_pages, simple_pdf, AbortFlag, ParseError,
