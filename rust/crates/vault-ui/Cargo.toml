@@ -2,7 +2,7 @@
 name = "vault-ui"
 version = "0.1.0"
 edition = "2021"
-description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份、法规版本、风险整改、危险作业许可与安全培训（egui）"
+description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份、法规版本、风险整改、危险作业许可、安全培训与模型设置（egui）"
 license = "ISC"
 publish = false
 
@@ -15,6 +15,7 @@ name = "compliancevault"
 path = "src/main.rs"
 
 [dependencies]
+async-trait = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 eframe = "0.31"
 egui = "0.31"
@@ -30,8 +31,10 @@ vault-export = { path = "../vault-export" }
 vault-regulations = { path = "../vault-regulations" }
 vault-permits = { path = "../vault-permits" }
 vault-risk = { path = "../vault-risk" }
+vault-ai = { path = "../vault-ai" }
 vault-session = { path = "../vault-session" }
 vault-training = { path = "../vault-training" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 
 [dev-dependencies]
 vault-db = { path = "../vault-db" }

@@ -49,6 +49,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     crate::import_view::show(ctx, model, palette);
     crate::export_view::show(ctx, model, palette);
     crate::regulations_view::show(ctx, model, palette);
+    crate::settings_view::show(ctx, model, palette);
 }
 
 fn is_compact(ctx: &egui::Context) -> bool {
@@ -180,6 +181,9 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
             }
             if ui.button("适用范围").clicked() {
                 model.open_scope_dialog();
+            }
+            if ui.button("设置").clicked() {
+                model.open_settings();
             }
             for (id, label) in UNAVAILABLE_FEATURES {
                 if ui.button(*label).clicked() {

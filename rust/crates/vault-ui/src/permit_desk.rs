@@ -562,22 +562,11 @@ impl ShellModel {
         if !typed.is_empty() && !typed.starts_with("enc:") {
             return typed.to_string();
         }
-        self.read_weather_key()
+        self.loaded_weather_secret()
     }
 
     fn read_weather_key(&self) -> String {
-        self.runtime
-            .with_connection(|conn| {
-                conn.query_row(
-                    "SELECT value FROM settings WHERE key = 'openWeatherMapApiKey'",
-                    [],
-                    |row| row.get::<_, String>(0),
-                )
-                .map_err(|error| error.to_string())
-            })
-            .ok()
-            .filter(|value| !value.trim().is_empty() && !value.starts_with("enc:"))
-            .unwrap_or_default()
+        self.loaded_weather_secret()
     }
 
     fn ok_permit(&mut self, notice: impl Into<String>) {

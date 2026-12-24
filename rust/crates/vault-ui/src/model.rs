@@ -13,6 +13,7 @@ use crate::import::ImportDesk;
 use crate::regulations_desk::{ScopeDesk, VersionsDesk};
 use crate::permit_desk::PermitDesk;
 use crate::risk_desk::RiskDesk;
+use crate::settings_desk::SettingsDesk;
 use crate::theme::ThemeFile;
 use crate::training_desk::TrainingDesk;
 
@@ -97,6 +98,7 @@ pub struct ShellModel {
     pub(crate) risk: RiskDesk,
     pub(crate) permits: PermitDesk,
     pub(crate) training: TrainingDesk,
+    pub(crate) settings: SettingsDesk,
     pub(crate) module: WorkspaceModule,
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
@@ -124,6 +126,7 @@ impl ShellModel {
             risk: RiskDesk::default(),
             permits: PermitDesk::default(),
             training: TrainingDesk::default(),
+            settings: SettingsDesk::default(),
             module: WorkspaceModule::Compliance,
             left_collapsed: false,
             right_collapsed: false,
