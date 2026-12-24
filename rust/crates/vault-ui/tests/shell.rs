@@ -98,9 +98,9 @@ fn recovery_and_selection_screens_open_the_chosen_company() {
     shell.recover(&beta).unwrap();
     assert_eq!(shell.screen(), Screen::Ready);
     assert_eq!(shell.active_company().unwrap().id, second.id);
-    let unavailable = shell.open_unavailable("work_permit");
+    let unavailable = shell.open_unavailable("safety_training");
     assert_eq!(unavailable.code, "FEATURE_UNAVAILABLE");
-    assert_eq!(unavailable.message, "危险作业许可功能尚未实现");
+    assert_eq!(unavailable.message, "安全培训功能尚未实现");
     assert_eq!(shell.screen(), Screen::Ready);
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(selection).unwrap();
