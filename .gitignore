@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 /rust/target/
+/rust/packaging/*.AppImage
 
 # 环境变量文件
 .env

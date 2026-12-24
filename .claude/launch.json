@@ -2,16 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "compliancevault-dev",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
-      "port": 3000
-    },
-    {
-      "name": "compliancevault-preview",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "preview"],
-      "port": 4173
+      "name": "ehs-management-system",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": ["run", "--manifest-path", "rust/Cargo.toml", "-p", "vault-ui", "--bin", "compliancevault"]
     }
   ]
 }
