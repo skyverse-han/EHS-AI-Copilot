@@ -10,9 +10,10 @@ use vault_compliance::ReasoningEngine;
 use vault_compliance::{
     add_article_evidence, batch_update_article_status, default_model_path,
     delete_article_evidence, delete_regulation_files, get_articles_by_regulation_id,
-    insert_article, insert_regulation_file, list_article_evidence,
+    get_reasoning_logs_by_article, insert_article, insert_regulation_file, list_article_evidence,
     rank_by_keyword, search_articles, update_article_content, update_article_non_compliance,
-    update_article_note, update_article_status, update_regulation_file, update_regulation_stats,
+    update_article_note, update_article_status, update_reasoning_log_action, update_regulation_file,
+    update_regulation_stats,
     EmbeddingModel, IsCompliant, JudgmentMethod, NewArticleEvidence, NonComplianceDetail,
     RegulationArticle, RegulationFile, RegulationMetadataUpdate, SearchArticlesOptions,
 };
@@ -73,6 +74,13 @@ pub struct RegulationSummary {
     pub name: String,
     pub category_name: Option<String>,
     pub article_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReasoningLogLine {
+    pub id: String,
+    pub conclusion: String,
+    pub user_action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -152,6 +160,9 @@ pub(crate) struct ComplianceDesk {
     pub search_hits: Vec<SearchHit>,
     pub keyword_hits: Vec<KeywordHit>,
     pub reasoning_lines: Vec<String>,
+    pub reasoning_logs: Vec<ReasoningLogLine>,
+    pub override_reason: String,
+    pub override_compliant: bool,
     pub conclusion_absent: bool,
     pub requires_manual_review: bool,
     pub draft: Option<NonComplianceDraft>,
@@ -196,6 +207,9 @@ impl Default for ComplianceDesk {
             search_hits: Vec::new(),
             keyword_hits: Vec::new(),
             reasoning_lines: Vec::new(),
+            reasoning_logs: Vec::new(),
+            override_reason: String::new(),
+            override_compliant: true,
             conclusion_absent: true,
             requires_manual_review: true,
             draft: None,
@@ -616,6 +630,7 @@ impl ShellModel {
         }
         self.refresh_keywords()?;
         self.reload_article_evidence()?;
+        self.reload_reasoning_logs()?;
         Ok(())
     }
 
@@ -861,6 +876,50 @@ impl ShellModel {
         &self.desk.reasoning_lines
     }
 
+    pub fn reasoning_logs(&self) -> &[ReasoningLogLine] {
+        &self.desk.reasoning_logs
+    }
+
+    pub fn adopt_selected_reasoning(&mut self, log_id: &str) -> Result<(), AppError> {
+        self.adopt_suggestion(log_id)?;
+        if let Some(article_id) = self.desk.selected_article_id.clone() {
+            let _ = self.select_article(&article_id);
+        }
+        Ok(())
+    }
+
+    pub fn override_selected_reasoning(&mut self, log_id: &str) -> Result<(), AppError> {
+        let reason = self.desk.override_reason.trim().to_string();
+        if reason.is_empty() {
+            return Err(self.fail("覆盖建议必须填写原因"));
+        }
+        let value = self.desk.override_compliant;
+        self.with_db(|conn| {
+            update_reasoning_log_action(conn, log_id, "overridden", Some(value), Some(reason.as_str()))
+        })?;
+        self.desk.override_reason.clear();
+        self.reload_reasoning_logs()?;
+        self.error = None;
+        Ok(())
+    }
+
+    fn reload_reasoning_logs(&mut self) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            self.desk.reasoning_logs.clear();
+            return Ok(());
+        };
+        let logs = self.with_db(|conn| get_reasoning_logs_by_article(conn, &article_id))?;
+        self.desk.reasoning_logs = logs
+            .into_iter()
+            .map(|log| ReasoningLogLine {
+                id: log.id,
+                conclusion: log.conclusion.unwrap_or_else(|| "没有合规结论。需要人工判定。".into()),
+                user_action: log.user_action,
+            })
+            .collect();
+        Ok(())
+    }
+
     pub fn conclusion_absent(&self) -> bool {
         self.desk.conclusion_absent && self.desk.requires_manual_review
     }
@@ -1091,6 +1150,7 @@ impl ShellModel {
     fn clear_keywords(&mut self) {
         self.desk.keyword_hits.clear();
         self.desk.reasoning_lines.clear();
+        self.desk.reasoning_logs.clear();
         self.desk.conclusion_absent = true;
         self.desk.requires_manual_review = true;
     }

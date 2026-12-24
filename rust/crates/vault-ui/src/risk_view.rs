@@ -76,7 +76,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compa
     if model.risk.remediation_open {
         let mut dialog = Act::None;
         let mut open = true;
-        egui::Window::new("检查与整改")
+        egui::Window::new(model.tr("检查与整改"))
             .open(&mut open)
             .default_size([860.0, 640.0])
             .min_size([520.0, 360.0])
@@ -171,7 +171,7 @@ fn apply(model: &mut ShellModel, action: Act) {
 }
 
 fn pick_evidence(model: &mut ShellModel) -> Result<(), vault_session::AppError> {
-    let Some(path) = rfd::FileDialog::new().set_title("选择整改附件").pick_file() else {
+    let Some(path) = rfd::FileDialog::new().set_title(crate::i18n::tr(model.locale, "选择整改附件")).pick_file() else {
         return Ok(());
     };
     model.stage_evidence_file(&path)
@@ -180,19 +180,19 @@ fn pick_evidence(model: &mut ShellModel) -> Result<(), vault_session::AppError> 
 fn steps(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Act) {
     heading(ui, model, palette, "风险分级");
     ui.label(
-        RichText::new("画像、作业活动、LEC、管控和排查。整改在对话框里闭环。")
+        RichText::new(crate::i18n::tr(model.locale, "画像、作业活动、LEC、管控和排查。整改在对话框里闭环。"))
             .color(palette.text_muted)
             .size(12.0),
     );
     let steps = [
-        (RiskStep::Profile, "企业信息录入"),
-        (RiskStep::Activities, "作业活动梳理"),
-        (RiskStep::Evaluation, "危险源辨识与风险评价"),
-        (RiskStep::Controls, "管控措施"),
-        (RiskStep::Inspections, "隐患排查"),
+        (RiskStep::Profile, crate::i18n::tr(model.locale, "企业信息录入")),
+        (RiskStep::Activities, crate::i18n::tr(model.locale, "作业活动梳理")),
+        (RiskStep::Evaluation, crate::i18n::tr(model.locale, "危险源辨识与风险评价")),
+        (RiskStep::Controls, crate::i18n::tr(model.locale, "管控措施")),
+        (RiskStep::Inspections, crate::i18n::tr(model.locale, "隐患排查")),
     ];
     for (step, label) in steps {
-        paint(model, label);
+        paint(model, label.clone());
         if ui
             .selectable_label(model.risk.step == step, label)
             .clicked()
@@ -202,15 +202,17 @@ fn steps(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &m
     }
     ui.separator();
     paint(model, "检查与整改");
-    if ui.button("检查与整改").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "检查与整改")).clicked() {
         *action = Act::OpenRemediation;
     }
     ui.add_space(8.0);
     ui.label(
-        RichText::new(format!(
+        RichText::new(model.trf(
             "作业活动 {}\n风险条目 {}",
-            model.risk.activities.len(),
-            model.risk.risks.len()
+            &[
+                model.risk.activities.len().to_string(),
+                model.risk.risks.len().to_string(),
+            ],
         ))
         .color(palette.text_secondary),
     );
@@ -244,15 +246,20 @@ fn detail(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &
         }
     }
     paint(model, "风险等级分布");
-    ui.label(format!(
+    ui.label(model.trf(
         "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}",
-        counts[0], counts[1], counts[2], counts[3]
+        &[
+            counts[0].to_string(),
+            counts[1].to_string(),
+            counts[2].to_string(),
+            counts[3].to_string(),
+        ],
     ));
     ui.separator();
     paint(model, "导出");
     ui.label(
         RichText::new(
-            "风险报告过大。PDF 支持合计最多 5000 条风险、措施和排查项，打印内容最多 4 MiB。",
+            crate::i18n::tr(model.locale, "风险报告过大。PDF 支持合计最多 5000 条风险、措施和排查项，打印内容最多 4 MiB。"),
         )
         .color(palette.text_muted)
         .size(12.0),
@@ -260,19 +267,19 @@ fn detail(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &
     paint(model, "导出 PDF");
     ui.add(
         TextEdit::singleline(&mut model.risk.pdf_path)
-            .hint_text("PDF 保存路径")
+            .hint_text(crate::i18n::tr(model.locale, "PDF 保存路径"))
             .desired_width(f32::INFINITY),
     );
-    if ui.button("导出 PDF").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "导出 PDF")).clicked() {
         *action = Act::ExportPdf;
     }
     paint(model, "导出 Excel");
     ui.add(
         TextEdit::singleline(&mut model.risk.excel_path)
-            .hint_text("Excel 保存路径")
+            .hint_text(crate::i18n::tr(model.locale, "Excel 保存路径"))
             .desired_width(f32::INFINITY),
     );
-    if ui.button("导出 Excel").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "导出 Excel")).clicked() {
         *action = Act::ExportExcel;
     }
     ui.separator();
@@ -285,16 +292,17 @@ fn profile(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: 
     if let Some(company) = model.active_company() {
         ui.label(format!("{} · {}", company.name, company.industry));
     }
-    field(ui, palette, "规模", &mut model.risk.scale, "如：小型");
-    ui.label(RichText::new("工艺描述").color(palette.text_secondary));
+    field(ui, model.locale, palette, "规模", &mut model.risk.scale, "如：小型");
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "工艺描述")).color(palette.text_secondary));
     ui.add(
         TextEdit::multiline(&mut model.risk.process_desc)
-            .hint_text("主要工艺和作业环境")
+            .hint_text(crate::i18n::tr(model.locale, "主要工艺和作业环境"))
             .desired_width(f32::INFINITY)
             .desired_rows(3),
     );
     field(
         ui,
+        model.locale,
         palette,
         "特种设备",
         &mut model.risk.equipment,
@@ -302,16 +310,17 @@ fn profile(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: 
     );
     field(
         ui,
+        model.locale,
         palette,
         "化学品",
         &mut model.risk.chemicals,
         "用逗号分开",
     );
-    field(ui, palette, "风险标签", &mut model.risk.tags, "用逗号分开");
-    if ui.button("保存画像").clicked() {
+    field(ui, model.locale, palette, "风险标签", &mut model.risk.tags, "用逗号分开");
+    if ui.button(crate::i18n::tr(model.locale, "保存画像")).clicked() {
         *action = Act::SaveProfile;
     }
-    if ui.button("用已配置模型生成风险标签").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成风险标签")).clicked() {
         *action = Act::GenerateStep;
     }
 }
@@ -320,33 +329,34 @@ fn activities(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     heading(ui, model, palette, "作业活动");
     field(
         ui,
+        model.locale,
         palette,
         "活动名称",
         &mut model.risk.activity_name,
         "如：吊装",
     );
     let mut kind = model.risk.activity_type.clone();
-    combo(ui, "activity-type", activity_type_label(&kind), |ui| {
+    combo(ui, "activity-type", &crate::i18n::tr(model.locale, activity_type_label(&kind)), |ui| {
         for (value, label) in [
-            ("regular", "常规作业"),
-            ("unusual", "非常规作业"),
-            ("emergency", "紧急作业"),
+            ("regular", crate::i18n::tr(model.locale, "常规作业")),
+            ("unusual", crate::i18n::tr(model.locale, "非常规作业")),
+            ("emergency", crate::i18n::tr(model.locale, "紧急作业")),
         ] {
             ui.selectable_value(&mut kind, value.to_string(), label);
         }
     });
     model.risk.activity_type = kind;
     ui.horizontal(|ui| {
-        if ui.button("保存活动").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "保存活动")).clicked() {
             *action = Act::SaveActivity;
         }
-        if ui.button("确认全部活动").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "确认全部活动")).clicked() {
             *action = Act::ConfirmActivities;
         }
-        if ui.button("删除活动").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "删除活动")).clicked() {
             *action = Act::DeleteActivity;
         }
-        if ui.button("用已配置模型生成作业活动").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成作业活动")).clicked() {
             *action = Act::GenerateStep;
         }
     });
@@ -356,8 +366,8 @@ fn activities(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         let text = format!(
             "{} · {} · {}",
             activity.name,
-            activity_type_label(&activity.activity_type),
-            activity_status_label(&activity.status)
+            crate::i18n::tr(model.locale, activity_type_label(&activity.activity_type)),
+            crate::i18n::tr(model.locale, activity_status_label(&activity.status))
         );
         if ui.selectable_label(selected, text).clicked() {
             *action = Act::SelectActivity(activity.id);
@@ -371,24 +381,25 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     paint(model, "引用仅 R1–R6");
     paint(model, "无引用不能采纳");
     ui.label(
-        RichText::new("最多 6 条候选。引用只能是 R1–R6。没有法规引用的候选不能采纳。")
+        RichText::new(crate::i18n::tr(model.locale, "最多 6 条候选。引用只能是 R1–R6。没有法规引用的候选不能采纳。"))
             .color(palette.text_muted)
             .size(12.0),
     );
     field(
         ui,
+        model.locale,
         palette,
         "危险源",
         &mut model.risk.hazard_source,
         "如：吊装坠落",
     );
     let mut category = model.risk.hazard_category.clone();
-    combo(ui, "hazard-category", category_label(&category), |ui| {
+    combo(ui, "hazard-category", crate::i18n::tr(model.locale, category_label(&category)), |ui| {
         for (value, label) in [
-            ("energy", "能量类"),
-            ("material", "物质类"),
-            ("behavior", "行为类"),
-            ("environment", "环境类"),
+            ("energy", crate::i18n::tr(model.locale, "能量类")),
+            ("material", crate::i18n::tr(model.locale, "物质类")),
+            ("behavior", crate::i18n::tr(model.locale, "行为类")),
+            ("environment", crate::i18n::tr(model.locale, "环境类")),
         ] {
             ui.selectable_value(&mut category, value.to_string(), label);
         }
@@ -396,6 +407,7 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     model.risk.hazard_category = category;
     field(
         ui,
+        model.locale,
         palette,
         "事故类型",
         &mut model.risk.accident_type,
@@ -411,13 +423,13 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         ui.label(RichText::new(&preview).color(palette.text_heading));
     }
     ui.horizontal(|ui| {
-        if ui.button("保存风险").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "保存风险")).clicked() {
             *action = Act::SaveRisk;
         }
-        if ui.button("更新 LEC").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "更新 LEC")).clicked() {
             *action = Act::UpdateLec;
         }
-        if ui.button("用已配置模型生成风险条目").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成风险条目")).clicked() {
             *action = Act::GenerateStep;
         }
     });
@@ -427,36 +439,36 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         let text = format!(
             "{} · {} · D {}",
             risk.hazard_source,
-            level_label(&risk.risk_level),
+            crate::i18n::tr(model.locale, level_label(&risk.risk_level)),
             risk.lec_d.map(format_d).unwrap_or_else(|| "—".to_string())
         );
         if ui.selectable_label(selected, text).clicked() {
             *action = Act::SelectRisk(risk.id);
         }
-        if ui.button("发起安全培训").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "发起安全培训")).clicked() {
             *action = Act::LaunchTrainingFromRisk(risk.id);
         }
     }
     ui.separator();
     heading(ui, model, palette, "法规引用候选");
-    if ui.button("用已配置模型生成候选").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成候选")).clicked() {
         model.risk.model_reply.clear();
         *action = Act::GenerateCandidates;
     }
-    ui.label(RichText::new("模型回复").color(palette.text_secondary));
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "模型回复")).color(palette.text_secondary));
     ui.add(
         TextEdit::multiline(&mut model.risk.model_reply)
-            .hint_text("可选：粘贴模型返回的 JSON。不粘贴时走已配置模型。citations 只能是 R1 到 R6。")
+            .hint_text(crate::i18n::tr(model.locale, "可选：粘贴模型返回的 JSON。不粘贴时走已配置模型。citations 只能是 R1 到 R6。"))
             .desired_width(f32::INFINITY)
             .desired_rows(4),
     );
-    if ui.button("生成候选").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "生成候选")).clicked() {
         *action = Act::GenerateCandidates;
     }
     for candidate in model.risk.candidates_shown.clone() {
         let selected = model.risk.selected_candidate == candidate.id;
         let cites = if candidate.citations.is_empty() {
-            "无引用，不能采纳".to_string()
+            crate::i18n::tr(model.locale, "无引用，不能采纳").to_string()
         } else {
             candidate.citations.join("；")
         };
@@ -470,11 +482,11 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         }
     }
     ui.horizontal(|ui| {
-        lec_box(ui, "采纳 L", &mut model.risk.adopt_l);
-        lec_box(ui, "采纳 E", &mut model.risk.adopt_e);
-        lec_box(ui, "采纳 C", &mut model.risk.adopt_c);
+        lec_box(ui, crate::i18n::tr(model.locale, "采纳 L"), &mut model.risk.adopt_l);
+        lec_box(ui, crate::i18n::tr(model.locale, "采纳 E"), &mut model.risk.adopt_e);
+        lec_box(ui, crate::i18n::tr(model.locale, "采纳 C"), &mut model.risk.adopt_c);
     });
-    if ui.button("采纳候选").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "采纳候选")).clicked() {
         *action = Act::AdoptCandidate;
     }
 }
@@ -483,31 +495,32 @@ fn controls(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action:
     heading(ui, model, palette, "管控措施");
     field(
         ui,
+        model.locale,
         palette,
         "措施内容",
         &mut model.risk.control_content,
         "如：设置警戒区",
     );
     let mut hierarchy = model.risk.hierarchy.clone();
-    combo(ui, "hierarchy", hierarchy_label(&hierarchy), |ui| {
+    combo(ui, "hierarchy", crate::i18n::tr(model.locale, hierarchy_label(&hierarchy)), |ui| {
         for (value, label) in [
-            ("eliminate", "消除"),
-            ("substitute", "替代"),
-            ("engineering", "工程控制"),
-            ("administrative", "管理措施"),
-            ("ppe", "个人防护"),
+            ("eliminate", crate::i18n::tr(model.locale, "消除")),
+            ("substitute", crate::i18n::tr(model.locale, "替代")),
+            ("engineering", crate::i18n::tr(model.locale, "工程控制")),
+            ("administrative", crate::i18n::tr(model.locale, "管理措施")),
+            ("ppe", crate::i18n::tr(model.locale, "个人防护")),
         ] {
             ui.selectable_value(&mut hierarchy, value.to_string(), label);
         }
     });
     model.risk.hierarchy = hierarchy;
     let mut level = model.risk.control_level.clone();
-    combo(ui, "control-level", control_level_label(&level), |ui| {
+    combo(ui, "control-level", crate::i18n::tr(model.locale, control_level_label(&level)), |ui| {
         for (value, label) in [
-            ("company", "公司级"),
-            ("workshop", "车间级"),
-            ("team", "班组级"),
-            ("post", "岗位级"),
+            ("company", crate::i18n::tr(model.locale, "公司级")),
+            ("workshop", crate::i18n::tr(model.locale, "车间级")),
+            ("team", crate::i18n::tr(model.locale, "班组级")),
+            ("post", crate::i18n::tr(model.locale, "岗位级")),
         ] {
             ui.selectable_value(&mut level, value.to_string(), label);
         }
@@ -515,25 +528,26 @@ fn controls(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action:
     model.risk.control_level = level;
     field(
         ui,
+        model.locale,
         palette,
         "责任岗位",
         &mut model.risk.responsible_role,
         "如：现场监护",
     );
-    ui.horizontal(|ui| {
-        if ui.button("保存措施").clicked() {
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(crate::i18n::tr(model.locale, "保存措施")).clicked() {
             *action = Act::SaveControl;
         }
-        if ui.button("删除措施").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "删除措施")).clicked() {
             *action = Act::DeleteControl;
         }
-        if ui.button("生成后续候选").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "生成后续候选")).clicked() {
             *action = Act::GenerateFollowup;
         }
-        if ui.button("用已配置模型生成管控措施").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成管控措施")).clicked() {
             *action = Act::GenerateStep;
         }
-        if ui.button("用已配置模型生成后续候选").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成后续候选")).clicked() {
             model.risk.model_reply.clear();
             *action = Act::GenerateFollowup;
         }
@@ -554,6 +568,7 @@ fn inspections(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     heading(ui, model, palette, "隐患排查");
     field(
         ui,
+        model.locale,
         palette,
         "检查内容",
         &mut model.risk.inspection_content,
@@ -561,45 +576,46 @@ fn inspections(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     );
     field(
         ui,
+        model.locale,
         palette,
         "检查标准",
         &mut model.risk.inspection_standard,
         "如：无断丝",
     );
     let mut frequency = model.risk.frequency.clone();
-    combo(ui, "frequency", frequency_label(&frequency), |ui| {
+    combo(ui, "frequency", crate::i18n::tr(model.locale, frequency_label(&frequency)), |ui| {
         for (value, label) in [
-            ("daily", "每日"),
-            ("weekly", "每周"),
-            ("monthly", "每月"),
-            ("quarterly", "每季度"),
-            ("yearly", "每年"),
+            ("daily", crate::i18n::tr(model.locale, "每日")),
+            ("weekly", crate::i18n::tr(model.locale, "每周")),
+            ("monthly", crate::i18n::tr(model.locale, "每月")),
+            ("quarterly", crate::i18n::tr(model.locale, "每季度")),
+            ("yearly", crate::i18n::tr(model.locale, "每年")),
         ] {
             ui.selectable_value(&mut frequency, value.to_string(), label);
         }
     });
     model.risk.frequency = frequency;
     let mut level = model.risk.inspection_level.clone();
-    combo(ui, "inspection-level", control_level_label(&level), |ui| {
+    combo(ui, "inspection-level", crate::i18n::tr(model.locale, control_level_label(&level)), |ui| {
         for (value, label) in [
-            ("company", "公司级"),
-            ("workshop", "车间级"),
-            ("team", "班组级"),
-            ("post", "岗位级"),
+            ("company", crate::i18n::tr(model.locale, "公司级")),
+            ("workshop", crate::i18n::tr(model.locale, "车间级")),
+            ("team", crate::i18n::tr(model.locale, "班组级")),
+            ("post", crate::i18n::tr(model.locale, "岗位级")),
         ] {
             ui.selectable_value(&mut level, value.to_string(), label);
         }
     });
     model.risk.inspection_level = level;
-    if ui.button("保存排查项").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "保存排查项")).clicked() {
         *action = Act::SaveInspection;
     }
-    if ui.button("用已配置模型生成排查项").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成排查项")).clicked() {
         *action = Act::GenerateStep;
     }
     for item in model.risk.inspections.clone() {
         let selected = model.risk.selected_inspection == Some(item.id);
-        let text = format!("{} · {}", item.content, frequency_label(&item.frequency));
+        let text = format!("{} · {}", item.content, crate::i18n::tr(model.locale, frequency_label(&item.frequency)));
         if ui.selectable_label(selected, text).clicked() {
             *action = Act::SelectInspection(item.id);
         }
@@ -607,29 +623,30 @@ fn inspections(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     ui.separator();
     heading(ui, model, palette, "排查记录");
     ui.label(
-        RichText::new("发现问题必须填写说明。")
+        RichText::new(crate::i18n::tr(model.locale, "发现问题必须填写说明。"))
             .color(palette.text_muted)
             .size(12.0),
     );
     paint(model, "发现问题必须填写说明");
-    field(ui, palette, "排查人", &mut model.risk.inspector, "姓名");
+    field(ui, model.locale, palette, "排查人", &mut model.risk.inspector, "姓名");
     field(
         ui,
+        model.locale,
         palette,
         "说明",
         &mut model.risk.inspection_note,
         "通过可留空，发现问题必填",
     );
     let mut result = model.risk.inspection_result.clone();
-    combo(ui, "inspection-result", result_label(&result), |ui| {
-        ui.selectable_value(&mut result, "passed".to_string(), "通过");
-        ui.selectable_value(&mut result, "issue".to_string(), "发现问题");
+    combo(ui, "inspection-result", crate::i18n::tr(model.locale, result_label(&result)), |ui| {
+        ui.selectable_value(&mut result, "passed".to_string(), crate::i18n::tr(model.locale, "通过"));
+        ui.selectable_value(&mut result, "issue".to_string(), crate::i18n::tr(model.locale, "发现问题"));
     });
     model.risk.inspection_result = result;
-    if ui.button("记录排查").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "记录排查")).clicked() {
         *action = Act::RecordInspection;
     }
-    if ui.button("生成排查候选").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "生成排查候选")).clicked() {
         *action = Act::GenerateFollowup;
     }
     followup_list(ui, model, action);
@@ -640,7 +657,7 @@ fn followup_list(ui: &mut egui::Ui, model: &mut ShellModel, action: &mut Act) {
     for item in model.risk.followups_shown.clone() {
         let selected = model.risk.selected_followup == item.id;
         let cites = if item.citations.is_empty() {
-            "无引用".to_string()
+            crate::i18n::tr(model.locale, "无引用").to_string()
         } else {
             item.citations.join("；")
         };
@@ -649,7 +666,7 @@ fn followup_list(ui: &mut egui::Ui, model: &mut ShellModel, action: &mut Act) {
             *action = Act::SelectFollowup(item.id);
         }
     }
-    if ui.button("采纳后续候选").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "采纳后续候选")).clicked() {
         *action = Act::AdoptFollowup;
     }
 }
@@ -662,7 +679,7 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     paint(model, "已关闭");
     ui.label(
         RichText::new(
-            "待整改 → 整改中 → 待复查 → 已关闭。退回回到整改中。提交和关闭必须有校验通过的附件。",
+            crate::i18n::tr(model.locale, "待整改 → 整改中 → 待复查 → 已关闭。退回回到整改中。提交和关闭必须有校验通过的附件。"),
         )
         .color(palette.text_muted)
         .size(12.0),
@@ -671,15 +688,15 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_min_width(240.0);
-            ui.label(RichText::new("排查记录").color(palette.text_secondary));
+            ui.label(RichText::new(crate::i18n::tr(model.locale, "排查记录")).color(palette.text_secondary));
             for execution in model.risk.executions.clone() {
                 let selected = model.risk.selected_execution == execution.id;
                 let text = format!(
                     "{} · {}",
                     if execution.result == "issue" {
-                        "发现问题"
+                        crate::i18n::tr(model.locale, "发现问题")
                     } else {
-                        "通过"
+                        crate::i18n::tr(model.locale, "通过")
                     },
                     execution.note
                 );
@@ -688,13 +705,13 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
                 }
             }
             ui.separator();
-            ui.label(RichText::new("整改单").color(palette.text_secondary));
+            ui.label(RichText::new(crate::i18n::tr(model.locale, "整改单")).color(palette.text_secondary));
             for order in model.risk.orders.clone() {
                 let selected = model.risk.selected_order == order.id;
                 let text = format!(
                     "{} · {} · 修订 {}",
                     order.title,
-                    order_status_label(&order.status),
+                    crate::i18n::tr(model.locale, order_status_label(&order.status)),
                     order.revision
                 );
                 paint(model, order_status_label(&order.status));
@@ -704,54 +721,58 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
             }
         });
         ui.vertical(|ui| {
-            field(ui, palette, "标题", &mut model.risk.rem_title, "整改标题");
+            field(ui, model.locale, palette, "标题", &mut model.risk.rem_title, "整改标题");
             field(
                 ui,
+                model.locale,
                 palette,
                 "问题",
                 &mut model.risk.rem_description,
                 "问题描述",
             );
-            field(ui, palette, "责任人", &mut model.risk.rem_person, "姓名");
+            field(ui, model.locale, palette, "责任人", &mut model.risk.rem_person, "姓名");
             field(
                 ui,
+                model.locale,
                 palette,
                 "期限",
                 &mut model.risk.rem_deadline,
                 "2026-12-31",
             );
-            field(ui, palette, "方案", &mut model.risk.rem_plan, "整改方案");
-            field(ui, palette, "操作人", &mut model.risk.rem_actor, "姓名");
+            field(ui, model.locale, palette, "方案", &mut model.risk.rem_plan, "整改方案");
+            field(ui, model.locale, palette, "操作人", &mut model.risk.rem_actor, "姓名");
             field(
                 ui,
+                model.locale,
                 palette,
                 "操作说明",
                 &mut model.risk.rem_note,
                 "提交、关闭和退回必填",
             );
-            if ui.button("建立整改单").clicked() {
+            if ui.button(crate::i18n::tr(model.locale, "建立整改单")).clicked() {
                 *action = Act::CreateRemediation;
             }
-            if !model.risk.selected_order.is_empty() && ui.button("发起安全培训").clicked() {
+            if !model.risk.selected_order.is_empty() && ui.button(crate::i18n::tr(model.locale, "发起安全培训")).clicked() {
                 *action = Act::LaunchTrainingFromOrder(model.risk.selected_order.clone());
             }
             ui.horizontal(|ui| {
-                if ui.button("开始整改").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "开始整改")).clicked() {
                     *action = Act::Transition("start");
                 }
-                if ui.button("提交复查").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "提交复查")).clicked() {
                     *action = Act::Transition("submit");
                 }
-                if ui.button("退回").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "退回")).clicked() {
                     *action = Act::Transition("return");
                 }
-                if ui.button("关闭").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "关闭")).clicked() {
                     *action = Act::Transition("close");
                 }
             });
             ui.separator();
             field(
                 ui,
+                model.locale,
                 palette,
                 "附件名称",
                 &mut model.risk.evidence_name,
@@ -759,16 +780,17 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
             );
             field(
                 ui,
+                model.locale,
                 palette,
                 "附件说明",
                 &mut model.risk.evidence_note,
                 "可选",
             );
             ui.horizontal(|ui| {
-                if ui.button("选择附件").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "选择附件")).clicked() {
                     *action = Act::PickEvidence;
                 }
-                if ui.button("添加附件").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "添加附件")).clicked() {
                     *action = Act::AddEvidence;
                 }
             });
@@ -778,7 +800,7 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
                 .iter()
                 .find(|order| order.id == model.risk.selected_order)
             {
-                ui.label(format!("附件 {} 个", order.evidence.len()));
+                ui.label(model.trf("附件 {} 个", &[order.evidence.len().to_string()]));
             }
         });
     });
@@ -786,17 +808,19 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
 
 fn ai_box(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
     paint(model, "AI 凭证");
-    ui.checkbox(&mut model.risk.api_enabled, "启用 AI API");
+    ui.checkbox(&mut model.risk.api_enabled, crate::i18n::tr(model.locale, "启用 AI API"));
     field(
         ui,
+        model.locale,
         palette,
         "接口地址",
         &mut model.risk.api_base_url,
         "https://example.invalid/v1",
     );
-    field(ui, palette, "模型", &mut model.risk.api_model, "模型名");
+    field(ui, model.locale, palette, "模型", &mut model.risk.api_model, "模型名");
     field(
         ui,
+        model.locale,
         palette,
         "凭证",
         &mut model.risk.credential,
@@ -815,34 +839,35 @@ fn banner(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
     }
 }
 
-fn heading(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, text: &str) {
+fn heading(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, text: impl AsRef<str>) {
+    let text = text.as_ref();
     paint(model, text);
-    ui.heading(RichText::new(text).color(palette.text_heading));
+    ui.heading(RichText::new(model.tr(text)).color(palette.text_heading));
 }
 
-fn paint(model: &mut ShellModel, line: &str) {
-    model.risk.painted.push(line.to_string());
+fn paint(model: &mut ShellModel, line: impl AsRef<str>) {
+    model.risk.painted.push(line.as_ref().to_string());
 }
 
-fn field(ui: &mut egui::Ui, palette: Palette, label: &str, text: &mut String, hint: &str) {
-    ui.label(RichText::new(label).color(palette.text_secondary));
+fn field(ui: &mut egui::Ui, locale: crate::i18n::Locale, palette: Palette, label: impl AsRef<str>, text: &mut String, hint: impl AsRef<str>) {
+    ui.label(RichText::new(crate::i18n::tr(locale, label.as_ref())).color(palette.text_secondary));
     ui.add(
         TextEdit::singleline(text)
-            .hint_text(hint)
+            .hint_text(crate::i18n::tr(locale, hint.as_ref()))
             .desired_width(f32::INFINITY),
     );
 }
 
-fn lec_box(ui: &mut egui::Ui, label: &str, text: &mut String) {
+fn lec_box(ui: &mut egui::Ui, label: impl AsRef<str>, text: &mut String) {
     ui.vertical(|ui| {
-        ui.label(label);
+        ui.label(label.as_ref());
         ui.add(TextEdit::singleline(text).desired_width(72.0));
     });
 }
 
-fn combo(ui: &mut egui::Ui, salt: &str, selected: &str, body: impl FnOnce(&mut egui::Ui)) {
+fn combo(ui: &mut egui::Ui, salt: &str, selected: impl AsRef<str>, body: impl FnOnce(&mut egui::Ui)) {
     egui::ComboBox::from_id_salt(salt)
-        .selected_text(selected)
+        .selected_text(selected.as_ref())
         .width(ui.available_width())
         .show_ui(ui, body);
 }
