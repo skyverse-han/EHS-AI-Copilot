@@ -5,6 +5,7 @@
 //! 企业库由 `vault-db` 打开。这个 crate 不另建一套表。
 
 mod articles;
+mod classifier;
 mod compliance;
 mod db;
 mod embedding;
@@ -29,6 +30,9 @@ pub use compliance::{
     assessment_status_to_legacy_value, calculate_compliance_stats, get_assessment_status,
     is_compliant_from_status, map_is_compliant_from_db, AssessmentStatus, ComplianceArticleLike,
     ComplianceStats, IsCompliant, LegacyCompliant,
+};
+pub use classifier::{
+    classify_regulation, load_classification_categories, ClassificationCategory, ClassificationResult,
 };
 pub use db::{init_database, CompanyProfile, VaultDb, CURRENT_SCHEMA_VERSION};
 pub use embedding::{
