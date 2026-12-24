@@ -69,17 +69,22 @@ if [[ ! -f "$OCR_SRC/sources.json" ]]; then
   exit 1
 fi
 
-log "编译 Linux 发布二进制"
+HOST_OS="$(uname -s)"
+HOST_ARCH="$(uname -m)"
+log "编译发布二进制"
 cargo build --manifest-path "$RUST/Cargo.toml" -p vault-ui --bin "$BIN_NAME" --release
-LINUX_BIN="$RUST/target/release/$BIN_NAME"
-if [[ ! -x "$LINUX_BIN" ]]; then
-  log "失败：没有 Linux 二进制 $LINUX_BIN"
+HOST_BIN="$RUST/target/release/$BIN_NAME"
+LINUX_BIN="$HOST_BIN"
+if [[ ! -x "$HOST_BIN" ]]; then
+  log "失败：没有发布二进制 $HOST_BIN"
   exit 1
 fi
-log "Linux 二进制 $LINUX_BIN （$(wc -c < "$LINUX_BIN" | tr -d ' ') 字节）"
+log "发布二进制 $HOST_BIN （$(wc -c < "$HOST_BIN" | tr -d ' ') 字节）"
 
 # --- Linux deb ---
-if have dpkg-deb; then
+if [[ "$HOST_OS" != "Linux" ]]; then
+  record_skip "Linux deb" "本机是 ${HOST_OS}，不是 Linux"
+elif have dpkg-deb; then
   DEB_ROOT="$STAGE/deb"
   rm -rf "$DEB_ROOT"
   mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/ehs-management-system/ocr" \
@@ -130,7 +135,9 @@ for candidate in \
   fi
 done
 
-if [[ -n "$APPIMAGE_TOOL" ]]; then
+if [[ "$HOST_OS" != "Linux" ]]; then
+  record_skip "Linux AppImage" "本机是 ${HOST_OS}，不是 Linux"
+elif [[ -n "$APPIMAGE_TOOL" ]]; then
   APPDIR="$STAGE/AppDir"
   rm -rf "$APPDIR"
   mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/ehs-management-system/ocr" \
@@ -233,10 +240,74 @@ EOF
 fi
 
 # --- macOS ---
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  record_skip "macOS dmg" "当前脚本尚未在 macOS 上执行 hdiutil；请在 Mac 上补跑"
+if [[ "$HOST_OS" == "Darwin" ]]; then
+  if ! have hdiutil; then
+    record_skip "macOS dmg" "本机没有 hdiutil"
+  else
+    MAC_ARCH="$HOST_ARCH"
+    case "$MAC_ARCH" in
+      arm64|aarch64) MAC_ARCH="arm64" ;;
+      x86_64) MAC_ARCH="x86_64" ;;
+    esac
+    APP_BUNDLE="$STAGE/dmg/${APP_NAME}.app"
+    DMG_ROOT="$STAGE/dmg"
+    rm -rf "$DMG_ROOT"
+    mkdir -p "$APP_BUNDLE/Contents/MacOS/ocr" "$APP_BUNDLE/Contents/Resources/ocr"
+    cp "$HOST_BIN" "$APP_BUNDLE/Contents/MacOS/$BIN_NAME"
+    chmod 755 "$APP_BUNDLE/Contents/MacOS/$BIN_NAME"
+    copy_ocr "$APP_BUNDLE/Contents/MacOS/ocr"
+    copy_ocr "$APP_BUNDLE/Contents/Resources/ocr"
+    for ocr_file in chi_sim.traineddata eng.traineddata LICENSE sources.json; do
+      for ocr_dir in "$APP_BUNDLE/Contents/MacOS/ocr" "$APP_BUNDLE/Contents/Resources/ocr"; do
+        ocr_path="$ocr_dir/$ocr_file"
+        if [[ ! -s "$ocr_path" ]]; then
+          log "失败：应用包里的 $ocr_path 缺失或为空"
+          exit 1
+        fi
+      done
+    done
+    cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh_CN</string>
+  <key>CFBundleDisplayName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundleExecutable</key>
+  <string>$BIN_NAME</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.ehs-management-system.app</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+EOF
+    printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
+    if have codesign; then
+      codesign --force --deep --sign - "$APP_BUNDLE" || true
+    fi
+    ln -s /Applications "$DMG_ROOT/Applications"
+    DMG_PATH="$OUT/EHS_management_system-${VERSION}-macos-${MAC_ARCH}.dmg"
+    rm -f "$DMG_PATH"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG_PATH"
+    record_ok "$DMG_PATH"
+  fi
 else
-  record_skip "macOS dmg" "这台机器是 Linux，没有 Apple SDK、codesign 或 hdiutil，不能打出可运行的 macOS dmg"
+  record_skip "macOS dmg" "这台机器是 ${HOST_OS}，没有 Apple SDK、codesign 或 hdiutil，不能打出可运行的 macOS dmg"
 fi
 
 log "打包结束"
