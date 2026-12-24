@@ -22,8 +22,8 @@ mod behavior_tests;
 
 pub use articles::{
     batch_insert_articles, batch_update_article_status, batch_update_articles, get_all_judged_articles,
-    get_article_by_id, get_articles_by_regulation_id, insert_article, update_article_non_compliance,
-    update_article_note, update_article_reasoning, update_article_status,
+    get_article_by_id, get_articles_by_regulation_id, insert_article, update_article_content,
+    update_article_non_compliance, update_article_note, update_article_reasoning, update_article_status,
 };
 pub use compliance::{
     assessment_status_to_legacy_value, calculate_compliance_stats, get_assessment_status,
@@ -35,14 +35,20 @@ pub use embedding::{
     default_model_path, EmbeddingCapability, EmbeddingModel, ModelStatus, EMBEDDING_UNAVAILABLE_REASON,
 };
 pub use error::{ComplianceError, Result};
-pub use evidence::{add_article_evidence, ArticleEvidence, NewArticleEvidence};
+pub use evidence::{
+    add_article_evidence, delete_article_evidence, list_article_evidence, ArticleEvidence,
+    NewArticleEvidence,
+};
 pub use keyword_ranking::{extract_terms, rank_by_keyword, KeywordRankedArticle};
 pub use reasoning::{ReasoningEngine, ReasoningResult, SourceReference};
 pub use reasoning_logs::{
     adopt_reasoning_suggestion, get_all_reasoning_logs, get_reasoning_log_by_id,
     get_reasoning_logs_by_article, insert_reasoning_log, save_reasoning_log, update_reasoning_log_action,
 };
-pub use regulation_files::{insert_regulation_file, update_regulation_stats, RegulationFile};
+pub use regulation_files::{
+    delete_regulation_file, delete_regulation_files, insert_regulation_file, update_regulation_file,
+    update_regulation_stats, RegulationFile, RegulationMetadataUpdate,
+};
 pub use search::{
     parse_search_articles_options, rebuild_article_search_index, refresh_article_search_index,
     refresh_search_index_for_regulation, remove_articles_from_search_index, search_articles,

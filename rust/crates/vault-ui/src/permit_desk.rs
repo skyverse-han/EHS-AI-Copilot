@@ -7,11 +7,12 @@ use std::process::Command;
 use chrono::{Local, NaiveDate, TimeZone};
 use vault_permits::{
     convert_cad_to_zones, generate_personnel_excel, get_weather_analysis, import_personnel_excel,
-    parse_cad_file, read_equipment_file, sync_equipment, CertificateInput, CompanySession,
-    EquipmentAsset, FactoryZone, HttpResponse, LifecycleInput, MemoryStore, NewWorkPermit,
-    PermitError, PermitListFilter, PersonnelInput, PersonnelRole, WeatherAnalysisResult,
-    WeatherHttp, WorkPermit, WorkPermitAction, WorkPermitStatus, WorkType, PERSONNEL_HEADERS,
-    STANDARD_WORK_TYPES,
+    export_equipment_csv, parse_cad_file, read_equipment_file, sync_equipment,
+    sync_external_system, CertificateInput, CompanySession, EquipmentAsset, EquipmentHttp,
+    ExternalSystemConfig, ExternalSystemKind, FactoryZone, HttpResponse, LifecycleInput,
+    MemoryStore, NewWorkPermit, PermitError, PermitListFilter, PersonnelInput, PersonnelRole,
+    WeatherAnalysisResult, WeatherHttp, WorkPermit, WorkPermitAction, WorkPermitStatus, WorkType,
+    WorkTypeCategory, PERSONNEL_HEADERS, STANDARD_WORK_TYPES,
 };
 use vault_session::AppError;
 
@@ -59,6 +60,13 @@ pub(crate) struct PermitDesk {
     pub zone_name: String,
     pub zones: Vec<FactoryZone>,
     pub equipment_path: String,
+    pub equipment_export_path: String,
+    pub custom_type_name: String,
+    pub sync_kind: String,
+    pub sync_endpoint: String,
+    pub sync_api_key: String,
+    pub sync_file_path: String,
+    pub sync_connection: String,
     pub equipment: Vec<EquipmentAsset>,
     pub weather_location: String,
     pub weather_key: String,
@@ -107,6 +115,13 @@ impl Default for PermitDesk {
             zone_name: String::new(),
             zones: Vec::new(),
             equipment_path: String::new(),
+            equipment_export_path: String::new(),
+            custom_type_name: String::new(),
+            sync_kind: "file".into(),
+            sync_endpoint: String::new(),
+            sync_api_key: String::new(),
+            sync_file_path: String::new(),
+            sync_connection: String::new(),
             equipment: Vec::new(),
             weather_location: String::new(),
             weather_key: String::new(),
@@ -116,6 +131,30 @@ impl Default for PermitDesk {
             notice: None,
             painted: Vec::new(),
         }
+    }
+}
+
+struct CurlEquipmentHttp;
+
+impl EquipmentHttp for CurlEquipmentHttp {
+    fn get_json(&self, url: &str, bearer: Option<&str>) -> Result<HttpResponse, PermitError> {
+        let mut command = Command::new("curl");
+        command.args(["-sS", "-L", "--max-time", "20", "-w", "\n%{http_code}"]);
+        if let Some(token) = bearer.filter(|value| !value.is_empty()) {
+            command.args(["-H", &format!("Authorization: Bearer {token}")]);
+        }
+        let output = command
+            .arg(url)
+            .output()
+            .map_err(|error| PermitError::new(format!("设备同步请求失败: {error}")))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        let (body, status_text) = text.rsplit_once('\n').unwrap_or((text.as_ref(), "0"));
+        let status = status_text.trim().parse::<u16>().unwrap_or(0);
+        Ok(HttpResponse {
+            status,
+            status_text: status_text.trim().to_string(),
+            body: body.to_string(),
+        })
     }
 }
 
@@ -411,6 +450,73 @@ impl ShellModel {
         self.refresh_permit_lists()?;
         self.ok_permit("已保存工厂区域");
         Ok(())
+    }
+
+    pub fn create_custom_work_type(&mut self) -> Result<String, AppError> {
+        self.reload_permits()?;
+        let name = self.permits.custom_type_name.trim().to_string();
+        if name.is_empty() {
+            return Err(self.note_permit(AppError::message("请填写自定义作业类型名称")));
+        }
+        let created = {
+            let store = self.permit_store_mut()?;
+            store
+                .create_work_type(name, WorkTypeCategory::Custom, None, Some(2))
+                .map_err(lift)?
+        };
+        self.permits.custom_type_name.clear();
+        self.permits.work_type_id = created.id.clone();
+        self.refresh_permit_lists()?;
+        self.ok_permit("已新增自定义作业类型");
+        Ok(created.id)
+    }
+
+    pub fn export_equipment_file(&mut self, path: &Path) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let csv = export_equipment_csv(&self.permits.equipment);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).ok();
+        }
+        std::fs::write(path, csv).map_err(|_| self.note_permit(AppError::message("无法写入设备文件")))?;
+        self.permits.equipment_export_path = path.to_string_lossy().into_owned();
+        self.ok_permit(format!("已导出设备：{}", path.display()));
+        Ok(())
+    }
+
+    pub fn sync_equipment_from_config(&mut self) -> Result<u32, AppError> {
+        self.reload_permits()?;
+        let kind = match self.permits.sync_kind.as_str() {
+            "api" => ExternalSystemKind::Api,
+            "database" => ExternalSystemKind::Database,
+            _ => ExternalSystemKind::File,
+        };
+        let config = ExternalSystemConfig {
+            kind,
+            endpoint: empty_to_none(&self.permits.sync_endpoint),
+            api_key: empty_to_none(&self.permits.sync_api_key),
+            connection_string: empty_to_none(&self.permits.sync_connection),
+            file_path: empty_to_none(&self.permits.sync_file_path),
+        };
+        let http = CurlEquipmentHttp;
+        let result = {
+            let store = self.permit_store_mut()?;
+            sync_external_system(store, &config, Some(&http))
+        };
+        if !result.success {
+            return Err(self.note_permit(AppError::message(
+                result
+                    .errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "同步失败".into()),
+            )));
+        }
+        self.refresh_permit_lists()?;
+        self.ok_permit(format!(
+            "同步成功：导入 {} 个，更新 {} 个",
+            result.imported, result.updated
+        ));
+        Ok(result.imported)
     }
 
     pub fn import_equipment_file(&mut self, path: &Path) -> Result<u32, AppError> {

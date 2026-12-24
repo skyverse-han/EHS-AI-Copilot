@@ -1,5 +1,5 @@
 //! 安全培训的应用状态。作业写入企业库的 `st_training_jobs`，不改 `schema_version`。
-//! 阶段 1、3、5 在模型接口接入前，用窗口里粘贴的 JSON 走同一套校验。
+//! 阶段 1、大纲和题库优先走已配置模型。粘贴 JSON 仍走同一套校验。
 
 use std::fs;
 use std::path::PathBuf;
@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 use vault_session::AppError;
 use vault_training::{
+    build_stage1_prompt, build_stage3_prompt, build_stage4_prompt, build_stage5_quiz_prompt,
     chapter_from_json, next_training_stage, parse_training_output, stage3_from_json, validate_outline,
     validate_quiz, validate_stage1, JobPatch, JobStatus, RegulationScopeEntry, RegulationScopeInput,
     Stage3Output, TrainingAudience, TrainingError, TrainingJob, TrainingJobInput, TrainingService,
@@ -231,6 +232,83 @@ impl ShellModel {
         }
         self.refresh_training_jobs()?;
         self.ok_training("已删除培训任务");
+        Ok(())
+    }
+
+    pub fn generate_training_stage1_from_model(&mut self) -> Result<(), AppError> {
+        self.reload_training()?;
+        let job = self.current_training_job()?;
+        let prompt = build_stage1_prompt(&job);
+        let text = self
+            .complete_configured_model(&prompt)
+            .map_err(|error| self.note_training(error))?;
+        self.training.stage1_json = text;
+        self.apply_training_stage1_json()
+    }
+
+    pub fn generate_training_stage3_from_model(&mut self) -> Result<(), AppError> {
+        self.reload_training()?;
+        let job = self.current_training_job()?;
+        let stage1 = job
+            .stage1_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先完成需求解析")))?;
+        let stage2 = job
+            .stage2_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先收集本地法规依据")))?;
+        let prompt = build_stage3_prompt(&job, &stage1, &stage2);
+        let text = self
+            .complete_configured_model(&prompt)
+            .map_err(|error| self.note_training(error))?;
+        self.training.stage3_json = text;
+        self.apply_training_stage3_json()
+    }
+
+    pub fn generate_training_chapters_from_model(&mut self) -> Result<(), AppError> {
+        self.reload_training()?;
+        let job = self.current_training_job()?;
+        let outline = job
+            .stage3_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先完成培训大纲")))?;
+        let stage2 = job
+            .stage2_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先收集本地法规依据")))?;
+        for (index, chapter) in outline.outline.chapters.iter().enumerate() {
+            let prompt = build_stage4_prompt(&job, &stage2, chapter);
+            let text = self
+                .complete_configured_model(&prompt)
+                .map_err(|error| self.note_training(error))?;
+            self.training.chapter_index = index.to_string();
+            self.training.chapter_json = text;
+            self.training.held_revision = job.outline_revision.to_string();
+            self.save_training_chapter_from_form()?;
+        }
+        self.ok_training("已用模型生成培训章节");
+        Ok(())
+    }
+
+    pub fn generate_training_quiz_from_model(&mut self) -> Result<(), AppError> {
+        self.reload_training()?;
+        let job = self.current_training_job()?;
+        let stage3 = job
+            .stage3_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先完成全部培训章节")))?;
+        let stage4 = job
+            .stage4_output
+            .clone()
+            .ok_or_else(|| self.note_training(AppError::message("请先完成全部培训章节")))?;
+        let prompt = build_stage5_quiz_prompt(&job, &stage3, &stage4);
+        let text = self
+            .complete_configured_model(&prompt)
+            .map_err(|error| self.note_training(error))?;
+        let value = parse_training_output(&text).map_err(|error| self.note_training(lift(error)))?;
+        validate_quiz(&value).map_err(|error| self.note_training(lift(error)))?;
+        self.training.quiz_json = text;
+        self.ok_training("已用模型生成题库");
         Ok(())
     }
 

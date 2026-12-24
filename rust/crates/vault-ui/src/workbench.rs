@@ -50,6 +50,8 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     crate::export_view::show(ctx, model, palette);
     crate::regulations_view::show(ctx, model, palette);
     crate::settings_view::show(ctx, model, palette);
+    company_dialog(ctx, model, palette);
+    metadata_dialog(ctx, model, palette);
 }
 
 fn is_compact(ctx: &egui::Context) -> bool {
@@ -100,29 +102,37 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
             if ui
                 .selectable_label(
                     !model.risk_open() && !model.permit_open() && !model.training_open(),
-                    "法规合规",
+                    model.tr("法规合规"),
                 )
                 .clicked()
             {
                 model.open_compliance_module();
             }
-            if ui.selectable_label(model.risk_open(), "风险分级").clicked() {
+            if ui.selectable_label(model.risk_open(), model.tr("风险分级")).clicked() {
                 model.open_risk_module();
             }
             if ui
-                .selectable_label(model.permit_open(), "危险作业许可")
+                .selectable_label(model.permit_open(), model.tr("危险作业许可"))
                 .clicked()
             {
                 model.open_permit_module();
             }
             if ui
-                .selectable_label(model.training_open(), "安全培训")
+                .selectable_label(model.training_open(), model.tr("安全培训"))
                 .clicked()
             {
                 model.open_training_module();
             }
             if let Some(company) = model.active_company() {
-                ui.label(RichText::new(company.name).color(palette.text_primary));
+                if ui
+                    .button(RichText::new(company.name).color(palette.text_primary))
+                    .clicked()
+                {
+                    model.open_company_dialog();
+                }
+            }
+            if ui.button(model.tr("切换企业")).clicked() {
+                model.open_company_dialog();
             }
             if compact {
                 if ui
@@ -161,10 +171,10 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
                     model.right_collapsed = !model.right_collapsed;
                 }
             }
-            if ui.button("导入文档").clicked() {
+            if ui.button(model.tr("导入文档")).clicked() {
                 model.open_import();
             }
-            if ui.button("合规报告").clicked() {
+            if ui.button(model.tr("合规报告")).clicked() {
                 model.open_export(crate::export_desk::ExportPane::Report);
             }
             if ui.button("Excel").clicked() {
@@ -173,17 +183,23 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
             if ui.button("Vault").clicked() {
                 model.open_export(crate::export_desk::ExportPane::Vault);
             }
-            if ui.button("备份").clicked() {
+            if ui.button(model.tr("备份")).clicked() {
                 model.open_export(crate::export_desk::ExportPane::Backup);
             }
-            if ui.button("法规版本").clicked() {
+            if ui.button(model.tr("法规版本")).clicked() {
                 model.open_versions();
             }
-            if ui.button("适用范围").clicked() {
+            if ui.button(model.tr("适用范围")).clicked() {
                 model.open_scope_dialog();
             }
-            if ui.button("设置").clicked() {
+            if ui.button(model.tr("设置")).clicked() {
                 model.open_settings();
+            }
+            if ui.button(model.tr("简体中文")).clicked() {
+                model.set_locale(crate::i18n::Locale::ZhCn);
+            }
+            if ui.button("English").clicked() {
+                model.set_locale(crate::i18n::Locale::En);
             }
             for (id, label) in UNAVAILABLE_FEATURES {
                 if ui.button(*label).clicked() {
@@ -250,10 +266,18 @@ fn navigation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
         };
         let _ = model.create_regulation(&name, category);
     }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(model.tr("编辑法规信息")).clicked() {
+            let _ = model.open_regulation_metadata();
+        }
+        if ui.button(model.tr("批量删除")).clicked() {
+            let _ = model.delete_selected_regulations();
+        }
+    });
     ui.separator();
     let files = model.regulations();
     if files.is_empty() {
-        ui.label(RichText::new("还没有法规。").color(palette.text_muted));
+        ui.label(RichText::new(model.tr("还没有法规。")).color(palette.text_muted));
         return;
     }
     let height = ui.available_height().max(120.0);
@@ -261,12 +285,22 @@ fn navigation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
         .max_height(height)
         .show_rows(ui, 56.0, files.len(), |ui, range| {
             for file in &files[range] {
-                let selected = model.desk.selected_file_id.as_deref() == Some(file.id.as_str());
-                let category = file.category_name.as_deref().unwrap_or("未分类");
-                let text = format!("{}\n{category} · {} 条", file.name, file.article_count);
-                if ui.selectable_label(selected, text).clicked() {
-                    let _ = model.select_file(&file.id);
-                }
+                ui.horizontal(|ui| {
+                    let mut checked = model
+                        .desk
+                        .selected_file_ids
+                        .iter()
+                        .any(|id| id == &file.id);
+                    if ui.checkbox(&mut checked, "").changed() {
+                        model.toggle_file_selection(&file.id);
+                    }
+                    let selected = model.desk.selected_file_id.as_deref() == Some(file.id.as_str());
+                    let category = file.category_name.as_deref().unwrap_or("未分类");
+                    let text = format!("{}\n{category} · {} 条", file.name, file.article_count);
+                    if ui.selectable_label(selected, text).clicked() {
+                        let _ = model.select_file(&file.id);
+                    }
+                });
             }
         });
 }
@@ -312,13 +346,66 @@ fn articles(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
     if ui
         .add_enabled(
             !number.trim().is_empty() && !content.trim().is_empty(),
-            egui::Button::new("确认添加"),
+            egui::Button::new(model.tr("确认添加")),
         )
         .clicked()
     {
         let _ = model.create_article(&number, &content);
     }
-    if let Some(text) = selected_text(model) {
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(model.tr("批量合规")).clicked() {
+            let _ = model.batch_judge_selected(ManualJudgment::Compliant);
+        }
+        if ui.button(model.tr("批量不合规")).clicked() {
+            let _ = model.batch_judge_selected(ManualJudgment::NonCompliant);
+        }
+        if ui.button(model.tr("批量不适用")).clicked() {
+            let _ = model.batch_judge_selected(ManualJudgment::NotApplicable);
+        }
+        if ui.button(model.tr("批量未判定")).clicked() {
+            let _ = model.batch_judge_selected(ManualJudgment::Unassessed);
+        }
+    });
+    if model.desk.selected_article_id.is_some() {
+        ui.label(RichText::new(model.tr("条文")).color(palette.text_secondary));
+        ui.add(
+            TextEdit::multiline(&mut model.desk.article_edit)
+                .desired_rows(3)
+                .desired_width(f32::INFINITY),
+        );
+        if ui.button(model.tr("保存条文")).clicked() {
+            let _ = model.save_selected_article_text();
+        }
+        ui.label(RichText::new(model.tr("备注")).color(palette.text_secondary));
+        ui.add(
+            TextEdit::multiline(&mut model.desk.note_edit)
+                .desired_rows(2)
+                .desired_width(f32::INFINITY),
+        );
+        if ui.button(model.tr("保存备注")).clicked() {
+            let _ = model.save_selected_article_note();
+        }
+        ui.label(RichText::new(model.tr("证据附件")).color(palette.text_secondary));
+        ui.add(
+            TextEdit::singleline(&mut model.desk.evidence_note)
+                .hint_text("附件备注")
+                .desired_width(f32::INFINITY),
+        );
+        if ui.button(model.tr("选择附件")).clicked() {
+            if let Some(path) = rfd::FileDialog::new().set_title("选择条款附件").pick_file() {
+                let _ = model.add_selected_article_evidence(&path);
+            }
+        }
+        let evidence = model.desk.evidence.clone();
+        for item in evidence {
+            ui.horizontal(|ui| {
+                ui.label(format!("{} · {}", item.file_name, item.sha256));
+                if ui.button(model.tr("删除")).clicked() {
+                    let _ = model.delete_article_evidence_item(&item.id);
+                }
+            });
+        }
+    } else if let Some(text) = selected_text(model) {
         ui.label(RichText::new(snippet(&text, 180)).color(palette.text_primary));
     }
     if model.article_count() == 0 {
@@ -370,6 +457,14 @@ fn article_row(
             egui::vec2(width, ARTICLE_ROW_HEIGHT),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
+                let mut checked = model
+                    .desk
+                    .selected_article_ids
+                    .iter()
+                    .any(|id| id == &row.id);
+                if ui.checkbox(&mut checked, "").changed() {
+                    model.toggle_article_selection(&row.id);
+                }
                 let selected = model.desk.selected_article_id.as_deref() == Some(row.id.as_str());
                 let label = RichText::new(format!("{} {}", row.number, snippet(&row.content, 18)))
                     .size(13.0);
@@ -595,6 +690,140 @@ fn non_compliance_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: P
         let _ = model.confirm_non_compliance();
     } else if action == 2 {
         model.cancel_non_compliance();
+    }
+}
+
+fn company_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
+    if !model.company_dialog_open {
+        return;
+    }
+    let mut open = true;
+    let companies = model.listed_companies();
+    let mut switch_to = None;
+    let mut delete_id = None;
+    let mut save_path = false;
+    let mut pick_path = false;
+    egui::Window::new(model.tr("切换企业"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_size([420.0, 420.0])
+        .show(ctx, |ui| {
+            ui.label(RichText::new(model.tr("企业")).color(palette.text_heading));
+            for company in &companies {
+                ui.horizontal(|ui| {
+                    ui.label(&company.name);
+                    if ui.button(model.tr("切换")).clicked() {
+                        switch_to = Some(company.id.clone());
+                    }
+                    if ui.button(model.tr("删除")).clicked() {
+                        delete_id = Some(company.id.clone());
+                    }
+                });
+            }
+            if let Some(id) = model.company_delete_id.clone() {
+                ui.label(RichText::new(model.tr("确认删除这家企业？")).color(palette.danger));
+                if ui.button(model.tr("确认")).clicked() {
+                    delete_id = Some(id);
+                    model.company_delete_id = Some(String::new());
+                }
+                if ui.button(model.tr("取消")).clicked() {
+                    model.company_delete_id = None;
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new(model.tr("改数据目录")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::singleline(&mut model.company_path_draft).desired_width(f32::INFINITY),
+            );
+            ui.horizontal(|ui| {
+                if ui.button(model.tr("选择新的数据目录")).clicked() {
+                    pick_path = true;
+                }
+                if ui.button(model.tr("保存数据目录")).clicked() {
+                    save_path = true;
+                }
+            });
+        });
+    if !open {
+        model.close_company_dialog();
+    }
+    if pick_path {
+        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+            model.company_path_draft = path.to_string_lossy().into_owned();
+        }
+    }
+    if let Some(id) = switch_to {
+        if let Err(error) = model.switch_active_company(&id) {
+            model.error = Some(error.message);
+        }
+    }
+    if let Some(id) = delete_id {
+        if model.company_delete_id.as_deref() == Some("") {
+            if let Err(error) = model.delete_listed_company(&id) {
+                model.error = Some(error.message);
+            }
+        } else {
+            model.company_delete_id = Some(id);
+        }
+    }
+    if save_path {
+        let path = model.company_path_draft.clone();
+        if let Err(error) = model.change_active_data_path(&path) {
+            model.error = Some(error.message);
+        }
+    }
+}
+
+fn metadata_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
+    if !model.desk.metadata_open {
+        return;
+    }
+    let mut open = true;
+    let mut save = false;
+    egui::Window::new(model.tr("编辑法规信息"))
+        .open(&mut open)
+        .collapsible(false)
+        .show(ctx, |ui| {
+            ui.label(RichText::new(model.tr("法规名称")).color(palette.text_secondary));
+            ui.add(TextEdit::singleline(&mut model.desk.edit_name).desired_width(320.0));
+            ui.label(RichText::new(model.tr("发布机关")).color(palette.text_secondary));
+            ui.add(TextEdit::singleline(&mut model.desk.edit_org).desired_width(320.0));
+            ui.label(RichText::new(model.tr("发布日期")).color(palette.text_secondary));
+            ui.add(TextEdit::singleline(&mut model.desk.edit_publish).desired_width(320.0));
+            ui.label(RichText::new(model.tr("生效日期")).color(palette.text_secondary));
+            ui.add(TextEdit::singleline(&mut model.desk.edit_effective).desired_width(320.0));
+            let choices = model.category_choices();
+            egui::ComboBox::from_id_salt("edit-regulation-category")
+                .selected_text(if model.desk.edit_category.is_empty() {
+                    model.tr("不指定分类")
+                } else {
+                    choices
+                        .iter()
+                        .find(|choice| choice.id == model.desk.edit_category)
+                        .map(|choice| choice.name.clone())
+                        .unwrap_or_else(|| model.desk.edit_category.clone())
+                })
+                .show_ui(ui, |ui| {
+                    let none = model.tr("不指定分类");
+                    ui.selectable_value(&mut model.desk.edit_category, String::new(), none);
+                    for choice in &choices {
+                        ui.selectable_value(
+                            &mut model.desk.edit_category,
+                            choice.id.clone(),
+                            choice.name.as_str(),
+                        );
+                    }
+                });
+            if ui.button(model.tr("保存法规信息")).clicked() {
+                save = true;
+            }
+        });
+    if !open {
+        model.desk.metadata_open = false;
+    }
+    if save {
+        let _ = model.save_regulation_metadata();
     }
 }
 

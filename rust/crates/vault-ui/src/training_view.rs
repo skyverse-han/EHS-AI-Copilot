@@ -14,6 +14,10 @@ enum Act {
     Select(String),
     Delete(String),
     ApplyStage1,
+    GenerateStage1,
+    GenerateStage3,
+    GenerateChapters,
+    GenerateQuiz,
     OpenScope,
     RefreshScope,
     ToggleFile(String),
@@ -69,6 +73,10 @@ fn apply(model: &mut ShellModel, action: Act) {
         Act::Select(id) => model.select_training_job(&id),
         Act::Delete(id) => model.delete_training_job(&id),
         Act::ApplyStage1 => model.apply_training_stage1_json(),
+        Act::GenerateStage1 => model.generate_training_stage1_from_model(),
+        Act::GenerateStage3 => model.generate_training_stage3_from_model(),
+        Act::GenerateChapters => model.generate_training_chapters_from_model(),
+        Act::GenerateQuiz => model.generate_training_quiz_from_model(),
         Act::OpenScope => model.open_training_scope(),
         Act::RefreshScope => model.refresh_training_scope(),
         Act::ToggleFile(id) => {
@@ -192,7 +200,7 @@ fn draft_form(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     paint(model, "测验每种题最多 40 道，并且至少一道");
     paint(model, "修订冲突不能覆盖保存");
     ui.label(
-        RichText::new("模型接口尚未接入。阶段 1、大纲和题库请粘贴 JSON，本地资料和章节保存直接写入企业库。")
+        RichText::new("阶段 1、大纲和题库走已配置模型。也可以粘贴 JSON。本地资料和章节保存直接写入企业库。")
             .color(palette.text_muted)
             .size(12.0),
     );
@@ -282,6 +290,9 @@ fn job_work(
                 .desired_width(f32::INFINITY)
                 .desired_rows(4),
         );
+        if ui.button("用已配置模型生成需求解析").clicked() {
+            *action = Act::GenerateStage1;
+        }
         if ui.button("保存需求解析").clicked() {
             *action = Act::ApplyStage1;
         }
@@ -298,6 +309,9 @@ fn job_work(
                 .desired_width(f32::INFINITY)
                 .desired_rows(5),
         );
+        if ui.button("用已配置模型生成大纲").clicked() {
+            *action = Act::GenerateStage3;
+        }
         if ui.button("继续阶段 3：大纲生成").clicked() {
             *action = Act::ApplyStage3;
         }
@@ -345,6 +359,9 @@ fn job_work(
                 .desired_width(f32::INFINITY)
                 .desired_rows(5),
         );
+        if ui.button("用已配置模型生成章节").clicked() {
+            *action = Act::GenerateChapters;
+        }
         if ui.button("保存本章").clicked() {
             *action = Act::SaveChapter;
         }
@@ -361,6 +378,9 @@ fn job_work(
                     .desired_width(f32::INFINITY)
                     .desired_rows(5),
             );
+            if ui.button("用已配置模型生成题库").clicked() {
+                *action = Act::GenerateQuiz;
+            }
             if ui.button("导出培训包").clicked() {
                 *action = Act::Export;
             }

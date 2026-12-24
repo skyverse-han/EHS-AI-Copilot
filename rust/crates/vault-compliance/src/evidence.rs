@@ -98,6 +98,50 @@ pub fn add_article_evidence(
     load_evidence(db.connection(), &id, company_id)
 }
 
+pub fn list_article_evidence(
+    conn: &Connection,
+    company_id: &str,
+    article_id: &str,
+) -> Result<Vec<ArticleEvidence>> {
+    let mut statement = conn.prepare(
+        "SELECT id, article_id, file_name, sha256, byte_size, mime_type, note, created_at
+         FROM article_evidence WHERE company_id = ? AND article_id = ? ORDER BY created_at DESC",
+    )?;
+    let rows = statement.query_map([company_id, article_id], |row| {
+        Ok(ArticleEvidence {
+            id: row.get(0)?,
+            article_id: row.get(1)?,
+            file_name: row.get(2)?,
+            sha256: row.get(3)?,
+            byte_size: row.get(4)?,
+            mime_type: row.get(5)?,
+            note: row.get(6)?,
+            created_at: row.get(7)?,
+        })
+    })?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Into::into)
+}
+
+pub fn delete_article_evidence(db: &VaultDb, company_id: &str, id: &str) -> Result<()> {
+    let storage_name: String = db
+        .connection()
+        .query_row(
+            "SELECT storage_name FROM article_evidence WHERE id = ? AND company_id = ?",
+            [id, company_id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| ComplianceError::new("未找到当前企业的条款附件"))?;
+    let path = evidence_file(db.data_path(), &storage_name)?;
+    db.connection().execute(
+        "DELETE FROM article_evidence WHERE id = ? AND company_id = ?",
+        [id, company_id],
+    )?;
+    let _ = fs::remove_file(path);
+    Ok(())
+}
+
 fn load_evidence(conn: &Connection, id: &str, company_id: &str) -> Result<ArticleEvidence> {
     conn.query_row(
         "SELECT id, article_id, file_name, sha256, byte_size, mime_type, note, created_at

@@ -8,10 +8,13 @@ use rusqlite::OptionalExtension;
 use vault_compliance::batch_insert_articles;
 use vault_compliance::ReasoningEngine;
 use vault_compliance::{
-    default_model_path, get_articles_by_regulation_id, insert_article, insert_regulation_file,
-    rank_by_keyword, search_articles, update_article_non_compliance, update_article_status,
-    update_regulation_stats, EmbeddingModel, IsCompliant, JudgmentMethod, NonComplianceDetail,
-    RegulationArticle, RegulationFile, SearchArticlesOptions,
+    add_article_evidence, batch_update_article_status, default_model_path,
+    delete_article_evidence, delete_regulation_files, get_articles_by_regulation_id,
+    insert_article, insert_regulation_file, list_article_evidence,
+    rank_by_keyword, search_articles, update_article_content, update_article_non_compliance,
+    update_article_note, update_article_status, update_regulation_file, update_regulation_stats,
+    EmbeddingModel, IsCompliant, JudgmentMethod, NewArticleEvidence, NonComplianceDetail,
+    RegulationArticle, RegulationFile, RegulationMetadataUpdate, SearchArticlesOptions,
 };
 use vault_session::AppError;
 
@@ -121,6 +124,7 @@ pub(crate) struct ArticleRow {
     pub content: String,
     pub judgment: ManualJudgment,
     pub description: Option<String>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +162,18 @@ pub(crate) struct ComplianceDesk {
     pub embedding_available: bool,
     pub embedding_reason: String,
     pub embedding_code: Option<String>,
+    pub selected_file_ids: Vec<String>,
+    pub selected_article_ids: Vec<String>,
+    pub metadata_open: bool,
+    pub edit_name: String,
+    pub edit_org: String,
+    pub edit_publish: String,
+    pub edit_effective: String,
+    pub edit_category: String,
+    pub article_edit: String,
+    pub note_edit: String,
+    pub evidence: Vec<vault_compliance::ArticleEvidence>,
+    pub evidence_note: String,
 }
 
 impl Default for ComplianceDesk {
@@ -190,6 +206,18 @@ impl Default for ComplianceDesk {
             embedding_available: capability.available,
             embedding_reason: capability.reason,
             embedding_code: None,
+            selected_file_ids: Vec::new(),
+            selected_article_ids: Vec::new(),
+            metadata_open: false,
+            edit_name: String::new(),
+            edit_org: String::new(),
+            edit_publish: String::new(),
+            edit_effective: String::new(),
+            edit_category: String::new(),
+            article_edit: String::new(),
+            note_edit: String::new(),
+            evidence: Vec::new(),
+            evidence_note: String::new(),
         }
     }
 }
@@ -379,9 +407,12 @@ impl ShellModel {
         self.desk.article_number.clear();
         self.desk.article_content.clear();
         self.desk.selected_article_id = Some(id.clone());
+        self.desk.article_edit = content.to_string();
+        self.desk.note_edit.clear();
         self.desk.loaded_for = None;
         self.reload_compliance()?;
         self.refresh_keywords()?;
+        let _ = self.reload_article_evidence();
         self.error = None;
         Ok(id)
     }
@@ -579,7 +610,246 @@ impl ShellModel {
             return Err(self.fail("条款不存在"));
         }
         self.desk.selected_article_id = Some(article_id.to_string());
+        if let Some(article) = self.desk.articles.iter().find(|item| item.id == article_id) {
+            self.desk.article_edit = article.content.clone();
+            self.desk.note_edit = article.notes.clone().unwrap_or_default();
+        }
         self.refresh_keywords()?;
+        self.reload_article_evidence()?;
+        Ok(())
+    }
+
+    pub fn toggle_file_selection(&mut self, file_id: &str) {
+        if let Some(index) = self
+            .desk
+            .selected_file_ids
+            .iter()
+            .position(|id| id == file_id)
+        {
+            self.desk.selected_file_ids.remove(index);
+        } else {
+            self.desk.selected_file_ids.push(file_id.to_string());
+        }
+    }
+
+    pub fn toggle_article_selection(&mut self, article_id: &str) {
+        if let Some(index) = self
+            .desk
+            .selected_article_ids
+            .iter()
+            .position(|id| id == article_id)
+        {
+            self.desk.selected_article_ids.remove(index);
+        } else {
+            self.desk.selected_article_ids.push(article_id.to_string());
+        }
+    }
+
+    pub fn open_regulation_metadata(&mut self) -> Result<(), AppError> {
+        let Some(file_id) = self.desk.selected_file_id.clone() else {
+            return Err(self.fail("请先选择一部法规"));
+        };
+        let row = self.with_db(|conn| {
+            conn.query_row(
+                "SELECT regulation_name, publish_org, publish_date, effective_date, category_id
+                 FROM regulation_files WHERE id = ?",
+                [&file_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )
+            .map_err(|error| vault_compliance::ComplianceError::new(error.to_string()))
+        })?;
+        self.desk.edit_name = row.0;
+        self.desk.edit_org = row.1.unwrap_or_default();
+        self.desk.edit_publish = row.2.unwrap_or_default();
+        self.desk.edit_effective = row.3.unwrap_or_default();
+        self.desk.edit_category = row.4.unwrap_or_default();
+        self.desk.metadata_open = true;
+        Ok(())
+    }
+
+    pub fn save_regulation_metadata(&mut self) -> Result<(), AppError> {
+        let Some(file_id) = self.desk.selected_file_id.clone() else {
+            return Err(self.fail("请先选择一部法规"));
+        };
+        let name = self.desk.edit_name.trim().to_string();
+        if name.is_empty() {
+            return Err(self.fail("请填写法规名称"));
+        }
+        let category = self.desk.edit_category.trim().to_string();
+        self.with_db(|conn| {
+            update_regulation_file(
+                conn,
+                &RegulationMetadataUpdate {
+                    id: file_id.clone(),
+                    regulation_name: Some(name.clone()),
+                    publish_org: Some(self.desk.edit_org.trim().to_string()),
+                    publish_date: Some(self.desk.edit_publish.trim().to_string()),
+                    effective_date: Some(self.desk.edit_effective.trim().to_string()),
+                    category_id: Some(if category.is_empty() {
+                        None
+                    } else {
+                        Some(category.clone())
+                    }),
+                },
+            )
+        })?;
+        self.desk.metadata_open = false;
+        self.desk.loaded_for = None;
+        self.reload_compliance()?;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn delete_selected_regulations(&mut self) -> Result<usize, AppError> {
+        let ids = if self.desk.selected_file_ids.is_empty() {
+            self.desk
+                .selected_file_id
+                .clone()
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.desk.selected_file_ids.clone()
+        };
+        if ids.is_empty() {
+            return Err(self.fail("请先选择要删除的法规"));
+        }
+        self.with_db(|conn| delete_regulation_files(conn, &ids))?;
+        let count = ids.len();
+        self.desk.selected_file_ids.clear();
+        self.desk.selected_file_id = None;
+        self.desk.selected_article_id = None;
+        self.desk.loaded_for = None;
+        self.reload_compliance()?;
+        self.error = None;
+        Ok(count)
+    }
+
+    pub fn save_selected_article_text(&mut self) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            return Err(self.fail("请先选择条款"));
+        };
+        let content = self.desk.article_edit.clone();
+        self.with_db(|conn| update_article_content(conn, &article_id, &content))?;
+        self.desk.loaded_for = None;
+        self.reload_compliance()?;
+        self.refresh_keywords()?;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn save_selected_article_note(&mut self) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            return Err(self.fail("请先选择条款"));
+        };
+        let notes = self.desk.note_edit.clone();
+        self.with_db(|conn| update_article_note(conn, &article_id, &notes))?;
+        self.desk.loaded_for = None;
+        self.reload_compliance()?;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn batch_judge_selected(&mut self, judgment: ManualJudgment) -> Result<usize, AppError> {
+        let ids = if self.desk.selected_article_ids.is_empty() {
+            self.desk
+                .selected_article_id
+                .clone()
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.desk.selected_article_ids.clone()
+        };
+        if ids.is_empty() {
+            return Err(self.fail("请先选择条款"));
+        }
+        if judgment == ManualJudgment::NonCompliant {
+            return Err(self.fail("批量不合规请逐条填写不合规详情"));
+        }
+        let updated = self.with_db(|conn| {
+            batch_update_article_status(conn, &ids, judgment.is_compliant(), Some("manual"), None)
+        })?;
+        self.desk.selected_article_ids.clear();
+        self.desk.loaded_for = None;
+        self.reload_compliance()?;
+        self.refresh_keywords()?;
+        self.error = None;
+        Ok(updated)
+    }
+
+    pub fn add_selected_article_evidence(&mut self, path: &std::path::Path) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            return Err(self.fail("请先选择条款"));
+        };
+        let company_id = self
+            .active_company()
+            .ok_or_else(|| {
+                AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()")
+            })?
+            .id;
+        let bytes = std::fs::read(path).map_err(|_| self.fail("无法读取附件"))?;
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("evidence.bin")
+            .to_string();
+        let note = self.desk.evidence_note.clone();
+        {
+            let db = self.runtime.vault_db()?;
+            add_article_evidence(
+                db,
+                &company_id,
+                NewArticleEvidence {
+                    article_id: &article_id,
+                    file_name: &file_name,
+                    bytes: &bytes,
+                    note: Some(note.as_str()),
+                    mime_type: None,
+                },
+            )
+            .map_err(|error| AppError::message(error.message))?;
+        }
+        self.desk.evidence_note.clear();
+        self.reload_article_evidence()?;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn delete_article_evidence_item(&mut self, evidence_id: &str) -> Result<(), AppError> {
+        let company_id = self
+            .active_company()
+            .ok_or_else(|| {
+                AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()")
+            })?
+            .id;
+        {
+            let db = self.runtime.vault_db()?;
+            delete_article_evidence(db, &company_id, evidence_id)
+                .map_err(|error| AppError::message(error.message))?;
+        }
+        self.reload_article_evidence()?;
+        Ok(())
+    }
+
+    fn reload_article_evidence(&mut self) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            self.desk.evidence.clear();
+            return Ok(());
+        };
+        let Some(company) = self.active_company() else {
+            self.desk.evidence.clear();
+            return Ok(());
+        };
+        self.desk.evidence = self.with_db(|conn| {
+            list_article_evidence(conn, &company.id, &article_id)
+        })?;
         Ok(())
     }
 
@@ -946,6 +1216,7 @@ fn article_row(article: RegulationArticle) -> ArticleRow {
         description: article
             .non_compliance_detail
             .map(|detail| detail.description),
+        notes: article.notes,
     }
 }
 

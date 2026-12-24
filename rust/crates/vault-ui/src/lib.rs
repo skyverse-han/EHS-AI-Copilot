@@ -3,6 +3,8 @@
 
 mod desk;
 mod export_desk;
+mod i18n;
+mod model_http;
 mod export_view;
 mod import;
 mod import_view;
@@ -27,6 +29,8 @@ mod risk_ui_tests;
 mod settings_ui_tests;
 #[cfg(test)]
 mod training_ui_tests;
+#[cfg(test)]
+mod window_gaps_tests;
 mod theme;
 mod view;
 mod workbench;
@@ -41,7 +45,9 @@ pub use desk::{
 };
 pub use export_desk::{ExportPane, SavedReport, SuggestionLine};
 pub use import::ArticleRecord;
+pub use i18n::Locale;
 pub use model::{CompactPane, Screen, SessionSnapshot, SetupForm, ShellModel};
+pub use risk_desk::RiskStep;
 pub use report_md::{parse_report_markdown, ReportBlock};
 pub use settings_desk::SettingsTab;
 

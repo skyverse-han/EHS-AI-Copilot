@@ -45,11 +45,11 @@ pub(crate) struct SettingsDesk {
     pub notice: Option<String>,
     pub painted: Vec<String>,
     pub secrets: Arc<dyn SecretStore>,
-    loaded_for: Option<String>,
+    pub(crate) loaded_for: Option<String>,
     cancel: RequestCancel,
     ping_rx: Option<Receiver<(SessionSnapshot, ApiTestResult)>>,
     ping_session: Option<SessionSnapshot>,
-    transport: Option<Arc<dyn HttpTransport>>,
+    pub(crate) transport: Option<Arc<dyn HttpTransport>>,
 }
 
 impl Default for SettingsDesk {
@@ -387,7 +387,7 @@ impl ShellModel {
         None
     }
 
-    fn apply_saved_ai_to_risk(&mut self) {
+    pub(crate) fn apply_saved_ai_to_risk(&mut self) {
         let settings = self.settings.draft.clone();
         let resolved = resolve_endpoint(&settings);
         self.risk.api_enabled = settings.api_enabled;
@@ -408,7 +408,7 @@ impl ShellModel {
     }
 }
 
-struct SharedTransport(Arc<dyn HttpTransport>);
+pub(crate) struct SharedTransport(pub Arc<dyn HttpTransport>);
 
 #[async_trait::async_trait]
 impl HttpTransport for SharedTransport {

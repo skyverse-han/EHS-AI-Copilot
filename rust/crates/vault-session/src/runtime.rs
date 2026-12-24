@@ -182,6 +182,12 @@ impl CompanyRuntime {
         db.setting_raw("vaultPath").map_err(AppError::from)
     }
 
+    pub fn vault_db(&self) -> Result<&VaultDb, AppError> {
+        self.db.as_ref().ok_or_else(|| {
+            AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()")
+        })
+    }
+
     pub fn vault_path(&self) -> Result<PathBuf, AppError> {
         let db = self.db.as_ref().ok_or_else(|| AppError::with_code("DB_NOT_READY", "数据库路径未设置，请先调用 setDBPath()"))?;
         db.resolved_vault_path().map_err(AppError::from)
