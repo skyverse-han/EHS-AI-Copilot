@@ -19,6 +19,7 @@ mod repo;
 mod session;
 mod snapshot;
 mod types;
+mod xlsx;
 
 pub use activity::{
     confirm_activities, delete_activity, list_activities, save_activities, ActivityInput,
@@ -35,7 +36,11 @@ pub use catalog::{
 pub use citations::find_citations;
 pub use db::RiskDb;
 pub use error::AppError;
-pub use excel::{build_risk_workbook, Cell, Workbook};
+pub use excel::{
+    build_risk_workbook, generate_inspection_excel, generate_risk_excel, read_exported_xlsx,
+    write_inspection_excel, write_risk_excel, Cell, Workbook, INSPECTION_EXCEL_FILENAME,
+    INSPECTION_SHEET_NAME, RISK_EXCEL_FILENAME, RISK_SHEET_NAME, SUMMARY_SHEET_NAME,
+};
 pub use followup::{
     AdoptFollowupResult, FollowupGenerateInput, GenerateFollowupResult, RiskFollowupCandidate,
     RiskFollowupService,
@@ -65,3 +70,4 @@ pub use types::{
     RecordInspectionInput, RemediationOrder, RiskCompanyProfile, RiskItem, RiskLevel,
     SourceSnapshot, TransitionRemediationInput,
 };
+pub use xlsx::XlsxSheet;

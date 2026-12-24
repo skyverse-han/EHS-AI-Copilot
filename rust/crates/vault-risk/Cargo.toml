@@ -15,6 +15,7 @@ serde_json = "=1.0.133"
 sha2 = "=0.10.8"
 ttf-parser = "=0.21.1"
 uuid = { version = "=1.11.0", features = ["v4"] }
+zip = { version = "=2.2.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 vault-db = { path = "../vault-db" }
