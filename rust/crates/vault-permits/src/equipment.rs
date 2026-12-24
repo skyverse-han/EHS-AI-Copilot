@@ -8,7 +8,7 @@ use crate::model::{EquipmentAsset, EquipmentStatus, EquipmentUpdate, NewEquipmen
 use crate::store::MemoryStore;
 use crate::timeutil::parse_js_date_string;
 use crate::weather::HttpResponse;
-use crate::xlsx::{read_xlsx_sheets, XlsxCell};
+use crate::xlsx::{read_xlsx_sheets, write_xlsx, XlsxCell, XlsxOut, XlsxWriteSheet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExternalSystemKind {
@@ -205,18 +205,20 @@ fn read_csv_file(path: &Path) -> Result<Vec<ExternalEquipment>, PermitError> {
         result.push(ExternalEquipment {
             external_id: first_non_empty(&item, &["id", "externalId"])
                 .unwrap_or_else(|| format!("row-{index}")),
-            name: first_non_empty(&item, &["name", "equipment_name"]).unwrap_or_default(),
-            code: first_non_empty(&item, &["code", "equipment_code"]).unwrap_or_default(),
-            equipment_type: first_non_empty(&item, &["type", "equipment_type"]).unwrap_or_default(),
-            status: first_non_empty(&item, &["status"]).unwrap_or_else(|| "normal".to_string()),
-            location: first_non_empty(&item, &["location"]).unwrap_or_default(),
+            name: first_non_empty(&item, &["name", "equipment_name", "设备名称"]).unwrap_or_default(),
+            code: first_non_empty(&item, &["code", "equipment_code", "设备编号"]).unwrap_or_default(),
+            equipment_type: first_non_empty(&item, &["type", "equipment_type", "设备类型"]).unwrap_or_default(),
+            status: first_non_empty(&item, &["status", "状态"]).unwrap_or_else(|| "normal".to_string()),
+            location: first_non_empty(&item, &["location", "区域"]).unwrap_or_default(),
             last_maintenance: parse_date_value(
                 item.get("lastMaintenance")
-                    .or_else(|| item.get("last_maintenance")),
+                    .or_else(|| item.get("last_maintenance"))
+                    .or_else(|| item.get("上次维护")),
             ),
             next_maintenance: parse_date_value(
                 item.get("nextMaintenance")
-                    .or_else(|| item.get("next_maintenance")),
+                    .or_else(|| item.get("next_maintenance"))
+                    .or_else(|| item.get("下次维护")),
             ),
             metadata: item,
         });
@@ -256,18 +258,20 @@ fn read_excel_file(path: &Path) -> Result<Vec<ExternalEquipment>, PermitError> {
         result.push(ExternalEquipment {
             external_id: first_non_empty(&item, &["id", "externalId"])
                 .unwrap_or_else(|| format!("row-{row_number}")),
-            name: first_non_empty(&item, &["name", "equipment_name"]).unwrap_or_default(),
-            code: first_non_empty(&item, &["code", "equipment_code"]).unwrap_or_default(),
-            equipment_type: first_non_empty(&item, &["type", "equipment_type"]).unwrap_or_default(),
-            status: first_non_empty(&item, &["status"]).unwrap_or_else(|| "normal".to_string()),
-            location: first_non_empty(&item, &["location"]).unwrap_or_default(),
+            name: first_non_empty(&item, &["name", "equipment_name", "设备名称"]).unwrap_or_default(),
+            code: first_non_empty(&item, &["code", "equipment_code", "设备编号"]).unwrap_or_default(),
+            equipment_type: first_non_empty(&item, &["type", "equipment_type", "设备类型"]).unwrap_or_default(),
+            status: first_non_empty(&item, &["status", "状态"]).unwrap_or_else(|| "normal".to_string()),
+            location: first_non_empty(&item, &["location", "区域"]).unwrap_or_default(),
             last_maintenance: parse_date_value(
                 item.get("lastMaintenance")
-                    .or_else(|| item.get("last_maintenance")),
+                    .or_else(|| item.get("last_maintenance"))
+                    .or_else(|| item.get("上次维护")),
             ),
             next_maintenance: parse_date_value(
                 item.get("nextMaintenance")
-                    .or_else(|| item.get("next_maintenance")),
+                    .or_else(|| item.get("next_maintenance"))
+                    .or_else(|| item.get("下次维护")),
             ),
             metadata: item,
         });
@@ -512,4 +516,107 @@ pub fn export_equipment_csv(equipment: &[EquipmentAsset]) -> String {
         );
     }
     rows.join("\n")
+}
+
+fn equipment_headers() -> [&'static str; 11] {
+    [
+        "ID",
+        "设备名称",
+        "设备编号",
+        "设备类型",
+        "状态",
+        "区域",
+        "上次维护",
+        "下次维护",
+        "描述",
+        "创建时间",
+        "更新时间",
+    ]
+}
+
+fn equipment_row(item: &EquipmentAsset) -> [String; 11] {
+    [
+        item.id.clone(),
+        item.equipment_name.clone(),
+        item.equipment_code.clone().unwrap_or_default(),
+        item.equipment_type.clone().unwrap_or_default(),
+        item.status.as_str().to_string(),
+        item.location_zone_id.clone().unwrap_or_default(),
+        item.last_maintenance_date
+            .map(crate::timeutil::iso_utc)
+            .unwrap_or_default(),
+        item.next_maintenance_date
+            .map(crate::timeutil::iso_utc)
+            .unwrap_or_default(),
+        item.description.clone().unwrap_or_default(),
+        crate::timeutil::iso_utc(item.created_at),
+        crate::timeutil::iso_utc(item.updated_at),
+    ]
+}
+
+pub fn export_equipment_json(equipment: &[EquipmentAsset]) -> String {
+    let rows: Vec<Value> = equipment
+        .iter()
+        .map(|item| {
+            serde_json::json!({
+                "id": item.id,
+                "name": item.equipment_name,
+                "code": item.equipment_code.clone().unwrap_or_default(),
+                "type": item.equipment_type.clone().unwrap_or_default(),
+                "status": item.status.as_str(),
+                "location": item.location_zone_id.clone().unwrap_or_default(),
+                "lastMaintenance": item.last_maintenance_date,
+                "nextMaintenance": item.next_maintenance_date,
+                "description": item.description.clone().unwrap_or_default(),
+                "createdAt": item.created_at,
+                "updatedAt": item.updated_at,
+                "equipmentName": item.equipment_name,
+                "equipmentCode": item.equipment_code,
+                "equipmentType": item.equipment_type,
+                "locationZoneId": item.location_zone_id,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({ "equipment": rows })).unwrap_or_else(|_| "[]".into())
+}
+
+pub fn export_equipment_xlsx(equipment: &[EquipmentAsset]) -> Result<Vec<u8>, PermitError> {
+    let mut rows = vec![equipment_headers()
+        .into_iter()
+        .map(|header| XlsxOut::Text(header.to_string()))
+        .collect::<Vec<_>>()];
+    for item in equipment {
+        rows.push(
+            equipment_row(item)
+                .into_iter()
+                .map(XlsxOut::Text)
+                .collect(),
+        );
+    }
+    write_xlsx(&[XlsxWriteSheet {
+        name: "设备台账".into(),
+        rows,
+    }])
+}
+
+pub fn write_equipment_file(path: &Path, equipment: &[EquipmentAsset]) -> Result<(), PermitError> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).ok();
+    }
+    match extension.as_str() {
+        "json" => fs::write(path, export_equipment_json(equipment))
+            .map_err(|error| PermitError::new(error.to_string())),
+        "csv" | "" => fs::write(path, export_equipment_csv(equipment))
+            .map_err(|error| PermitError::new(error.to_string())),
+        "xlsx" | "xls" => {
+            let bytes = export_equipment_xlsx(equipment)?;
+            fs::write(path, bytes).map_err(|error| PermitError::new(error.to_string()))
+        }
+        other => Err(PermitError::new(format!("不支持的文件格式: .{other}"))),
+    }
 }

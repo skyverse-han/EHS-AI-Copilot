@@ -40,8 +40,8 @@ use std::sync::Arc;
 use egui::{FontData, FontDefinitions, FontFamily};
 
 pub use desk::{
-    visible_row_range, CategoryChoice, ManualJudgment, NavigationTicket, RegulationSummary,
-    SearchHit, ARTICLE_ROW_HEIGHT, COMPACT_MAX_WIDTH, SCORE_DISCLAIMER,
+    visible_row_range, CategoryChoice, ManualJudgment, NavigationTicket, ReasoningLogLine,
+    RegulationSummary, SearchHit, ARTICLE_ROW_HEIGHT, COMPACT_MAX_WIDTH, SCORE_DISCLAIMER,
 };
 pub use export_desk::{ExportPane, SavedReport, SuggestionLine};
 pub use import::ArticleRecord;

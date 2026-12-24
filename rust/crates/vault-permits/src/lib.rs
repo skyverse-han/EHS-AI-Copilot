@@ -21,8 +21,9 @@ mod xlsx;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use equipment::{
-    export_equipment_csv, fetch_equipment, map_equipment_status, read_equipment_file,
-    sync_equipment, sync_external_system, EquipmentHttp, ExternalEquipment, ExternalSystemConfig,
+    export_equipment_csv, export_equipment_json, export_equipment_xlsx, fetch_equipment,
+    map_equipment_status, read_equipment_file, write_equipment_file, sync_equipment,
+    sync_external_system, EquipmentHttp, ExternalEquipment, ExternalSystemConfig,
     ExternalSystemKind, SyncResult,
 };
 pub use error::PermitError;

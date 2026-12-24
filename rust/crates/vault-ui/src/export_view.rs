@@ -46,11 +46,11 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     let mut open = true;
     let mut action = Action::None;
     let title = match pane {
-        ExportPane::Report => "合规报告",
-        ExportPane::Excel => "Excel 导入导出",
-        ExportPane::Vault => "Vault 同步",
-        ExportPane::Backup => "企业备份",
-        ExportPane::Closed => "",
+        ExportPane::Report => model.tr("合规报告"),
+        ExportPane::Excel => model.tr("Excel 导入导出"),
+        ExportPane::Vault => model.tr("Vault 同步"),
+        ExportPane::Backup => model.tr("企业备份"),
+        ExportPane::Closed => String::new(),
     };
     egui::Window::new(title)
         .open(&mut open)
@@ -121,7 +121,7 @@ fn apply(model: &mut ShellModel, action: Action) {
         Action::ImportExcel => {
             if path.trim().is_empty() {
                 if let Some(paths) = rfd::FileDialog::new()
-                    .add_filter("Excel 文件", &["xlsx"])
+                    .add_filter(crate::i18n::tr(model.locale, "Excel 文件"), &["xlsx"])
                     .pick_files()
                 {
                     let paths: Vec<String> = paths
@@ -145,7 +145,7 @@ fn apply(model: &mut ShellModel, action: Action) {
         }
         Action::BrowseVault => {
             if let Some(path) = rfd::FileDialog::new()
-                .set_title("选择 Vault 目录")
+                .set_title(crate::i18n::tr(model.locale, "选择 Vault 目录"))
                 .pick_folder()
             {
                 model.exports.vault_input = path.display().to_string();
@@ -166,7 +166,7 @@ fn apply(model: &mut ShellModel, action: Action) {
         }
         Action::BrowseArchive => {
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("ZIP 文件", &["zip"])
+                .add_filter(crate::i18n::tr(model.locale, "ZIP 文件"), &["zip"])
                 .pick_file()
             {
                 model.exports.restore_archive = path.display().to_string();
@@ -174,7 +174,7 @@ fn apply(model: &mut ShellModel, action: Action) {
         }
         Action::BrowseRestore => {
             if let Some(path) = rfd::FileDialog::new()
-                .set_title("选择恢复目录")
+                .set_title(crate::i18n::tr(model.locale, "选择恢复目录"))
                 .pick_folder()
             {
                 model.exports.restore_target = path.display().to_string();
@@ -204,19 +204,19 @@ fn status_line(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
 
 fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Action) {
     ui.label(
-        RichText::new("评价只统计条款上已经保存的四态结论。AI 建议要等人工采纳写入结论后才计入。")
+        RichText::new(crate::i18n::tr(model.locale, "评价只统计条款上已经保存的四态结论。AI 建议要等人工采纳写入结论后才计入。"))
             .color(palette.text_secondary),
     );
     model
         .exports
         .painted
-        .push("评价只统计条款上已经保存的四态结论。AI 建议要等人工采纳写入结论后才计入。".into());
+        .push(crate::i18n::tr(model.locale, "评价只统计条款上已经保存的四态结论。AI 建议要等人工采纳写入结论后才计入。").into());
     status_line(ui, model, palette);
     ui.horizontal(|ui| {
-        if ui.button("生成当前法规报告").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "生成当前法规报告")).clicked() {
             *action = Action::GenerateSingle;
         }
-        if ui.button("生成企业整体报告").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "生成企业整体报告")).clicked() {
             *action = Action::GenerateEnterprise;
         }
     });
@@ -225,7 +225,7 @@ fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
         ui.vertical(|ui| {
             ui.set_width(240.0);
             ui.label(
-                RichText::new("已保存的报告")
+                RichText::new(crate::i18n::tr(model.locale, "已保存的报告"))
                     .color(palette.text_heading)
                     .strong(),
             );
@@ -235,8 +235,8 @@ fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
                 .map(|report| (report.id.clone(), report.title.clone()))
                 .collect();
             if reports.is_empty() {
-                let empty = "暂无合规报告。在上方生成后即可阅读。";
-                model.exports.painted.push(empty.into());
+                let empty = crate::i18n::tr(model.locale, "暂无合规报告。在上方生成后即可阅读。");
+                model.exports.painted.push(empty.clone());
                 ui.label(RichText::new(empty).color(palette.text_muted));
             }
             ScrollArea::vertical()
@@ -263,16 +263,17 @@ fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
                     } else {
                         palette.warning
                     }));
-                    if !line.counts && ui.button("采纳").clicked() {
+                    if !line.counts && ui.button(crate::i18n::tr(model.locale, "采纳")).clicked() {
                         *action = Action::Adopt(line.log_id.clone());
                     }
                 });
             }
             let changed = path_row(
                 ui,
+                model.locale,
                 &mut model.exports.path_input,
                 action,
-                "导出为 Markdown",
+                crate::i18n::tr(model.locale, "导出为 Markdown"),
                 true,
                 "Markdown",
                 "md",
@@ -281,15 +282,15 @@ fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
                 model.exports.path_explicit = false;
             }
             ui.horizontal(|ui| {
-                if ui.button("导出报告").clicked() {
+                if ui.button(crate::i18n::tr(model.locale, "导出报告")).clicked() {
                     *action = Action::ExportReport;
                 }
                 if model.exports.confirm_delete {
-                    ui.label(RichText::new("确定删除此报告？").color(palette.danger));
-                    if ui.button("确认删除").clicked() {
+                    ui.label(RichText::new(crate::i18n::tr(model.locale, "确定删除此报告？")).color(palette.danger));
+                    if ui.button(crate::i18n::tr(model.locale, "确认删除")).clicked() {
                         *action = Action::DeleteReport;
                     }
-                } else if ui.button("删除报告").clicked() {
+                } else if ui.button(crate::i18n::tr(model.locale, "删除报告")).clicked() {
                     *action = Action::AskDelete;
                 }
             });
@@ -300,8 +301,8 @@ fn report_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
 fn paint_report(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
     let blocks = model.report_blocks().to_vec();
     if blocks.is_empty() {
-        let hint = "选择一份报告后，在这里按 Markdown 阅读。";
-        model.exports.painted.push(hint.into());
+        let hint = crate::i18n::tr(model.locale, "选择一份报告后，在这里按 Markdown 阅读。");
+        model.exports.painted.push(hint.clone());
         ui.label(RichText::new(hint).color(palette.text_muted));
         return;
     }
@@ -333,8 +334,8 @@ fn paint_report(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
                     }
                     ReportBlock::Quote(spans) => paint_spans(ui, model, spans, palette, false),
                     ReportBlock::Check { checked, text } => {
-                        let mark = if *checked { "已勾选" } else { "未勾选" };
-                        model.exports.painted.push(mark.into());
+                        let mark = if *checked { crate::i18n::tr(model.locale, "已勾选") } else { crate::i18n::tr(model.locale, "未勾选") };
+                        model.exports.painted.push(mark.clone());
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(mark).color(if *checked {
                                 palette.success
@@ -381,10 +382,10 @@ fn paint_report(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
                     ReportBlock::Gap => ui.add_space(6.0),
                 }
             }
-            let footer_left = "ComplianceVault 合规管理系统";
-            let footer_right = "本报告仅供内部参考";
-            model.exports.painted.push(footer_left.into());
-            model.exports.painted.push(footer_right.into());
+            let footer_left = crate::i18n::tr(model.locale, "ComplianceVault 合规管理系统");
+            let footer_right = crate::i18n::tr(model.locale, "本报告仅供内部参考");
+            model.exports.painted.push(footer_left.clone());
+            model.exports.painted.push(footer_right.clone());
             ui.separator();
             ui.horizontal(|ui| {
                 ui.label(
@@ -430,15 +431,16 @@ fn paint_spans(
 
 fn excel_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Action) {
     ui.label(
-        RichText::new("模板可以导出后再导回。导入沿用现有表头和四态写法。")
+        RichText::new(crate::i18n::tr(model.locale, "模板可以导出后再导回。导入沿用现有表头和四态写法。"))
             .color(palette.text_secondary),
     );
     status_line(ui, model, palette);
     let changed = path_row(
         ui,
+        model.locale,
         &mut model.exports.path_input,
         action,
-        "Excel 路径",
+        crate::i18n::tr(model.locale, "Excel 路径"),
         true,
         "Excel 文件",
         "xlsx",
@@ -447,19 +449,19 @@ fn excel_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, act
         model.exports.path_explicit = false;
     }
     ui.horizontal_wrapped(|ui| {
-        if ui.button("下载导入模板").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "下载导入模板")).clicked() {
             *action = Action::SaveTemplate;
         }
-        if ui.button("导入 Excel").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "导入 Excel")).clicked() {
             *action = Action::ImportExcel;
         }
-        if ui.button("导出条款台账").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "导出条款台账")).clicked() {
             *action = Action::ExportInventory;
         }
-        if ui.button("导出当前法规条款").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "导出当前法规条款")).clicked() {
             *action = Action::ExportCurrent;
         }
-        if ui.button("导出带条款清单").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "导出带条款清单")).clicked() {
             *action = Action::ExportClauses;
         }
     });
@@ -467,7 +469,7 @@ fn excel_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, act
 
 fn vault_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Action) {
     ui.label(
-        RichText::new("同步把法规和评价写成 Vault 里的 Markdown。路径不能包含 ..、空字节，也不能经符号链接逃出允许目录。")
+        RichText::new(crate::i18n::tr(model.locale, "同步把法规和评价写成 Vault 里的 Markdown。路径不能包含 ..、空字节，也不能经符号链接逃出允许目录。"))
             .color(palette.text_secondary),
     );
     status_line(ui, model, palette);
@@ -476,11 +478,11 @@ fn vault_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, act
             let changed = ui
                 .add(
                     TextEdit::singleline(&mut model.exports.vault_input)
-                        .hint_text("Vault 目录的绝对路径")
+                        .hint_text(crate::i18n::tr(model.locale, "Vault 目录的绝对路径"))
                         .desired_width(ui.available_width() - 80.0),
                 )
                 .changed();
-            if ui.button("浏览").clicked() {
+            if ui.button(crate::i18n::tr(model.locale, "浏览")).clicked() {
                 *action = Action::BrowseVault;
             }
             changed
@@ -490,13 +492,13 @@ fn vault_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, act
         model.exports.vault_explicit = false;
     }
     ui.horizontal(|ui| {
-        if ui.button("保存 Vault 目录").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "保存 Vault 目录")).clicked() {
             *action = Action::SaveVault;
         }
-        if ui.button("同步当前法规").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "同步当前法规")).clicked() {
             *action = Action::SyncCurrent;
         }
-        if ui.button("同步全部法规").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "同步全部法规")).clicked() {
             *action = Action::SyncAll;
         }
     });
@@ -505,19 +507,20 @@ fn vault_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, act
 fn backup_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Action) {
     ui.label(
         RichText::new(
-            "备份清单版本 2。打包时剔除密钥类设置，并拒绝包含 ..、空字节或符号链接逃逸的路径。",
+            crate::i18n::tr(model.locale, "备份清单版本 2。打包时剔除密钥类设置，并拒绝包含 ..、空字节或符号链接逃逸的路径。"),
         )
         .color(palette.text_secondary),
     );
     model.exports.painted.push(
-        "备份清单版本 2。打包时剔除密钥类设置，并拒绝包含 ..、空字节或符号链接逃逸的路径。".into(),
+        crate::i18n::tr(model.locale, "备份清单版本 2。打包时剔除密钥类设置，并拒绝包含 ..、空字节或符号链接逃逸的路径。").into(),
     );
     status_line(ui, model, palette);
     let changed = path_row(
         ui,
+        model.locale,
         &mut model.exports.path_input,
         action,
-        "备份 ZIP",
+        crate::i18n::tr(model.locale, "备份 ZIP"),
         true,
         "ZIP 文件",
         "zip",
@@ -525,36 +528,36 @@ fn backup_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
     if changed {
         model.exports.path_explicit = false;
     }
-    if ui.button("创建备份").clicked() {
+    if ui.button(crate::i18n::tr(model.locale, "创建备份")).clicked() {
         *action = Action::CreateBackup;
     }
     ui.separator();
-    ui.label(RichText::new("检查或恢复到另一个目录").color(palette.text_heading));
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "检查或恢复到另一个目录")).color(palette.text_heading));
     ui.horizontal(|ui| {
         ui.add(
             TextEdit::singleline(&mut model.exports.restore_archive)
-                .hint_text("备份 ZIP")
+                .hint_text(crate::i18n::tr(model.locale, "备份 ZIP"))
                 .desired_width(ui.available_width() - 80.0),
         );
-        if ui.button("选择备份").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "选择备份")).clicked() {
             *action = Action::BrowseArchive;
         }
     });
     ui.horizontal(|ui| {
         ui.add(
             TextEdit::singleline(&mut model.exports.restore_target)
-                .hint_text("恢复目标目录")
+                .hint_text(crate::i18n::tr(model.locale, "恢复目标目录"))
                 .desired_width(ui.available_width() - 80.0),
         );
-        if ui.button("选择目录").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "选择目录")).clicked() {
             *action = Action::BrowseRestore;
         }
     });
     ui.horizontal(|ui| {
-        if ui.button("检查备份").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "检查备份")).clicked() {
             *action = Action::InspectBackup;
         }
-        if ui.button("恢复备份").clicked() {
+        if ui.button(crate::i18n::tr(model.locale, "恢复备份")).clicked() {
             *action = Action::RestoreBackup;
         }
     });
@@ -562,9 +565,10 @@ fn backup_window(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, ac
 
 fn path_row(
     ui: &mut egui::Ui,
+    locale: crate::i18n::Locale,
     text: &mut String,
     action: &mut Action,
-    hint: &str,
+    hint: impl AsRef<str>,
     save: bool,
     filter_name: &'static str,
     extension: &'static str,
@@ -573,11 +577,11 @@ fn path_row(
         let changed = ui
             .add(
                 TextEdit::singleline(text)
-                    .hint_text(hint)
+                    .hint_text(crate::i18n::tr(locale, hint.as_ref()))
                     .desired_width(ui.available_width() - 80.0),
             )
             .changed();
-        if ui.button("浏览").clicked() {
+        if ui.button(crate::i18n::tr(locale, "浏览")).clicked() {
             *action = Action::BrowseOutput {
                 save,
                 filter_name,
