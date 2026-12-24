@@ -11,4 +11,5 @@ members = [
     "crates/vault-risk",
     "crates/vault-permits",
     "crates/vault-training",
+    "crates/vault-ai",
 ]

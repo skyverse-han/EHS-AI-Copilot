@@ -1,4 +1,4 @@
-//! egui 企业窗口、法规工作台、文档导入、报告、Excel、Vault、备份、法规版本、风险整改、危险作业许可与安全培训。
+//! egui 企业窗口、法规工作台、文档导入、报告、Excel、Vault、备份、法规版本、风险整改、危险作业许可、安全培训与模型设置。
 //! 中文字体随程序带上，深浅色可以在窗口里切换。
 
 mod desk;
@@ -14,6 +14,8 @@ mod regulations_view;
 mod report_md;
 mod risk_desk;
 mod risk_view;
+mod settings_desk;
+mod settings_view;
 mod training_desk;
 mod training_view;
 
@@ -21,6 +23,8 @@ mod training_view;
 mod permit_ui_tests;
 #[cfg(test)]
 mod risk_ui_tests;
+#[cfg(test)]
+mod settings_ui_tests;
 #[cfg(test)]
 mod training_ui_tests;
 mod theme;
@@ -39,6 +43,7 @@ pub use export_desk::{ExportPane, SavedReport, SuggestionLine};
 pub use import::ArticleRecord;
 pub use model::{CompactPane, Screen, SessionSnapshot, SetupForm, ShellModel};
 pub use report_md::{parse_report_markdown, ReportBlock};
+pub use settings_desk::SettingsTab;
 
 pub fn run() -> eframe::Result<()> {
     let user_data = vault_session::resolve_user_data_dir().unwrap_or_else(|error| {
