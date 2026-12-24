@@ -10,4 +10,5 @@ members = [
     "crates/vault-regulations",
     "crates/vault-risk",
     "crates/vault-permits",
+    "crates/vault-training",
 ]

@@ -1,0 +1,21 @@
+[package]
+name = "vault-training"
+version = "0.1.0"
+edition = "2021"
+description = "安全培训作业、法规依据、章节修订与 PPTX 题库包"
+license = "ISC"
+publish = false
+
+[dependencies]
+serde = { version = "1.0.210", features = ["derive"] }
+serde_json = "1.0.128"
+sha2 = "0.10.8"
+# 与当前分支 vault-db / vault-ui 共用 rusqlite 0.32，避免两套 bundled SQLite。
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "=1.11.0", features = ["v4"] }
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1.0.128"
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }

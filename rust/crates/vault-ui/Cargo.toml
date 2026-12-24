@@ -2,7 +2,7 @@
 name = "vault-ui"
 version = "0.1.0"
 edition = "2021"
-description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份、法规版本、风险整改与危险作业许可（egui）"
+description = "ComplianceVault 企业窗口、法规工作台、文档导入、报告备份、法规版本、风险整改、危险作业许可与安全培训（egui）"
 license = "ISC"
 publish = false
 
@@ -31,7 +31,9 @@ vault-regulations = { path = "../vault-regulations" }
 vault-permits = { path = "../vault-permits" }
 vault-risk = { path = "../vault-risk" }
 vault-session = { path = "../vault-session" }
+vault-training = { path = "../vault-training" }
 
 [dev-dependencies]
 vault-db = { path = "../vault-db" }
 vault-docs = { path = "../vault-docs" }
+zip = { version = "=0.6.6", default-features = false, features = ["deflate"] }

@@ -19,6 +19,8 @@ enum Act {
     SaveRisk,
     UpdateLec,
     SelectRisk(i64),
+    LaunchTrainingFromRisk(i64),
+    LaunchTrainingFromOrder(String),
     GenerateCandidates,
     SelectCandidate(String),
     AdoptCandidate,
@@ -108,6 +110,8 @@ fn apply(model: &mut ShellModel, action: Act) {
             model.select_risk(id);
             return;
         }
+        Act::LaunchTrainingFromRisk(id) => model.launch_training_from_risk(id),
+        Act::LaunchTrainingFromOrder(id) => model.launch_training_from_order(&id),
         Act::GenerateCandidates => model.generate_shown_candidates().map(|_| ()),
         Act::SelectCandidate(id) => {
             model.select_candidate(&id);
@@ -418,6 +422,9 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         if ui.selectable_label(selected, text).clicked() {
             *action = Act::SelectRisk(risk.id);
         }
+        if ui.button("发起安全培训").clicked() {
+            *action = Act::LaunchTrainingFromRisk(risk.id);
+        }
     }
     ui.separator();
     heading(ui, model, palette, "法规引用候选");
@@ -699,6 +706,9 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
             );
             if ui.button("建立整改单").clicked() {
                 *action = Act::CreateRemediation;
+            }
+            if !model.risk.selected_order.is_empty() && ui.button("发起安全培训").clicked() {
+                *action = Act::LaunchTrainingFromOrder(model.risk.selected_order.clone());
             }
             ui.horizontal(|ui| {
                 if ui.button("开始整改").clicked() {
