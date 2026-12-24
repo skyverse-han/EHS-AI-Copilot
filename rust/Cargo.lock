@@ -4430,6 +4430,7 @@ dependencies = [
  "ttf-parser 0.21.1",
  "uuid",
  "vault-db",
+ "zip 2.2.2",
 ]
 
 [[package]]
