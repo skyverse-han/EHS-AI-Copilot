@@ -1,4 +1,4 @@
-//! 法规工作台：左侧法规，中间虚拟条款表，右侧检索和关键词重合。风险分级和危险作业许可各走一套三栏。
+//! 法规工作台：左侧法规，中间虚拟条款表，右侧检索和关键词重合。风险分级、危险作业许可和安全培训各走一套三栏。
 
 use egui::{Color32, RichText, ScrollArea, TextEdit};
 
@@ -13,7 +13,10 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
     handle_shortcuts(ctx, model);
     let compact = is_compact(ctx);
     top_bar(ctx, model, palette, compact);
-    if model.permit_open() {
+    if model.training_open() {
+        model.ensure_training_loaded();
+        crate::training_view::show(ctx, model, palette, compact);
+    } else if model.permit_open() {
         model.ensure_permit_loaded();
         crate::permit_view::show(ctx, model, palette, compact);
     } else if model.risk_open() {
@@ -95,7 +98,7 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
         ui.horizontal_wrapped(|ui| {
             if ui
                 .selectable_label(
-                    !model.risk_open() && !model.permit_open(),
+                    !model.risk_open() && !model.permit_open() && !model.training_open(),
                     "法规合规",
                 )
                 .clicked()
@@ -110,6 +113,12 @@ fn top_bar(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compac
                 .clicked()
             {
                 model.open_permit_module();
+            }
+            if ui
+                .selectable_label(model.training_open(), "安全培训")
+                .clicked()
+            {
+                model.open_training_module();
             }
             if let Some(company) = model.active_company() {
                 ui.label(RichText::new(company.name).color(palette.text_primary));

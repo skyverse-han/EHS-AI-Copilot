@@ -14,6 +14,7 @@ use crate::regulations_desk::{ScopeDesk, VersionsDesk};
 use crate::permit_desk::PermitDesk;
 use crate::risk_desk::RiskDesk;
 use crate::theme::ThemeFile;
+use crate::training_desk::TrainingDesk;
 
 pub const INDUSTRIES: &[&str] = &[
     "信息技术",
@@ -28,13 +29,14 @@ pub const INDUSTRIES: &[&str] = &[
     "其他",
 ];
 
-pub const UNAVAILABLE_FEATURES: &[(&str, &str)] = &[("safety_training", "安全培训")];
+pub const UNAVAILABLE_FEATURES: &[(&str, &str)] = &[];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceModule {
     Compliance,
     Risk,
     Permit,
+    Training,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +96,7 @@ pub struct ShellModel {
     pub(crate) scope: ScopeDesk,
     pub(crate) risk: RiskDesk,
     pub(crate) permits: PermitDesk,
+    pub(crate) training: TrainingDesk,
     pub(crate) module: WorkspaceModule,
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
@@ -120,6 +123,7 @@ impl ShellModel {
             scope: ScopeDesk::default(),
             risk: RiskDesk::default(),
             permits: PermitDesk::default(),
+            training: TrainingDesk::default(),
             module: WorkspaceModule::Compliance,
             left_collapsed: false,
             right_collapsed: false,
