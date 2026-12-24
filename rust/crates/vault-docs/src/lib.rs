@@ -11,6 +11,7 @@ mod import_state;
 mod metadata;
 mod ocr;
 mod pdf;
+mod pdf_bytes;
 mod text;
 mod utf16;
 
@@ -19,10 +20,12 @@ pub use articles::{
 };
 pub use docx::{mammoth_raw_text, parse_docx_bytes, parse_docx_raw, simple_docx};
 pub use import_parse::{
-    checkpoint_value_is_valid, create_document_import_parse_result, parse_document_import_bytes,
-    validate_checkpoint, BlockKind, DocumentDraft, DocumentImportParseResult, DraftClause,
-    DraftMetadata, ParsedBlock, ParsedCheckpoint, SourceAnchor, DOCUMENT_IMPORT_PARSER_VERSION,
-    DOCUMENT_ORIGINAL_MAX_BYTES, PARSED_DOCUMENT_CHECKPOINT_STAGE,
+    checkpoint_value_is_valid, create_document_import_parse_result, draft_from_ocr_text,
+    parse_document_import_bytes, parse_document_import_with_ocr,
+    parse_document_import_with_offline_ocr, parse_png_import_bytes, validate_checkpoint, BlockKind,
+    DocumentDraft, DocumentImportParseResult, DraftClause, DraftMetadata, ParsedBlock,
+    ParsedCheckpoint, SourceAnchor, DOCUMENT_IMPORT_PARSER_VERSION, DOCUMENT_ORIGINAL_MAX_BYTES,
+    PARSED_DOCUMENT_CHECKPOINT_STAGE,
 };
 pub use import_state::{
     CommitOutcome, DocumentError, DocumentStore, FileType, ImportCheckpoint, ImportJob,
@@ -34,7 +37,8 @@ pub use ocr::{
     TesseractCli, OCR_MAX_IMAGE_BYTES, OCR_MAX_PIXELS, OCR_MAX_SIDE, OCR_PAGE_TIMEOUT,
 };
 pub use pdf::{
-    extract_page_text, parse_pdf_bytes, parse_pdf_pages, simple_pdf, AbortFlag, ParseError,
-    ParseProgress, ParseResult, PdfPageInput, PdfParseHooks, PdfTextItem, SourceTextBlock,
+    compressed_text_pdf, extract_page_text, parse_pdf_bytes, parse_pdf_bytes_with_ocr,
+    parse_pdf_pages, render_pdf_page_png, simple_pdf, AbortFlag, ParseError, ParseProgress,
+    ParseResult, PdfPageInput, PdfParseHooks, PdfTextItem, SourceTextBlock,
 };
 pub use text::{normalize_extracted_text_block, normalize_ocr_page_text};
