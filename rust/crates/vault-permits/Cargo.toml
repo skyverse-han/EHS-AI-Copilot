@@ -1,0 +1,17 @@
+[package]
+name = "vault-permits"
+version = "0.1.0"
+edition = "2021"
+description = "危险作业许可：生命周期、人员证书、工厂区域、设备台账与天气影响"
+license = "ISC"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+quick-xml = "=0.31.0"
+# 与当前分支 vault-db / vault-ui 共用 rusqlite 0.32，避免两套 bundled SQLite。
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "=1.11.0", features = ["v4"] }
+zip = { version = "=2.2.2", default-features = false, features = ["deflate"] }

@@ -9,4 +9,5 @@ members = [
     "crates/vault-export",
     "crates/vault-regulations",
     "crates/vault-risk",
+    "crates/vault-permits",
 ]
