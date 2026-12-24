@@ -21,6 +21,12 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel) {
                 if ui.button(label).clicked() {
                     model.toggle_theme();
                 }
+                if ui.button("English").clicked() {
+                    model.set_locale(crate::i18n::Locale::En);
+                }
+                if ui.button("简体中文").clicked() {
+                    model.set_locale(crate::i18n::Locale::ZhCn);
+                }
             });
         });
         ui.add_space(12.0);

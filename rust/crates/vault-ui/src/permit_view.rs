@@ -25,6 +25,9 @@ enum Act {
     ImportZones,
     SaveZone,
     ImportEquipment,
+    CreateCustomType,
+    ExportEquipment,
+    SyncEquipment,
     QueryWeather,
 }
 
@@ -90,6 +93,16 @@ fn apply(model: &mut ShellModel, action: Act) {
             let path = Path::new(model.permits.equipment_path.trim()).to_path_buf();
             model.import_equipment_file(&path).map(|_| ())
         }
+        Act::CreateCustomType => model.create_custom_work_type().map(|_| ()),
+        Act::ExportEquipment => {
+            let path = if model.permits.equipment_export_path.trim().is_empty() {
+                std::env::temp_dir().join("equipment.csv")
+            } else {
+                Path::new(model.permits.equipment_export_path.trim()).to_path_buf()
+            };
+            model.export_equipment_file(&path)
+        }
+        Act::SyncEquipment => model.sync_equipment_from_config().map(|_| ()),
         Act::QueryWeather => model.query_permit_weather().map(|_| ()),
     };
     if let Err(error) = result {
@@ -216,6 +229,16 @@ fn permit_form(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     );
     field(ui, palette, "作业内容", &mut model.permits.work_content, "作业内容");
     field(ui, palette, "申请人", &mut model.permits.applicant_name, "申请人");
+    field(
+        ui,
+        palette,
+        "自定义作业名称",
+        &mut model.permits.custom_type_name,
+        "例如：设备检修",
+    );
+    if ui.button("新增自定义类型").clicked() {
+        *action = Act::CreateCustomType;
+    }
     if ui.button("创建作业申请").clicked() {
         *action = Act::Create;
     }
@@ -361,6 +384,35 @@ fn equipment(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action
     );
     if ui.button("导入设备").clicked() {
         *action = Act::ImportEquipment;
+    }
+    field(
+        ui,
+        palette,
+        "导出路径",
+        &mut model.permits.equipment_export_path,
+        "equipment.csv",
+    );
+    if ui.button("导出设备 CSV").clicked() {
+        *action = Act::ExportEquipment;
+    }
+    ui.separator();
+    heading(ui, model, palette, "外部系统同步");
+    ui.horizontal(|ui| {
+        for (value, label) in [("file", "文件"), ("api", "接口"), ("database", "数据库")] {
+            if ui
+                .selectable_label(model.permits.sync_kind == value, label)
+                .clicked()
+            {
+                model.permits.sync_kind = value.into();
+            }
+        }
+    });
+    field(ui, palette, "文件路径", &mut model.permits.sync_file_path, "JSON / CSV / XLSX");
+    field(ui, palette, "接口地址", &mut model.permits.sync_endpoint, "https://example.invalid/equipment");
+    field(ui, palette, "接口密钥", &mut model.permits.sync_api_key, "可选");
+    field(ui, palette, "连接字符串", &mut model.permits.sync_connection, "数据库连接");
+    if ui.button("同步外部系统").clicked() {
+        *action = Act::SyncEquipment;
     }
     for asset in &model.permits.equipment {
         ui.label(format!(

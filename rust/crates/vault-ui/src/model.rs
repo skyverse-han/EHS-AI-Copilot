@@ -14,6 +14,7 @@ use crate::regulations_desk::{ScopeDesk, VersionsDesk};
 use crate::permit_desk::PermitDesk;
 use crate::risk_desk::RiskDesk;
 use crate::settings_desk::SettingsDesk;
+use crate::i18n::{tr, Locale};
 use crate::theme::ThemeFile;
 use crate::training_desk::TrainingDesk;
 
@@ -103,16 +104,25 @@ pub struct ShellModel {
     pub(crate) left_collapsed: bool,
     pub(crate) right_collapsed: bool,
     pub(crate) compact_pane: CompactPane,
+    pub locale: Locale,
+    pub company_dialog_open: bool,
+    pub company_delete_id: Option<String>,
+    pub company_path_draft: String,
 }
 
 impl ShellModel {
     pub fn boot(user_data: &Path) -> Result<Self, AppError> {
         let runtime = CompanyRuntime::boot(user_data)?;
         let dark = load_theme(user_data);
+        let locale = load_locale(user_data);
         let error = runtime.last_error().map(str::to_string);
         Ok(Self {
             runtime,
             dark,
+            locale,
+            company_dialog_open: false,
+            company_delete_id: None,
+            company_path_draft: String::new(),
             form: SetupForm::default(),
             creating: false,
             error,
@@ -184,6 +194,85 @@ impl ShellModel {
         let _ = save_theme(&self.user_data, dark);
     }
 
+    pub fn tr(&self, source: &str) -> String {
+        tr(self.locale, source)
+    }
+
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+        let _ = save_locale(&self.user_data, locale);
+    }
+
+    pub fn listed_companies(&self) -> Vec<CompanyInfo> {
+        self.runtime
+            .config()
+            .read()
+            .map(|config| config.companies)
+            .unwrap_or_default()
+    }
+
+    pub fn open_company_dialog(&mut self) {
+        self.company_dialog_open = true;
+        self.company_delete_id = None;
+        self.company_path_draft = self
+            .active_company()
+            .map(|company| company.base_path)
+            .unwrap_or_default();
+        self.error = None;
+    }
+
+    pub fn close_company_dialog(&mut self) {
+        self.company_dialog_open = false;
+        self.company_delete_id = None;
+    }
+
+    pub fn switch_active_company(&mut self, id: &str) -> Result<CompanyInfo, AppError> {
+        self.abort_settings_ping();
+        let company = self.runtime.switch_company(id)?;
+        self.reset_desks_after_company_change();
+        self.close_company_dialog();
+        Ok(company)
+    }
+
+    pub fn delete_listed_company(&mut self, id: &str) -> Result<Option<CompanyInfo>, AppError> {
+        self.abort_settings_ping();
+        let active = self.runtime.delete_company(id)?;
+        self.reset_desks_after_company_change();
+        self.company_delete_id = None;
+        if active.is_none() {
+            self.close_company_dialog();
+        }
+        Ok(active)
+    }
+
+    pub fn change_active_data_path(&mut self, new_base_path: &str) -> Result<CompanyInfo, AppError> {
+        let id = self
+            .active_company()
+            .ok_or_else(|| AppError::message("请先选择企业"))?
+            .id;
+        let company = self.runtime.update_data_path(&id, new_base_path)?;
+        self.reset_desks_after_company_change();
+        self.company_path_draft = company.base_path.clone();
+        Ok(company)
+    }
+
+    fn reset_desks_after_company_change(&mut self) {
+        self.desk.loaded_for = None;
+        self.imports = ImportDesk::default();
+        self.exports = ExportDesk::default();
+        self.versions = VersionsDesk::default();
+        self.scope = ScopeDesk::default();
+        self.risk = RiskDesk::default();
+        self.permits = PermitDesk::default();
+        self.training = TrainingDesk::default();
+        self.settings.loaded_for = None;
+        self.settings.open = false;
+        self.error = None;
+        if self.screen() == Screen::Ready {
+            self.ensure_compliance_loaded();
+        }
+    }
+
     pub fn show_create_form(&mut self) {
         self.creating = true;
         self.error = None;
@@ -220,6 +309,16 @@ impl ShellModel {
             Ok(company) => {
                 self.creating = false;
                 self.form = SetupForm::default();
+                if self
+                    .runtime
+                    .active_company()
+                    .ok()
+                    .flatten()
+                    .map(|active| active.id != company.id)
+                    .unwrap_or(false)
+                {
+                    self.switch_active_company(&company.id)?;
+                }
                 Ok(company)
             }
             Err(error) => {
@@ -283,6 +382,27 @@ impl ShellModel {
 
 fn theme_path(user_data: &Path) -> std::path::PathBuf {
     user_data.join("theme.json")
+}
+
+fn locale_path(user_data: &Path) -> std::path::PathBuf {
+    user_data.join("locale.json")
+}
+
+fn load_locale(user_data: &Path) -> Locale {
+    let Ok(text) = std::fs::read_to_string(locale_path(user_data)) else {
+        return Locale::ZhCn;
+    };
+    serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|value| value.get("language").and_then(|item| item.as_str()).map(Locale::parse))
+        .unwrap_or(Locale::ZhCn)
+}
+
+fn save_locale(user_data: &Path, locale: Locale) -> Result<(), Value> {
+    let _ = std::fs::create_dir_all(user_data);
+    let body = serde_json::to_vec_pretty(&serde_json::json!({ "language": locale.as_str() }))
+        .unwrap_or_default();
+    std::fs::write(locale_path(user_data), body).map_err(|_| Value::Null)
 }
 
 fn load_theme(user_data: &Path) -> bool {

@@ -22,6 +22,7 @@ enum Act {
     LaunchTrainingFromRisk(i64),
     LaunchTrainingFromOrder(String),
     GenerateCandidates,
+    GenerateStep,
     SelectCandidate(String),
     AdoptCandidate,
     SaveControl,
@@ -113,6 +114,7 @@ fn apply(model: &mut ShellModel, action: Act) {
         Act::LaunchTrainingFromRisk(id) => model.launch_training_from_risk(id),
         Act::LaunchTrainingFromOrder(id) => model.launch_training_from_order(&id),
         Act::GenerateCandidates => model.generate_shown_candidates().map(|_| ()),
+        Act::GenerateStep => model.generate_risk_step_from_model(model.risk.step),
         Act::SelectCandidate(id) => {
             model.select_candidate(&id);
             return;
@@ -309,6 +311,9 @@ fn profile(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: 
     if ui.button("保存画像").clicked() {
         *action = Act::SaveProfile;
     }
+    if ui.button("用已配置模型生成风险标签").clicked() {
+        *action = Act::GenerateStep;
+    }
 }
 
 fn activities(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Act) {
@@ -340,6 +345,9 @@ fn activities(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         }
         if ui.button("删除活动").clicked() {
             *action = Act::DeleteActivity;
+        }
+        if ui.button("用已配置模型生成作业活动").clicked() {
+            *action = Act::GenerateStep;
         }
     });
     ui.separator();
@@ -409,6 +417,9 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         if ui.button("更新 LEC").clicked() {
             *action = Act::UpdateLec;
         }
+        if ui.button("用已配置模型生成风险条目").clicked() {
+            *action = Act::GenerateStep;
+        }
     });
     ui.separator();
     for risk in model.risk.risks.clone() {
@@ -428,10 +439,14 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     }
     ui.separator();
     heading(ui, model, palette, "法规引用候选");
+    if ui.button("用已配置模型生成候选").clicked() {
+        model.risk.model_reply.clear();
+        *action = Act::GenerateCandidates;
+    }
     ui.label(RichText::new("模型回复").color(palette.text_secondary));
     ui.add(
         TextEdit::multiline(&mut model.risk.model_reply)
-            .hint_text("粘贴模型返回的 JSON。citations 只能是 R1 到 R6。")
+            .hint_text("可选：粘贴模型返回的 JSON。不粘贴时走已配置模型。citations 只能是 R1 到 R6。")
             .desired_width(f32::INFINITY)
             .desired_rows(4),
     );
@@ -515,6 +530,13 @@ fn controls(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action:
         if ui.button("生成后续候选").clicked() {
             *action = Act::GenerateFollowup;
         }
+        if ui.button("用已配置模型生成管控措施").clicked() {
+            *action = Act::GenerateStep;
+        }
+        if ui.button("用已配置模型生成后续候选").clicked() {
+            model.risk.model_reply.clear();
+            *action = Act::GenerateFollowup;
+        }
     });
     for control in model.risk.controls.clone() {
         let selected = model.risk.selected_control == Some(control.id);
@@ -571,6 +593,9 @@ fn inspections(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     model.risk.inspection_level = level;
     if ui.button("保存排查项").clicked() {
         *action = Act::SaveInspection;
+    }
+    if ui.button("用已配置模型生成排查项").clicked() {
+        *action = Act::GenerateStep;
     }
     for item in model.risk.inspections.clone() {
         let selected = model.risk.selected_inspection == Some(item.id);

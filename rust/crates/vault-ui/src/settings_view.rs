@@ -100,6 +100,23 @@ fn general_tab(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
         }
     });
     ui.add_space(8.0);
+    paint(model, "界面语言");
+    ui.label(RichText::new(model.tr("界面语言")).color(palette.text_secondary));
+    ui.horizontal(|ui| {
+        if ui
+            .selectable_label(model.locale == crate::i18n::Locale::ZhCn, "简体中文")
+            .clicked()
+        {
+            model.set_locale(crate::i18n::Locale::ZhCn);
+        }
+        if ui
+            .selectable_label(model.locale == crate::i18n::Locale::En, "English")
+            .clicked()
+        {
+            model.set_locale(crate::i18n::Locale::En);
+        }
+    });
+    ui.add_space(8.0);
     paint(model, "上传文件后自动执行推理");
     ui.checkbox(
         &mut model.settings.draft.auto_reasoning,

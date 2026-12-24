@@ -495,6 +495,23 @@ pub fn update_article_note(conn: &Connection, article_id: &str, notes: &str) -> 
     Ok(())
 }
 
+pub fn update_article_content(conn: &Connection, article_id: &str, content: &str) -> Result<()> {
+    let content = content.trim();
+    if content.is_empty() {
+        return Err(crate::error::ComplianceError::new("请填写条款内容"));
+    }
+    let hash = crate::db::sha256_hex(content.as_bytes());
+    let changed = conn.execute(
+        "UPDATE articles SET content = ?, content_hash = ? WHERE id = ?",
+        rusqlite::params![content, hash, article_id],
+    )?;
+    if changed == 0 {
+        return Err(crate::error::ComplianceError::new("条款不存在"));
+    }
+    refresh_article_search_index(conn, article_id)?;
+    Ok(())
+}
+
 pub fn update_article_non_compliance(
     conn: &Connection,
     article_id: &str,

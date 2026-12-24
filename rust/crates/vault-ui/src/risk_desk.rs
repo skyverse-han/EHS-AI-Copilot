@@ -13,15 +13,17 @@ use vault_risk::{
     save_controls, save_inspection_items, save_risk_company_profile, save_risk_items,
     transition_remediation, update_risk_lec, validate_lec, ActiveCompany, ActivityInput,
     AddRemediationEvidenceInput, AdoptRiskCandidateInput, AiSettings, Cell, ControlInput,
-    FollowupGenerateInput, InspectionInput, PdfRequest, RiskCandidateService, RiskDb,
-    RiskFollowupCandidate, RiskFollowupService, RiskItemInput, SessionState, Workbook,
+    FollowupGenerateInput, InspectionInput, PdfRequest, PromptCompany, PromptControl,
+    RiskCandidateService, RiskDb, RiskFollowupCandidate, RiskFollowupService, RiskItemInput,
+    SessionState, Workbook, build_step1_prompt, build_step2_prompt, build_step3_prompt,
+    build_step4_prompt, build_step5_prompt,
 };
 use vault_session::AppError;
 
 use crate::model::{ShellModel, WorkspaceModule};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RiskStep {
+pub enum RiskStep {
     Profile,
     Activities,
     Evaluation,
@@ -486,8 +488,8 @@ impl ShellModel {
         };
         self.reload_risk()?;
         let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let reply = self.candidate_reply_source()?;
         let settings = self.ai_settings();
-        let reply = self.risk.model_reply.clone();
         let generated = {
             let RiskDesk { db, candidates, .. } = &mut self.risk;
             match db.as_ref() {
@@ -499,7 +501,7 @@ impl ShellModel {
                     activity_id,
                     None,
                     &mut |_| unreachable!("未传法规范围"),
-                    &mut |_settings, _prompt| Ok(reply.clone()),
+                    &mut |_settings, prompt| reply.complete(prompt),
                 ),
                 None => Err(missing_db()),
             }
@@ -646,8 +648,8 @@ impl ShellModel {
         };
         self.reload_risk()?;
         let (state, received) = session_pair(&company_id, self.runtime.session().revision);
+        let reply = self.candidate_reply_source()?;
         let settings = self.ai_settings();
-        let reply = self.risk.model_reply.clone();
         let generated = {
             let RiskDesk { db, followup, .. } = &mut self.risk;
             match db.as_ref() {
@@ -659,7 +661,7 @@ impl ShellModel {
                     &input,
                     None,
                     &mut |_| unreachable!("未传法规范围"),
-                    &mut |_settings, _prompt| Ok(reply.clone()),
+                    &mut |_settings, prompt| reply.complete(prompt),
                 ),
                 None => Err(missing_db()),
             }
@@ -1099,6 +1101,313 @@ impl ShellModel {
         }
     }
 
+    fn candidate_reply_source(&mut self) -> Result<CandidateReply, AppError> {
+        let pasted = self.risk.model_reply.clone();
+        if !pasted.trim().is_empty() {
+            return Ok(CandidateReply::Paste(pasted));
+        }
+        self.ensure_model_settings()
+            .map_err(|error| self.note_app(error))?;
+        self.apply_saved_ai_to_risk();
+        if !self.settings.draft.api_enabled && !self.risk.api_enabled {
+            return Err(self.note_app(AppError::message("请先在设置中启用 AI API")));
+        }
+        Ok(CandidateReply::Http {
+            settings: self.settings.draft.clone(),
+            transport: self.settings.transport.clone(),
+        })
+    }
+
+    pub fn generate_risk_step_from_model(&mut self, step: RiskStep) -> Result<(), AppError> {
+        let company = self.company_for_risk()?;
+        self.reload_risk()?;
+        let prompt_company = PromptCompany {
+            industry: company.industry.clone(),
+            scale: self.risk.scale.clone(),
+            process_desc: self.risk.process_desc.clone(),
+            special_equipment: split_list(&self.risk.equipment),
+            chemicals: split_list(&self.risk.chemicals),
+            risk_tags: split_list(&self.risk.tags),
+        };
+        match step {
+            RiskStep::Profile => {
+                let prompt = build_step1_prompt(&prompt_company);
+                let text = self
+                    .complete_configured_model(&prompt)
+                    .map_err(|error| self.note_app(error))?;
+                let tags = parse_json_array(&text).map_err(|error| self.note_app(error))?;
+                let labels: Vec<String> = tags
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect();
+                if labels.is_empty() {
+                    return Err(self.note_app(AppError::message("模型没有返回风险标签")));
+                }
+                self.risk.tags = labels.join("，");
+                self.save_risk_profile()?;
+                self.ok("已用模型生成风险标签");
+            }
+            RiskStep::Activities => {
+                let prompt = build_step2_prompt(&prompt_company);
+                let text = self
+                    .complete_configured_model(&prompt)
+                    .map_err(|error| self.note_app(error))?;
+                let items = parse_json_array(&text).map_err(|error| self.note_app(error))?;
+                let company_id = company.id.clone();
+                let mut inputs = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    let name = item
+                        .get("name")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("")
+                        .trim();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let activity_type = item
+                        .get("activityType")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or("regular");
+                    inputs.push(ActivityInput {
+                        id: None,
+                        company_id: company_id.clone(),
+                        name: name.to_string(),
+                        activity_type: activity_type.to_string(),
+                        sort_order: (self.risk.activities.len() + index + 1) as i64,
+                        status: "draft".into(),
+                        source: "ai".into(),
+                    });
+                }
+                if inputs.is_empty() {
+                    return Err(self.note_app(AppError::message("模型没有返回作业活动")));
+                }
+                {
+                    let db = self.db()?;
+                    save_activities(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                }
+                self.refresh_lists()?;
+                self.ok("已用模型生成作业活动");
+            }
+            RiskStep::Evaluation => {
+                let Some(activity_id) = self.risk.selected_activity else {
+                    return Err(self.note_app(AppError::message("请先选择作业活动")));
+                };
+                let activity = self
+                    .risk
+                    .activities
+                    .iter()
+                    .find(|item| item.id == activity_id)
+                    .cloned()
+                    .ok_or_else(|| self.note_app(AppError::message("请先选择作业活动")))?;
+                let prompt = build_step3_prompt(&prompt_company, &activity.name, &activity.activity_type);
+                let text = self
+                    .complete_configured_model(&prompt)
+                    .map_err(|error| self.note_app(error))?;
+                let items = parse_json_array(&text).map_err(|error| self.note_app(error))?;
+                let company_id = company.id.clone();
+                let mut inputs = Vec::new();
+                for item in items {
+                    let l = item.get("lecL").and_then(|value| value.as_f64()).unwrap_or(1.0);
+                    let e = item.get("lecE").and_then(|value| value.as_f64()).unwrap_or(1.0);
+                    let c = item.get("lecC").and_then(|value| value.as_f64()).unwrap_or(1.0);
+                    let (lec_d, level) = calculate_risk_candidate_lec(l, e, c);
+                    inputs.push(RiskItemInput {
+                        id: None,
+                        activity_id,
+                        company_id: company_id.clone(),
+                        hazard_source: item
+                            .get("hazardSource")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("未命名危险源")
+                            .to_string(),
+                        hazard_category: item
+                            .get("hazardCategory")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("behavior")
+                            .to_string(),
+                        accident_type: item
+                            .get("accidentType")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("其他伤害")
+                            .to_string(),
+                        eval_method: "lec".into(),
+                        lec_l: Some(l),
+                        lec_e: Some(e),
+                        lec_c: Some(c),
+                        lec_d: Some(lec_d),
+                        matrix_likelihood: None,
+                        matrix_severity: None,
+                        matrix_level: None,
+                        risk_level: level.as_str().to_string(),
+                        legal_basis: item.get("legalBasis").map(|value| value.to_string()),
+                        ai_adjusted: 1,
+                        adjust_reason: None,
+                    });
+                }
+                if inputs.is_empty() {
+                    return Err(self.note_app(AppError::message("模型没有返回风险条目")));
+                }
+                {
+                    let db = self.db()?;
+                    save_risk_items(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                }
+                self.refresh_lists()?;
+                self.ok("已用模型生成风险条目");
+            }
+            RiskStep::Controls => {
+                let Some(risk_id) = self.risk.selected_risk else {
+                    return Err(self.note_app(AppError::message("请先选择风险条目")));
+                };
+                let risk = self
+                    .risk
+                    .risks
+                    .iter()
+                    .find(|item| item.id == risk_id)
+                    .cloned()
+                    .ok_or_else(|| self.note_app(AppError::message("请先选择风险条目")))?;
+                let prompt = build_step4_prompt(
+                    &prompt_company,
+                    &risk.hazard_source,
+                    &risk.accident_type,
+                    &risk.risk_level,
+                    risk.lec_l,
+                    risk.lec_e,
+                    risk.lec_c,
+                    risk.lec_d,
+                    &vault_risk::normalize_legal_basis(risk.legal_basis.as_deref()),
+                );
+                let text = self
+                    .complete_configured_model(&prompt)
+                    .map_err(|error| self.note_app(error))?;
+                let items = parse_json_array(&text).map_err(|error| self.note_app(error))?;
+                let company_id = company.id.clone();
+                let inputs: Vec<ControlInput> = items
+                    .iter()
+                    .filter_map(|item| {
+                        let content = item.get("content")?.as_str()?.trim();
+                        if content.is_empty() {
+                            return None;
+                        }
+                        Some(ControlInput {
+                            id: None,
+                            risk_item_id: risk_id,
+                            hierarchy: item
+                                .get("hierarchy")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("engineering")
+                                .to_string(),
+                            control_level: item
+                                .get("controlLevel")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("workshop")
+                                .to_string(),
+                            content: content.to_string(),
+                            responsible_role: item
+                                .get("responsibleRole")
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string),
+                        })
+                    })
+                    .collect();
+                if inputs.is_empty() {
+                    return Err(self.note_app(AppError::message("模型没有返回管控措施")));
+                }
+                {
+                    let db = self.db()?;
+                    save_controls(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                }
+                self.refresh_lists()?;
+                self.ok("已用模型生成管控措施");
+            }
+            RiskStep::Inspections => {
+                let Some(risk_id) = self.risk.selected_risk else {
+                    return Err(self.note_app(AppError::message("请先选择风险条目")));
+                };
+                let risk = self
+                    .risk
+                    .risks
+                    .iter()
+                    .find(|item| item.id == risk_id)
+                    .cloned()
+                    .ok_or_else(|| self.note_app(AppError::message("请先选择风险条目")))?;
+                let control_rows: Vec<(String, String)> = self
+                    .risk
+                    .controls
+                    .iter()
+                    .map(|item| (item.control_level.clone(), item.content.clone()))
+                    .collect();
+                let controls: Vec<PromptControl> = control_rows
+                    .iter()
+                    .map(|(level, content)| PromptControl {
+                        control_level: level.as_str(),
+                        content: content.as_str(),
+                    })
+                    .collect();
+                let prompt = build_step5_prompt(
+                    &prompt_company,
+                    &risk.hazard_source,
+                    &risk.accident_type,
+                    &risk.risk_level,
+                    &controls,
+                );
+                let text = self
+                    .complete_configured_model(&prompt)
+                    .map_err(|error| self.note_app(error))?;
+                let items = parse_json_array(&text).map_err(|error| self.note_app(error))?;
+                let company_id = company.id.clone();
+                let inputs: Vec<InspectionInput> = items
+                    .iter()
+                    .filter_map(|item| {
+                        let content = item.get("content")?.as_str()?.trim();
+                        if content.is_empty() {
+                            return None;
+                        }
+                        Some(InspectionInput {
+                            id: None,
+                            risk_item_id: risk_id,
+                            company_id: company_id.clone(),
+                            frequency: item
+                                .get("frequency")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("monthly")
+                                .to_string(),
+                            control_level: item
+                                .get("controlLevel")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("workshop")
+                                .to_string(),
+                            content: content.to_string(),
+                            standard: item
+                                .get("standard")
+                                .and_then(|value| value.as_str())
+                                .unwrap_or("符合要求")
+                                .to_string(),
+                            method: item
+                                .get("method")
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string),
+                            responsible_role: item
+                                .get("responsibleRole")
+                                .and_then(|value| value.as_str())
+                                .map(str::to_string),
+                        })
+                    })
+                    .collect();
+                if inputs.is_empty() {
+                    return Err(self.note_app(AppError::message("模型没有返回排查项")));
+                }
+                {
+                    let db = self.db()?;
+                    save_inspection_items(db, &company_id, &inputs)
+                        .map_err(|error| self.note_err(error))?;
+                }
+                self.refresh_lists()?;
+                self.ok("已用模型生成排查项");
+            }
+        }
+        Ok(())
+    }
+
     fn company_for_risk(&self) -> Result<vault_session::CompanyInfo, AppError> {
         self.active_company().ok_or_else(db_not_ready)
     }
@@ -1231,6 +1540,47 @@ pub(crate) fn activity_status_label(value: &str) -> &'static str {
     match value {
         "confirmed" => "已确认",
         _ => "草稿",
+    }
+}
+
+enum CandidateReply {
+    Paste(String),
+    Http {
+        settings: vault_ai::AppSettings,
+        transport: Option<std::sync::Arc<dyn vault_ai::HttpTransport>>,
+    },
+}
+
+impl CandidateReply {
+    fn complete(&self, prompt: &str) -> Result<String, vault_risk::AppError> {
+        match self {
+            Self::Paste(reply) => Ok(reply.clone()),
+            Self::Http {
+                settings,
+                transport,
+            } => crate::model_http::complete_blocking(settings, prompt, transport.clone())
+                .map_err(|error| vault_risk::AppError::invalid(error.message)),
+        }
+    }
+}
+
+fn parse_json_array(text: &str) -> Result<Vec<serde_json::Value>, AppError> {
+    let trimmed = strip_fence(text);
+    let value: serde_json::Value = serde_json::from_str(&trimmed)
+        .map_err(|_| AppError::message("模型返回的内容不是有效 JSON"))?;
+    value
+        .as_array()
+        .cloned()
+        .ok_or_else(|| AppError::message("模型返回的内容不是 JSON 数组"))
+}
+
+fn strip_fence(text: &str) -> String {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let rest = rest.trim_start_matches("json").trim();
+        rest.strip_suffix("```").unwrap_or(rest).trim().to_string()
+    } else {
+        trimmed.to_string()
     }
 }
 
