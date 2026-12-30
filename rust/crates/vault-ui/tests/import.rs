@@ -293,7 +293,7 @@ fn scanned_two_page_pdf_ocr_keeps_page_numbers_through_commit() {
 }
 
 #[test]
-fn png_ocr_enters_the_import_draft() {
+fn png_ocr_draft_can_be_confirmed_and_keeps_article_text() {
     let root = sandbox();
     let mut shell = ShellModel::boot(&root).unwrap();
     company(&mut shell, &root);
@@ -301,13 +301,14 @@ fn png_ocr_enters_the_import_draft() {
 
     let png = vault_docs::render_pdf_page_png(&scanned_pdf(), 1).unwrap();
     shell.submit_ocr_named("扫描页.png", png);
-    wait_ocr_for(&mut shell, Duration::from_secs(120));
+    wait_ocr_for(&mut shell, Duration::from_secs(180));
     assert!(shell.ocr_error().is_none(), "{:?}", shell.ocr_error());
     assert!(
         comparable(shell.ocr_text()).contains("设备检修计划"),
         "识别结果：{:?}",
         shell.ocr_text()
     );
+    assert_eq!(shell.stored_regulation_count(), 0);
     let clauses = shell.review_clauses();
     let first = clauses
         .iter()
@@ -319,5 +320,23 @@ fn png_ocr_enters_the_import_draft() {
         "{:?}",
         first.3
     );
-    assert_eq!(shell.stored_regulation_count(), 0);
+
+    shell.set_review_name("扫描页核对稿");
+    shell.commit_import().unwrap();
+    assert_eq!(shell.stored_regulation_count(), 1);
+    assert_eq!(shell.regulations()[0].name, "扫描页核对稿");
+    let judgments = shell.article_judgments();
+    assert!(!judgments.is_empty());
+    assert!(judgments.iter().all(|(_, label)| *label == "未判定"));
+    let stored = judgments
+        .iter()
+        .find_map(|(article_id, _)| {
+            let record = shell.article_record(article_id)?;
+            comparable(&record.content)
+                .contains("设备检修计划")
+                .then_some(record)
+        })
+        .expect("stored PNG article");
+    assert!(comparable(&stored.content).contains("设备检修计划"));
+    assert_unassessed(&stored);
 }

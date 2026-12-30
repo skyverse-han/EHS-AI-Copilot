@@ -14,9 +14,9 @@ use vault_compliance::{
 };
 use vault_docs::{
     default_ocr_dir, draft_from_ocr_text, parse_document_import_bytes,
-    parse_document_import_with_ocr, DocumentDraft, DocumentError, DocumentImportParseResult,
-    DocumentStore, DraftClause, DraftMetadata, FileType, ImportJob, ImportStatus, OcrError,
-    OcrGate, PageRecognizer, ParsedCheckpoint, SourceAnchor, TesseractCli,
+    parse_document_import_with_ocr, parse_png_import_bytes, DocumentDraft, DocumentError,
+    DocumentImportParseResult, DocumentStore, DraftClause, DraftMetadata, FileType, ImportJob,
+    ImportStatus, OcrError, OcrGate, PageRecognizer, ParsedCheckpoint, SourceAnchor, TesseractCli,
     DOCUMENT_IMPORT_PARSER_VERSION, PARSED_DOCUMENT_CHECKPOINT_STAGE,
 };
 use vault_session::AppError;
@@ -73,6 +73,7 @@ pub(crate) struct SourceBlock {
 struct OcrWait {
     id: String,
     file_name: String,
+    bytes: Vec<u8>,
     snapshot: SessionSnapshot,
     rx: Receiver<Result<String, OcrError>>,
 }
@@ -456,13 +457,15 @@ impl ShellModel {
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let job_id = id.clone();
+        let png = bytes.clone();
         std::thread::spawn(move || {
-            let result = gate.recognize(&job_id, &bytes, None);
+            let result = gate.recognize(&job_id, &png, None);
             let _ = tx.send(result);
         });
         self.imports.waits.push(OcrWait {
             id,
             file_name: file_name.to_string(),
+            bytes,
             snapshot,
             rx,
         });
@@ -484,7 +487,15 @@ impl ShellModel {
                             self.imports.ocr_text = text.clone();
                             self.imports.ocr_error = None;
                             match draft_from_ocr_text(&wait.file_name, &text) {
-                                Ok(parsed) => self.apply_ocr_draft(&wait.file_name, parsed),
+                                Ok(parsed) => {
+                                    if let Err(error) = self.persist_ocr_draft(
+                                        &wait.file_name,
+                                        &wait.bytes,
+                                        parsed,
+                                    ) {
+                                        self.imports.ocr_error = Some(error.message);
+                                    }
+                                }
                                 Err(error) => {
                                     self.imports.ocr_error = Some(error.to_string());
                                 }
@@ -902,21 +913,70 @@ impl ShellModel {
         file_name: &str,
         bytes: &[u8],
     ) -> Result<DocumentImportParseResult, vault_docs::ParseError> {
-        if file_name.to_lowercase().ends_with(".pdf") {
+        let lower = file_name.to_lowercase();
+        if lower.ends_with(".pdf") {
             parse_document_import_with_ocr(file_name, bytes, None, self.imports.ocr.gate.as_ref())
+        } else if lower.ends_with(".png") {
+            parse_png_import_bytes(file_name, bytes, None, self.imports.ocr.gate.as_ref())
         } else {
             parse_document_import_bytes(file_name, bytes, None)
         }
     }
 
-    fn apply_ocr_draft(&mut self, file_name: &str, parsed: DocumentImportParseResult) {
-        self.imports.normalized_text = parsed.checkpoint.normalized_text.clone();
-        let value = checkpoint_json(&parsed.checkpoint);
-        self.imports.blocks = blocks_from_checkpoint(&value, &self.imports.normalized_text);
-        self.imports.editor = Some(editor_from_draft(file_name, parsed.draft));
-        self.imports.show_review = true;
-        self.imports.open = true;
+    fn persist_ocr_draft(
+        &mut self,
+        file_name: &str,
+        bytes: &[u8],
+        parsed: DocumentImportParseResult,
+    ) -> Result<(), AppError> {
+        self.imports.snapshot = Some(self.capture_session());
+        self.ensure_import_store()?;
+        let company_id = self.company_key()?;
+        let begun = {
+            let store = self.store_mut()?;
+            store.begin(&company_id, file_name, bytes)
+        };
+        let job = match begun {
+            Ok(job) => job,
+            Err(error) => return Err(self.fail_doc(error)),
+        };
+        if matches!(
+            job.status,
+            ImportStatus::Pending | ImportStatus::Parsing | ImportStatus::Interrupted
+        ) {
+            {
+                let store = self.store_mut()?;
+                if let Err(error) =
+                    store.update_progress(&company_id, &job.id, job.attempt, 0.2, Some("parsing"))
+                {
+                    return Err(self.fail_doc(error));
+                }
+            }
+            let value = checkpoint_json(&parsed.checkpoint);
+            {
+                let store = self.store_mut()?;
+                if let Err(error) = store.save_checkpoint(
+                    &company_id,
+                    &job.id,
+                    job.attempt,
+                    PARSED_DOCUMENT_CHECKPOINT_STAGE,
+                    Some(value),
+                    true,
+                ) {
+                    return Err(self.fail_doc(error));
+                }
+                if let Err(error) =
+                    store.save_draft(&company_id, &job.id, job.attempt, parsed.draft)
+                {
+                    return Err(self.fail_doc(error));
+                }
+            }
+        }
+        self.refresh_import_jobs()?;
+        self.open_job(&job.id)?;
         self.imports.notice = Some("PNG 识别结果已进入核对稿。".into());
+        self.imports.open = true;
+        Ok(())
     }
 
     fn load_checkpoint(&mut self, job: &ImportJob) {
@@ -965,7 +1025,7 @@ impl ShellModel {
         draft: &DocumentDraft,
     ) -> Result<(), AppError> {
         let file_type = match file_type {
-            FileType::Pdf => "pdf",
+            FileType::Pdf | FileType::Png => "pdf",
             FileType::Docx => "docx",
         };
         let regulation = ComplianceFile {
@@ -1055,40 +1115,6 @@ impl ReviewEditor {
             parser_version: self.parser_version.clone(),
             warnings: self.warnings.clone(),
         }
-    }
-}
-
-fn editor_from_draft(file_name: &str, draft: DocumentDraft) -> ReviewEditor {
-    let active_id = draft.clauses.first().map(|clause| clause.id.clone());
-    ReviewEditor {
-        job_id: format!("png-ocr:{file_name}"),
-        attempt: 1,
-        file_name: file_name.to_string(),
-        regulation_name: draft.metadata.regulation_name,
-        publish_org: draft.metadata.publish_org.unwrap_or_default(),
-        publish_date: draft.metadata.publish_date.unwrap_or_default(),
-        effective_date: draft.metadata.effective_date.unwrap_or_default(),
-        source_url: draft.metadata.source_url.unwrap_or_default(),
-        parser_version: if draft.parser_version.is_empty() {
-            DOCUMENT_IMPORT_PARSER_VERSION.to_string()
-        } else {
-            draft.parser_version
-        },
-        warnings: draft.warnings,
-        clauses: draft
-            .clauses
-            .into_iter()
-            .map(|clause| ReviewClause {
-                id: clause.id,
-                article_number: clause.article_number,
-                title: clause.title.unwrap_or_default(),
-                content: clause.content,
-                anchor: clause.source_anchor,
-            })
-            .collect(),
-        active_id,
-        selected: Vec::new(),
-        show_source: false,
     }
 }
 
