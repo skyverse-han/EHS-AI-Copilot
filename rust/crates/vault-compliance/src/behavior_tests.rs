@@ -14,8 +14,14 @@ use crate::embedding::EmbeddingModel;
 use crate::evidence::{add_article_evidence, NewArticleEvidence};
 use crate::keyword_ranking::rank_by_keyword;
 use crate::reasoning::ReasoningEngine;
-use crate::reasoning_logs::{adopt_reasoning_suggestion, insert_reasoning_log, save_reasoning_log};
-use crate::regulation_files::{insert_regulation_file, RegulationFile};
+use crate::reasoning_generate::{generate_reasoning_suggestion, GenerateReasoningInput};
+use crate::reasoning_logs::{
+    adopt_reasoning_suggestion, get_reasoning_log_by_id, insert_reasoning_log, save_reasoning_log,
+    skip_reasoning_suggestion, update_reasoning_log_action,
+};
+use crate::regulation_files::{
+    delete_regulation_file, insert_regulation_file, RegulationFile,
+};
 use crate::search::{
     parse_search_articles_options, rebuild_article_search_index, refresh_article_search_index,
     search_articles, SearchArticleResult, SearchArticlesOptions,
@@ -1110,4 +1116,275 @@ fn future_schema_is_refused() {
             assert!(error.to_string().contains("拒绝降级"));
         }
     }
+}
+
+struct GenerateFixture {
+    _dir: TempDir,
+    db: VaultDb,
+    target_id: String,
+    source_id: String,
+    evidence_id: String,
+}
+
+impl GenerateFixture {
+    fn new() -> Self {
+        let (dir, db) = open("generate");
+        db.seed_company_profile(&company("company-generate-tests", "生成测试企业"))
+            .unwrap();
+        let mut regulation = file_row("generate-file");
+        regulation.file_name = "消防安全管理规定.pdf".to_string();
+        regulation.regulation_name = "消防安全管理规定".to_string();
+        insert_regulation_file(&db.connection(), &regulation).unwrap();
+        let target_id = Uuid::new_v4().to_string();
+        let source_id = Uuid::new_v4().to_string();
+        insert_article(
+            &db.connection(),
+            &article(
+                &target_id,
+                "generate-file",
+                "第三条",
+                "消防设施检查",
+                "企业应当定期检查消防设施并保存检查记录。",
+                IsCompliant::Unassessed,
+                JudgmentMethod::PendingReview,
+            ),
+        )
+        .unwrap();
+        insert_article(
+            &db.connection(),
+            &article(
+                &source_id,
+                "generate-file",
+                "第八条",
+                "消防设施维护",
+                "消防设施应当定期检查，维护记录应当保存。",
+                IsCompliant::True,
+                JudgmentMethod::Manual,
+            ),
+        )
+        .unwrap();
+        let evidence = add_article_evidence(
+            &db,
+            "company-generate-tests",
+            NewArticleEvidence {
+                article_id: &target_id,
+                file_name: "巡检记录.txt",
+                bytes: "巡检发现灭火器压力不足".as_bytes(),
+                note: Some("2026年9月巡检发现一处灭火器压力不足，已登记维修。"),
+                mime_type: None,
+            },
+        )
+        .unwrap();
+        Self {
+            _dir: dir,
+            db,
+            target_id,
+            source_id,
+            evidence_id: evidence.id,
+        }
+    }
+
+    fn local_input(&self) -> GenerateReasoningInput {
+        GenerateReasoningInput {
+            company_id: "company-generate-tests".to_string(),
+            article_id: self.target_id.clone(),
+            api_enabled: false,
+            model_id: None,
+            model_response: None,
+        }
+    }
+}
+
+#[test]
+fn generating_a_local_suggestion_saves_a_log_without_a_compliance_conclusion() {
+    let fixture = GenerateFixture::new();
+    let generated =
+        generate_reasoning_suggestion(&fixture.db.connection(), &fixture.local_input()).unwrap();
+    assert_eq!(generated.conclusion, None);
+    assert_eq!(generated.model_used, "local");
+    assert_eq!(generated.model_id, "keyword-retrieval-v1");
+    assert!(generated.requires_manual_review);
+    assert!(generated
+        .logic_chain
+        .iter()
+        .any(|line| line.contains("文本相关度") && line.contains("仅用于检索")));
+    let stored = get_reasoning_log_by_id(&fixture.db.connection(), &generated.log_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.target_article_id, fixture.target_id);
+    assert_eq!(stored.user_action, None);
+    assert_eq!(stored.conclusion.as_deref(), Some("待人工复核"));
+    let provenance = stored.provenance.unwrap();
+    assert_eq!(provenance["suggestion"]["conclusion"], json!(null));
+    assert_eq!(provenance["citations"][0]["articleId"], fixture.source_id);
+    assert!(provenance["citations"][0]["textScore"].as_i64().unwrap() > 0);
+    let status: String = fixture
+        .db
+        .connection()
+        .query_row(
+            "SELECT assessment_status FROM articles WHERE id = ?",
+            [&fixture.target_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "unassessed");
+}
+
+#[test]
+fn generating_with_a_model_response_saves_an_adoptable_or_overridable_log() {
+    let fixture = GenerateFixture::new();
+    let response = json!({
+        "candidateConclusion": false,
+        "citationArticleIds": [fixture.source_id],
+        "evidenceIds": [fixture.evidence_id],
+        "logicChain": ["企业记录显示巡检发现缺陷，需核对整改闭环。"],
+        "missingInformation": ["需补充维修完成记录。"],
+        "recommendedActions": ["核实维修并留存验收记录。"]
+    })
+    .to_string();
+    let generated = generate_reasoning_suggestion(
+        &fixture.db.connection(),
+        &GenerateReasoningInput {
+            company_id: "company-generate-tests".to_string(),
+            article_id: fixture.target_id.clone(),
+            api_enabled: true,
+            model_id: Some("mock-model".to_string()),
+            model_response: Some(response),
+        },
+    )
+    .unwrap();
+    assert_eq!(generated.conclusion, Some(false));
+    assert_eq!(generated.model_used, "api");
+    let stored = get_reasoning_log_by_id(&fixture.db.connection(), &generated.log_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.user_action, None);
+    assert_eq!(
+        stored.provenance.as_ref().unwrap()["citations"][0]["articleId"],
+        fixture.source_id
+    );
+
+    let adopted = adopt_reasoning_suggestion(
+        fixture.db.connection(),
+        fixture.db.data_path(),
+        &generated.log_id,
+    )
+    .unwrap();
+    assert_eq!(adopted.is_compliant, IsCompliant::False);
+
+    let override_fixture = GenerateFixture::new();
+    let override_response = json!({
+        "candidateConclusion": false,
+        "citationArticleIds": [override_fixture.source_id],
+        "evidenceIds": [override_fixture.evidence_id],
+        "logicChain": ["企业记录显示巡检发现缺陷，需核对整改闭环。"],
+        "missingInformation": [],
+        "recommendedActions": ["核实维修并留存验收记录。"]
+    })
+    .to_string();
+    let pending = generate_reasoning_suggestion(
+        &override_fixture.db.connection(),
+        &GenerateReasoningInput {
+            company_id: "company-generate-tests".to_string(),
+            article_id: override_fixture.target_id.clone(),
+            api_enabled: true,
+            model_id: Some("mock-model".to_string()),
+            model_response: Some(override_response),
+        },
+    )
+    .unwrap();
+    update_reasoning_log_action(
+        &override_fixture.db.connection(),
+        &pending.log_id,
+        "overridden",
+        Some(true),
+        Some("现场已完成维修验收"),
+    )
+    .unwrap();
+    let overridden = get_reasoning_log_by_id(&override_fixture.db.connection(), &pending.log_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(overridden.user_action.as_deref(), Some("overridden"));
+    assert_eq!(overridden.override_value, Some(true));
+    let status: String = override_fixture
+        .db
+        .connection()
+        .query_row(
+            "SELECT assessment_status FROM articles WHERE id = ?",
+            [&override_fixture.target_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "unassessed");
+}
+
+#[test]
+fn skip_reasoning_suggestion_records_skipped_without_changing_the_article() {
+    let fixture = GenerateFixture::new();
+    let generated =
+        generate_reasoning_suggestion(&fixture.db.connection(), &fixture.local_input()).unwrap();
+    skip_reasoning_suggestion(&fixture.db.connection(), &generated.log_id).unwrap();
+    let stored = get_reasoning_log_by_id(&fixture.db.connection(), &generated.log_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.user_action.as_deref(), Some("skipped"));
+    let status: String = fixture
+        .db
+        .connection()
+        .query_row(
+            "SELECT assessment_status FROM articles WHERE id = ?",
+            [&fixture.target_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, "unassessed");
+    let again = skip_reasoning_suggestion(&fixture.db.connection(), &generated.log_id).unwrap_err();
+    assert!(again.to_string().contains("不能重复跳过"), "{again}");
+    let adopt = adopt_reasoning_suggestion(
+        fixture.db.connection(),
+        fixture.db.data_path(),
+        &generated.log_id,
+    )
+    .unwrap_err();
+    assert!(adopt.to_string().contains("已被处理"), "{adopt}");
+}
+
+#[test]
+fn version_history_refuses_regulation_delete_with_the_original_sentence() {
+    let (_dir, db) = open("version-delete");
+    insert_regulation_file(&db.connection(), &file_row("history-old")).unwrap();
+    insert_regulation_file(&db.connection(), &file_row("history-new")).unwrap();
+    insert_article(
+        &db.connection(),
+        &article(
+            "history-old-1",
+            "history-old",
+            "第一条",
+            "旧版",
+            "开展设备检修前，应当切断电源。",
+            IsCompliant::True,
+            JudgmentMethod::Manual,
+        ),
+    )
+    .unwrap();
+    db.connection()
+        .execute(
+            "INSERT INTO regulation_version_members(file_id, series_id, sequence, label)
+             VALUES ('history-old', 'series-history', 1, '2022 版'),
+                    ('history-new', 'series-history', 2, '2026 版')",
+            [],
+        )
+        .unwrap();
+    let error = delete_regulation_file(&db.connection(), "history-old").unwrap_err();
+    assert_eq!(error.to_string(), "该法规已纳入版本历史，不能删除。");
+    assert_eq!(error.code.as_deref(), Some("INVALID_PARAMS"));
+    let kept: i64 = db
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM regulation_files WHERE id = 'history-old'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1);
 }
