@@ -4,7 +4,11 @@ use uuid::Uuid;
 
 use crate::articles::{ArticleIdentificationOptions, ArticleIdentifier};
 use crate::docx::parse_docx_bytes;
-use crate::pdf::{parse_pdf_bytes, AbortFlag, ParseError, ParseResult, SourceTextBlock};
+use crate::ocr::{default_ocr_dir, OcrGate, PageRecognizer, TesseractCli};
+use crate::pdf::{
+    parse_pdf_bytes, parse_pdf_bytes_with_ocr, AbortFlag, ParseError, ParseResult, SourceTextBlock,
+};
+use crate::text::normalize_ocr_page_text;
 use crate::utf16;
 
 pub const DOCUMENT_IMPORT_PARSER_VERSION: &str = "renderer-import-v4";
@@ -206,6 +210,92 @@ pub fn parse_document_import_bytes(
     if let Some(flag) = abort {
         flag.check()?;
     }
+    create_document_import_parse_result(file_name, &parsed, DOCUMENT_IMPORT_PARSER_VERSION)
+}
+
+/// 扫描件 PDF 导入：文本不足的页逐页离线 OCR，草稿保留页码。
+pub fn parse_document_import_with_ocr<R: PageRecognizer>(
+    file_name: &str,
+    bytes: &[u8],
+    abort: Option<&AbortFlag>,
+    gate: &OcrGate<R>,
+) -> Result<DocumentImportParseResult, ParseError> {
+    if let Some(flag) = abort {
+        flag.check()?;
+    }
+    if !file_name.to_lowercase().ends_with(".pdf") {
+        return parse_document_import_bytes(file_name, bytes, abort);
+    }
+    if bytes.is_empty() {
+        return Err(ParseError::Message("文件内容为空".into()));
+    }
+    if bytes.len() > DOCUMENT_ORIGINAL_MAX_BYTES {
+        return Err(ParseError::Message("文件超过 100 MB 限制".into()));
+    }
+    let parsed = parse_pdf_bytes_with_ocr(file_name, bytes, abort, Some(gate))?;
+    if let Some(flag) = abort {
+        flag.check()?;
+    }
+    create_document_import_parse_result(file_name, &parsed, DOCUMENT_IMPORT_PARSER_VERSION)
+}
+
+pub fn parse_document_import_with_offline_ocr(
+    file_name: &str,
+    bytes: &[u8],
+    abort: Option<&AbortFlag>,
+) -> Result<DocumentImportParseResult, ParseError> {
+    let gate = OcrGate::new(TesseractCli::new(default_ocr_dir()));
+    parse_document_import_with_ocr(file_name, bytes, abort, &gate)
+}
+
+/// 把 PNG 离线 OCR 结果收成核对草稿，页码记为第 1 页。
+pub fn parse_png_import_bytes<R: PageRecognizer>(
+    file_name: &str,
+    png: &[u8],
+    abort: Option<&AbortFlag>,
+    gate: &OcrGate<R>,
+) -> Result<DocumentImportParseResult, ParseError> {
+    if let Some(flag) = abort {
+        flag.check()?;
+    }
+    crate::ocr::validate_ocr_image(png).map_err(|error| ParseError::Message(error.message))?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let abort_flag = abort.map(AbortFlag::flag);
+    let text = gate
+        .recognize(&id, png, abort_flag)
+        .map_err(|error| {
+            if error.code == "USER_CANCELED" {
+                ParseError::Abort
+            } else {
+                ParseError::Message(error.message)
+            }
+        })?;
+    if let Some(flag) = abort {
+        flag.check()?;
+    }
+    draft_from_ocr_text(file_name, &text)
+}
+
+pub fn draft_from_ocr_text(
+    file_name: &str,
+    text: &str,
+) -> Result<DocumentImportParseResult, ParseError> {
+    let normalized = normalize_ocr_page_text(text);
+    let parsed = ParseResult {
+        metadata: crate::metadata::extract(&normalized, file_name),
+        is_scanned: Some(true),
+        text: normalized.clone(),
+        source_blocks: if normalized.is_empty() {
+            Vec::new()
+        } else {
+            vec![SourceTextBlock::Pdf {
+                page: 1,
+                text_start: 0,
+                text_end: utf16::len(&normalized),
+            }]
+        },
+        warnings: vec!["第 1 页使用离线 OCR 提取，请对照原文核对识别结果。".into()],
+    };
     create_document_import_parse_result(file_name, &parsed, DOCUMENT_IMPORT_PARSER_VERSION)
 }
 

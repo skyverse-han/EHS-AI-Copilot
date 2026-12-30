@@ -40,6 +40,7 @@ fn invalid(message: impl Into<String>) -> DocumentError {
 pub enum FileType {
     Pdf,
     Docx,
+    Png,
 }
 
 impl FileType {
@@ -47,6 +48,7 @@ impl FileType {
         match self {
             Self::Pdf => ".pdf",
             Self::Docx => ".docx",
+            Self::Png => ".png",
         }
     }
 }
@@ -1112,7 +1114,14 @@ fn document_type(file_name: &str, bytes: &[u8]) -> Result<FileType, DocumentErro
         }
         return Ok(FileType::Docx);
     }
-    Err(invalid("仅支持 PDF 和 DOCX 文件"))
+    if lower.ends_with(".png") {
+        const PNG_SIGNATURE: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        if bytes.len() < PNG_SIGNATURE.len() || &bytes[..PNG_SIGNATURE.len()] != PNG_SIGNATURE {
+            return Err(invalid("PNG 文件签名无效"));
+        }
+        return Ok(FileType::Png);
+    }
+    Err(invalid("仅支持 PDF、DOCX 和 PNG 文件"))
 }
 
 fn validate_draft_shape(draft: &DocumentDraft) -> Result<(), DocumentError> {

@@ -757,6 +757,56 @@ impl MemoryStore {
         ).optional().ok().flatten()
     }
 
+    /// 只返回当前企业许可下的历史分析报告，按创建时间从新到旧。
+    pub fn ai_reports(&self, company_id: &str) -> Result<Vec<AiAnalysisReport>, PermitError> {
+        if company_id.is_empty() {
+            return Err(PermitError::new("请先选择企业"));
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT r.* FROM ai_analysis_reports r JOIN work_permits p ON p.id = r.work_permit_id WHERE p.company_id = ?1 ORDER BY r.created_at DESC",
+            )
+            .map_err(sql_err)?;
+        let rows = stmt
+            .query_map(params![company_id], map_report)
+            .map_err(sql_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    pub fn ai_reports_for_permit(
+        &self,
+        permit_id: &str,
+        company_id: &str,
+    ) -> Result<Vec<AiAnalysisReport>, PermitError> {
+        self.require_permit(permit_id, company_id)?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT r.* FROM ai_analysis_reports r JOIN work_permits p ON p.id = r.work_permit_id WHERE r.work_permit_id = ?1 AND p.company_id = ?2 ORDER BY r.created_at DESC",
+            )
+            .map_err(sql_err)?;
+        let rows = stmt
+            .query_map(params![permit_id, company_id], map_report)
+            .map_err(sql_err)?;
+        Ok(rows.flatten().collect())
+    }
+
+    /// 原 `triggerAiAnalysis`：校验申请 ID 后返回 `FEATURE_UNAVAILABLE`，不改许可状态。
+    pub fn trigger_ai_analysis(
+        &self,
+        permit_id: &str,
+        company_id: &str,
+    ) -> Result<(), PermitError> {
+        if permit_id.trim().is_empty() {
+            return Err(PermitError::invalid_params("作业申请 ID 不能为空"));
+        }
+        self.require_permit(permit_id, company_id)?;
+        Err(PermitError::feature_unavailable(
+            "危险作业 AI 分析功能尚未实现",
+        ))
+    }
+
     pub fn create_zone(&mut self, zone: FactoryZone) -> FactoryZone {
         let _ = self.insert_zone(&zone);
         zone
@@ -764,6 +814,87 @@ impl MemoryStore {
 
     pub fn zones(&self) -> Vec<FactoryZone> {
         self.query_zones()
+    }
+
+    pub fn zone(&self, id: &str) -> Option<FactoryZone> {
+        self.conn
+            .query_row(
+                "SELECT * FROM factory_zones WHERE id = ?1",
+                params![id],
+                map_zone,
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    pub fn update_zone(
+        &mut self,
+        id: &str,
+        updates: ZoneUpdate,
+    ) -> Result<FactoryZone, PermitError> {
+        let now = self.now();
+        let mut zone = self
+            .zone(id)
+            .ok_or_else(|| PermitError::new("区域不存在"))?;
+        if let Some(value) = updates.zone_name {
+            zone.zone_name = value;
+        }
+        if let Some(value) = updates.zone_type {
+            zone.zone_type = empty_to_none(Some(value));
+        }
+        if let Some(value) = updates.parent_zone_id {
+            zone.parent_zone_id = empty_to_none(Some(value));
+        }
+        if let Some(value) = updates.boundary_data {
+            zone.boundary_data = if value.is_null() { None } else { Some(value) };
+        }
+        if let Some(value) = updates.risk_level {
+            zone.risk_level = value;
+        }
+        if let Some(value) = updates.description {
+            zone.description = empty_to_none(Some(value));
+        }
+        zone.updated_at = now;
+        self.save_zone(&zone)?;
+        Ok(zone)
+    }
+
+    pub fn import_image_annotation(
+        &mut self,
+        annotation_json: &str,
+        base_zone_id: Option<&str>,
+    ) -> Result<Vec<FactoryZone>, PermitError> {
+        let annotation = crate::factory_map::parse_image_annotation(annotation_json)?;
+        let drafts = crate::factory_map::convert_image_annotation_to_zones(&annotation, base_zone_id);
+        self.transaction(|store| {
+            let now = store.now();
+            let mut created = Vec::new();
+            for draft in drafts {
+                let zone = FactoryZone {
+                    id: new_id(),
+                    zone_name: draft.zone_name,
+                    zone_type: empty_to_none(Some(draft.zone_type)),
+                    parent_zone_id: draft.parent_zone_id,
+                    boundary_data: draft.boundary_data,
+                    risk_level: draft.risk_level,
+                    description: empty_to_none(Some(draft.description)),
+                    created_at: now,
+                    updated_at: now,
+                };
+                store.insert_zone(&zone)?;
+                created.push(zone);
+            }
+            Ok(created)
+        })
+    }
+
+    pub fn export_factory_map_json(&self) -> String {
+        crate::factory_map::export_factory_zones(&self.zones(), self.now())
+    }
+
+    pub fn write_factory_map(&self, path: &Path) -> Result<(), PermitError> {
+        crate::factory_map::write_factory_map(path, &self.zones(), self.now())
     }
 
     pub fn delete_zone(&mut self, id: &str) -> Result<(), PermitError> {
@@ -854,6 +985,13 @@ impl MemoryStore {
         asset.updated_at = now;
         self.save_equipment(&asset)?;
         Ok(asset)
+    }
+
+    pub fn delete_equipment(&mut self, id: &str) -> Result<(), PermitError> {
+        self.conn
+            .execute("DELETE FROM equipment_assets WHERE id = ?1", params![id])
+            .map_err(sql_err)?;
+        Ok(())
     }
 
     fn present(&self, permit: &WorkPermit) -> WorkPermit {
@@ -1247,6 +1385,14 @@ impl MemoryStore {
         self.conn.execute(
             "INSERT INTO factory_zones (id, zone_name, zone_type, parent_zone_id, boundary_data, risk_level, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![zone.id, zone.zone_name, zone.zone_type, zone.parent_zone_id, json_text(&zone.boundary_data), zone.risk_level, zone.description, zone.created_at, zone.updated_at],
+        ).map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn save_zone(&self, zone: &FactoryZone) -> Result<(), PermitError> {
+        self.conn.execute(
+            "UPDATE factory_zones SET zone_name = ?1, zone_type = ?2, parent_zone_id = ?3, boundary_data = ?4, risk_level = ?5, description = ?6, updated_at = ?7 WHERE id = ?8",
+            params![zone.zone_name, zone.zone_type, zone.parent_zone_id, json_text(&zone.boundary_data), zone.risk_level, zone.description, zone.updated_at, zone.id],
         ).map_err(sql_err)?;
         Ok(())
     }

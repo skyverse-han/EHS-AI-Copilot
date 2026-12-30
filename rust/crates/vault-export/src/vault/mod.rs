@@ -1,10 +1,12 @@
+mod debounce;
 mod markdown;
 mod paths;
 mod sync;
 
+pub use debounce::{schedule_vault_sync, DebouncedVaultSync, VAULT_SYNC_DEBOUNCE};
 pub use markdown::{generate_assessment_markdown, generate_regulation_markdown, VaultArticleRow, VaultFileRow};
 pub use paths::{get_vault_artifact_relative_paths, get_vault_report_relative_path, VaultArtifactPaths};
-pub use sync::{sync_one, SqliteVaultSource, VaultError, VaultSource, VaultSync, VaultSyncContext};
+pub use sync::{sync_one, OwnedSqliteVaultSource, SqliteVaultSource, VaultError, VaultSource, VaultSync, VaultSyncContext};
 
 #[cfg(test)]
 mod tests {

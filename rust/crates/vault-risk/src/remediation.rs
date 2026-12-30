@@ -92,6 +92,97 @@ pub fn list_remediation_order_summaries(
     })
 }
 
+fn parse_calendar_day(value: &str) -> Result<chrono::NaiveDate, AppError> {
+    let date = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .map_err(|_| invalid("日期无效"))?;
+    if date.format("%Y-%m-%d").to_string() != value {
+        return Err(invalid("日期无效"));
+    }
+    Ok(date)
+}
+
+fn format_day(date: chrono::NaiveDate) -> String {
+    date.format("%Y-%m-%d").to_string()
+}
+
+/// 与原整改工作台一致：未关闭、有截止日期、截止日期早于本地日历日。
+pub fn is_remediation_overdue(deadline: &str, status: &str, today: &str) -> bool {
+    status != "closed" && !deadline.is_empty() && deadline < today
+}
+
+fn due_soon_last_day(today: chrono::NaiveDate) -> Result<String, AppError> {
+    today
+        .checked_add_days(chrono::Days::new(7))
+        .map(format_day)
+        .ok_or_else(|| invalid("日期无效"))
+}
+
+fn sort_by_deadline(orders: &mut [RemediationOrderSummary]) {
+    orders.sort_by(|left, right| left.deadline.cmp(&right.deadline));
+}
+
+fn is_due_soon(deadline: &str, status: &str, today: &str, last_day: &str) -> bool {
+    status != "closed" && !deadline.is_empty() && deadline >= today && deadline <= last_day
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemediationQueues {
+    pub all: Vec<RemediationOrderSummary>,
+    pub review: Vec<RemediationOrderSummary>,
+    pub upcoming: Vec<RemediationOrderSummary>,
+    pub overdue: Vec<RemediationOrderSummary>,
+}
+
+pub fn list_remediation_queues(
+    db: &RiskDb,
+    company_id: &str,
+    today: &str,
+) -> Result<RemediationQueues, AppError> {
+    let today_date = parse_calendar_day(today)?;
+    let last_day = due_soon_last_day(today_date)?;
+    let all = list_remediation_order_summaries(db, company_id)?;
+    let mut review = Vec::new();
+    let mut upcoming = Vec::new();
+    let mut overdue = Vec::new();
+    for order in &all {
+        if order.status == "pending_review" {
+            review.push(order.clone());
+        }
+        if order.status == "closed" || order.deadline.is_empty() {
+            continue;
+        }
+        if is_remediation_overdue(&order.deadline, &order.status, today) {
+            overdue.push(order.clone());
+        } else if is_due_soon(&order.deadline, &order.status, today, &last_day) {
+            upcoming.push(order.clone());
+        }
+    }
+    sort_by_deadline(&mut upcoming);
+    sort_by_deadline(&mut overdue);
+    Ok(RemediationQueues {
+        all,
+        review,
+        upcoming,
+        overdue,
+    })
+}
+
+pub fn list_overdue_remediations(
+    db: &RiskDb,
+    company_id: &str,
+    today: &str,
+) -> Result<Vec<RemediationOrderSummary>, AppError> {
+    Ok(list_remediation_queues(db, company_id, today)?.overdue)
+}
+
+pub fn list_due_soon_remediations(
+    db: &RiskDb,
+    company_id: &str,
+    today: &str,
+) -> Result<Vec<RemediationOrderSummary>, AppError> {
+    Ok(list_remediation_queues(db, company_id, today)?.upcoming)
+}
+
 pub fn create_remediation(
     db: &RiskDb,
     company_id: &str,

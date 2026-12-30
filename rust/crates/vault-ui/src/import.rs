@@ -9,14 +9,16 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use vault_compliance::{
-    insert_article, insert_regulation_file, update_regulation_stats, IsCompliant, JudgmentMethod,
-    RegulationArticle, RegulationFile as ComplianceFile,
+    classify_regulation, insert_article, insert_regulation_file, load_classification_categories,
+    update_regulation_stats, IsCompliant, JudgmentMethod, RegulationArticle,
+    RegulationFile as ComplianceFile,
 };
 use vault_docs::{
-    parse_document_import_bytes, DocumentDraft, DocumentError, DocumentStore, DraftClause,
-    DraftMetadata, FileType, ImportJob, ImportStatus, OcrError, OcrGate, PageRecognizer,
-    default_ocr_dir, ParsedCheckpoint, SourceAnchor, TesseractCli, DOCUMENT_IMPORT_PARSER_VERSION,
-    PARSED_DOCUMENT_CHECKPOINT_STAGE,
+    default_ocr_dir, draft_from_ocr_text, parse_document_import_bytes,
+    parse_document_import_with_ocr, parse_png_import_bytes, DocumentDraft, DocumentError,
+    DocumentImportParseResult, DocumentStore, DraftClause, DraftMetadata, FileType, ImportJob,
+    ImportStatus, OcrError, OcrGate, PageRecognizer, ParsedCheckpoint, SourceAnchor, TesseractCli,
+    DOCUMENT_IMPORT_PARSER_VERSION, PARSED_DOCUMENT_CHECKPOINT_STAGE,
 };
 use vault_session::AppError;
 
@@ -71,6 +73,8 @@ pub(crate) struct SourceBlock {
 
 struct OcrWait {
     id: String,
+    file_name: String,
+    bytes: Vec<u8>,
     snapshot: SessionSnapshot,
     rx: Receiver<Result<String, OcrError>>,
 }
@@ -442,6 +446,11 @@ impl ShellModel {
     }
 
     pub fn submit_ocr(&mut self, bytes: Vec<u8>) {
+        self.submit_ocr_named("扫描页.png", bytes);
+    }
+
+    pub fn submit_ocr_named(&mut self, file_name: &str, bytes: Vec<u8>) {
+        self.imports.open = true;
         self.imports.ocr_text.clear();
         self.imports.ocr_error = None;
         let snapshot = self.capture_session();
@@ -449,11 +458,18 @@ impl ShellModel {
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = mpsc::channel();
         let job_id = id.clone();
+        let png = bytes.clone();
         std::thread::spawn(move || {
-            let result = gate.recognize(&job_id, &bytes, None);
+            let result = gate.recognize(&job_id, &png, None);
             let _ = tx.send(result);
         });
-        self.imports.waits.push(OcrWait { id, snapshot, rx });
+        self.imports.waits.push(OcrWait {
+            id,
+            file_name: file_name.to_string(),
+            bytes,
+            snapshot,
+            rx,
+        });
     }
 
     pub fn poll_ocr(&mut self) {
@@ -469,8 +485,22 @@ impl ShellModel {
                     }
                     match result {
                         Ok(text) => {
-                            self.imports.ocr_text = text;
+                            self.imports.ocr_text = text.clone();
                             self.imports.ocr_error = None;
+                            match draft_from_ocr_text(&wait.file_name, &text) {
+                                Ok(parsed) => {
+                                    if let Err(error) = self.persist_ocr_draft(
+                                        &wait.file_name,
+                                        &wait.bytes,
+                                        parsed,
+                                    ) {
+                                        self.imports.ocr_error = Some(error.message);
+                                    }
+                                }
+                                Err(error) => {
+                                    self.imports.ocr_error = Some(error.to_string());
+                                }
+                            }
                         }
                         Err(error) => {
                             self.imports.ocr_error =
@@ -537,8 +567,12 @@ impl ShellModel {
         else {
             return;
         };
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "扫描页.png".into());
         match std::fs::read(&path) {
-            Ok(bytes) => self.submit_ocr(bytes),
+            Ok(bytes) => self.submit_ocr_named(&name, bytes),
             Err(error) => self.imports.ocr_error = Some(format!("无法读取文件：{error}")),
         }
     }
@@ -843,7 +877,7 @@ impl ShellModel {
                 return Err(self.fail_doc(error));
             }
         }
-        match parse_document_import_bytes(file_name, bytes, None) {
+        match self.parse_import_bytes(file_name, bytes) {
             Ok(parsed) => {
                 let value = checkpoint_json(&parsed.checkpoint);
                 let store = self.store_mut()?;
@@ -873,6 +907,77 @@ impl ShellModel {
                 }))
             }
         }
+    }
+
+    fn parse_import_bytes(
+        &self,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<DocumentImportParseResult, vault_docs::ParseError> {
+        let lower = file_name.to_lowercase();
+        if lower.ends_with(".pdf") {
+            parse_document_import_with_ocr(file_name, bytes, None, self.imports.ocr.gate.as_ref())
+        } else if lower.ends_with(".png") {
+            parse_png_import_bytes(file_name, bytes, None, self.imports.ocr.gate.as_ref())
+        } else {
+            parse_document_import_bytes(file_name, bytes, None)
+        }
+    }
+
+    fn persist_ocr_draft(
+        &mut self,
+        file_name: &str,
+        bytes: &[u8],
+        parsed: DocumentImportParseResult,
+    ) -> Result<(), AppError> {
+        self.imports.snapshot = Some(self.capture_session());
+        self.ensure_import_store()?;
+        let company_id = self.company_key()?;
+        let begun = {
+            let store = self.store_mut()?;
+            store.begin(&company_id, file_name, bytes)
+        };
+        let job = match begun {
+            Ok(job) => job,
+            Err(error) => return Err(self.fail_doc(error)),
+        };
+        if matches!(
+            job.status,
+            ImportStatus::Pending | ImportStatus::Parsing | ImportStatus::Interrupted
+        ) {
+            {
+                let store = self.store_mut()?;
+                if let Err(error) =
+                    store.update_progress(&company_id, &job.id, job.attempt, 0.2, Some("parsing"))
+                {
+                    return Err(self.fail_doc(error));
+                }
+            }
+            let value = checkpoint_json(&parsed.checkpoint);
+            {
+                let store = self.store_mut()?;
+                if let Err(error) = store.save_checkpoint(
+                    &company_id,
+                    &job.id,
+                    job.attempt,
+                    PARSED_DOCUMENT_CHECKPOINT_STAGE,
+                    Some(value),
+                    true,
+                ) {
+                    return Err(self.fail_doc(error));
+                }
+                if let Err(error) =
+                    store.save_draft(&company_id, &job.id, job.attempt, parsed.draft)
+                {
+                    return Err(self.fail_doc(error));
+                }
+            }
+        }
+        self.refresh_import_jobs()?;
+        self.open_job(&job.id)?;
+        self.imports.notice = Some("PNG 识别结果已进入核对稿。".into());
+        self.imports.open = true;
+        Ok(())
     }
 
     fn load_checkpoint(&mut self, job: &ImportJob) {
@@ -921,10 +1026,10 @@ impl ShellModel {
         draft: &DocumentDraft,
     ) -> Result<(), AppError> {
         let file_type = match file_type {
-            FileType::Pdf => "pdf",
+            FileType::Pdf | FileType::Png => "pdf",
             FileType::Docx => "docx",
         };
-        let regulation = ComplianceFile {
+        let mut regulation = ComplianceFile {
             id: file_id.to_string(),
             file_name: file_name.to_string(),
             file_type: file_type.to_string(),
@@ -947,6 +1052,12 @@ impl ShellModel {
             auto_judged_count: 0,
             manual_judged_count: 0,
         };
+        let classify_text = draft
+            .clauses
+            .iter()
+            .map(|clause| clause.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         self.with_db(|conn| {
             let exists: Option<i64> = conn
                 .query_row(
@@ -958,6 +1069,15 @@ impl ShellModel {
             if exists.is_some() {
                 return Ok(());
             }
+            let categories = load_classification_categories(conn)?;
+            let classified = classify_regulation(
+                &classify_text,
+                &regulation.file_name,
+                &regulation.regulation_name,
+                &categories,
+            );
+            regulation.category_id = classified.category_id.clone();
+            regulation.category_confidence = classified.stored_confidence();
             conn.execute("BEGIN", [])?;
             let inserted = (|| {
                 insert_regulation_file(conn, &regulation)?;

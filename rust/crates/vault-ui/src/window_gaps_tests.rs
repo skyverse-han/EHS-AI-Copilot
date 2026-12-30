@@ -8,6 +8,7 @@ use vault_ai::{
     ApiProviderId, AppSettings, AuthMethod, HttpRequest, HttpResponse, HttpTransport, TransportError,
 };
 use crate::drive_frame;
+use crate::drive_frame_texts;
 use crate::model::ShellModel;
 use crate::risk_desk::RiskStep;
 use crate::{ManualJudgment, Screen};
@@ -202,6 +203,8 @@ fn risk_steps_and_candidates_use_configured_http() {
             r#"["吊装风险","高处坠落"]"#.into(),
             r#"[{"name":"吊装","activityType":"regular"}]"#.into(),
             r#"[{"hazardSource":"吊装坠落","hazardCategory":"energy","accidentType":"物体打击","lecL":1,"lecE":1,"lecC":1}]"#.into(),
+            r#"[{"hierarchy":"engineering","controlLevel":"workshop","content":"设置吊装警戒区","responsibleRole":"现场监护"}]"#.into(),
+            r#"[{"frequency":"daily","controlLevel":"post","content":"检查吊索","standard":"无断丝"}]"#.into(),
             serde_json::json!({
                 "items": [{
                     "hazardSource": "吊装坠落",
@@ -243,6 +246,24 @@ fn risk_steps_and_candidates_use_configured_http() {
         .generate_risk_step_from_model(RiskStep::Evaluation)
         .unwrap();
     assert!(!shell.risk.risks.is_empty());
+    let risk_id = shell.risk.risks[0].id;
+    shell.select_risk(risk_id);
+    shell
+        .generate_risk_step_from_model(RiskStep::Controls)
+        .unwrap();
+    assert!(shell
+        .risk
+        .controls
+        .iter()
+        .any(|item| item.content == "设置吊装警戒区"));
+    shell
+        .generate_risk_step_from_model(RiskStep::Inspections)
+        .unwrap();
+    assert!(shell
+        .risk
+        .inspections
+        .iter()
+        .any(|item| item.content == "检查吊索"));
 
     shell.risk.model_reply.clear();
     assert_eq!(shell.generate_shown_candidates().unwrap(), 1);
@@ -738,5 +759,205 @@ fn english_first_run_and_workbench_translate_primary_labels() {
         "Generate follow-up candidates with the configured model"
     );
     drive_frame(&mut shell, 1100.0, 760.0);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn english_window_paints_translated_headings_and_revision_lines() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "English Gaps Co");
+    let older = shell.create_regulation("合成设备检修规程", None).unwrap();
+    shell
+        .create_article("第一条", "开展设备检修前，应当切断电源。")
+        .unwrap();
+    let newer = shell.create_regulation("合成设备检修规程", None).unwrap();
+    shell
+        .create_article("第一条", "开展设备检修前，应当切断电源并验电。")
+        .unwrap();
+    shell
+        .link_versions(&older, &newer, "2022 版", "2026 版")
+        .unwrap();
+    let changed = shell.version_change_id("changed").unwrap();
+    shell.select_version_change(&changed).unwrap();
+    shell.set_locale(crate::Locale::En);
+    shell.open_versions();
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let versions = shell.painted_version_lines().join("\n");
+    for text in [
+        "Linked regulation version",
+        "Article differences",
+        "Version history",
+        "Review status:",
+    ] {
+        assert!(versions.contains(text), "缺少「{text}」\n{versions}");
+    }
+    assert!(!versions.contains("关联法规版本"), "{versions}");
+    assert!(!versions.contains("条款差异"), "{versions}");
+    assert!(!versions.contains("版本历史"), "{versions}");
+    assert!(!versions.contains("复核状态："), "{versions}");
+
+    shell.open_scope_dialog();
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let scope = shell.painted_scope_lines().join("\n");
+    assert!(scope.contains("Choose regulation basis"), "{scope}");
+    assert!(!scope.contains("选择法规依据"), "{scope}");
+
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+    shell.risk.activity_name = "吊装".into();
+    let activity_id = shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.select_activity(activity_id);
+    shell.risk.hazard_source = "吊装坠落".into();
+    shell.risk.accident_type = "物体打击".into();
+    shell.risk.lec_l = "1".into();
+    shell.risk.lec_e = "1".into();
+    shell.risk.lec_c = "1".into();
+    shell.save_lec_risk().unwrap();
+    shell.risk.inspection_content = "检查吊索".into();
+    shell.risk.inspection_standard = "无断丝".into();
+    shell.save_inspection_form().unwrap();
+    shell.risk.inspector = "张三".into();
+    shell.risk.inspection_result = "issue".into();
+    shell.risk.inspection_note = "吊索断丝".into();
+    shell.record_risk_inspection().unwrap();
+    shell.risk.rem_title = "更换吊索".into();
+    shell.risk.rem_description = "发现吊索断丝".into();
+    shell.risk.rem_person = "李四".into();
+    shell.risk.rem_deadline = "2026-12-31".into();
+    shell.risk.rem_plan = "更换并复查".into();
+    shell.risk.rem_actor = "王五".into();
+    shell.open_remediation_dialog();
+    shell.create_inspection_remediation().unwrap();
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let risk = shell.painted_risk_lines().join("\n");
+    assert!(risk.contains("revision"), "{risk}");
+    assert!(!risk.contains("修订"), "{risk}");
+
+    shell.open_permit_module();
+    shell.ensure_permit_loaded();
+    shell.permits.work_type_id = "wt-hot-work".into();
+    shell.permits.work_location = "一车间".into();
+    shell.permits.work_start = "1910000000000".into();
+    shell.permits.work_end = "1910003600000".into();
+    shell.permits.work_content = "管道动火".into();
+    shell.permits.applicant_name = "甲".into();
+    let permit_id = shell.create_permit_from_form().unwrap();
+    shell.select_permit(&permit_id).unwrap();
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let permit = shell.painted_permit_lines().join("\n");
+    assert!(permit.contains("revision"), "{permit}");
+    assert!(!permit.contains("修订"), "{permit}");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn followup_candidates_use_loopback_http_without_privacy_fields() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    shell.form.contact_person = "机密联系人".into();
+    shell.form.contact_email = "secret-privacy@example.com".into();
+    company(&mut shell, &root, "隐私隔离企业");
+    shell.create_regulation("吊装安全规程", None).unwrap();
+    shell
+        .create_article("第一条", "吊装作业应当设置警戒区域并检查吊索。")
+        .unwrap();
+    let transport = enable_model(
+        &mut shell,
+        vec![serde_json::json!({
+            "items": [{
+                "hierarchy": "engineering",
+                "controlLevel": "workshop",
+                "content": "设置吊装警戒区",
+                "responsibleRole": "现场监护",
+                "verification": "核实现场警戒",
+                "citations": ["R1"]
+            }]
+        })
+        .to_string()],
+    );
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+    shell.risk.activity_name = "吊装".into();
+    let activity_id = shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.select_activity(activity_id);
+    shell.risk.hazard_source = "吊装坠落".into();
+    shell.risk.accident_type = "物体打击".into();
+    shell.risk.lec_l = "1".into();
+    shell.risk.lec_e = "1".into();
+    shell.risk.lec_c = "1".into();
+    let risk_id = shell.save_lec_risk().unwrap();
+    shell.select_risk(risk_id);
+    shell.set_risk_step(RiskStep::Controls);
+    let before = shell.risk.controls.len();
+    shell.risk.model_reply.clear();
+    assert_eq!(shell.generate_shown_followups().unwrap(), 1);
+    assert_eq!(shell.risk.controls.len(), before);
+    let prompts = transport.prompts.lock().unwrap().clone();
+    assert_eq!(prompts.len(), 1);
+    let prompt = &prompts[0];
+    for secret in [
+        "隐私隔离企业",
+        "机密联系人",
+        "secret-privacy@example.com",
+        root.to_string_lossy().as_ref(),
+    ] {
+        assert!(
+            !prompt.contains(secret),
+            "提示词含有企业隐私字段 {secret}\n{prompt}"
+        );
+    }
+    let adopted = shell.adopt_selected_followup().unwrap();
+    assert!(shell
+        .risk
+        .controls
+        .iter()
+        .any(|control| control.id == adopted && control.content == "设置吊装警戒区"));
+    let conn = rusqlite::Connection::open(
+        PathBuf::from(shell.active_company().unwrap().data_path).join("compliance-vault.db"),
+    )
+    .unwrap();
+    let audits: i64 = conn
+        .query_row("SELECT COUNT(*) FROM risk_followup_adoptions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(audits, 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn default_width_keeps_english_unassessed_and_followup_model_visible() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "宽度企业");
+    let file_id = shell.create_regulation("宽度法规", None).unwrap();
+    shell.select_file(&file_id).unwrap();
+    shell.create_article("第一条", "宽度断言条文").unwrap();
+    let texts = drive_frame_texts(&mut shell, 1100.0, 760.0).join("\n");
+    assert!(texts.contains("English"), "{texts}");
+    assert!(texts.contains("未判定"), "{texts}");
+
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+    shell.risk.activity_name = "吊装".into();
+    let activity_id = shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.select_activity(activity_id);
+    shell.risk.hazard_source = "吊装坠落".into();
+    shell.risk.accident_type = "物体打击".into();
+    shell.risk.lec_l = "1".into();
+    shell.risk.lec_e = "1".into();
+    shell.risk.lec_c = "1".into();
+    let risk_id = shell.save_lec_risk().unwrap();
+    shell.select_risk(risk_id);
+    shell.set_risk_step(RiskStep::Controls);
+    let risk_texts = drive_frame_texts(&mut shell, 1100.0, 760.0).join("\n");
+    assert!(
+        risk_texts.contains("用已配置模型生成后续候选"),
+        "{risk_texts}"
+    );
     let _ = fs::remove_dir_all(root);
 }

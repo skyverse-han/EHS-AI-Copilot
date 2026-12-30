@@ -1072,6 +1072,149 @@ fn legacy_approval_bridge_functions_are_not_in_the_library() {
 }
 
 #[test]
+fn draft_and_rejected_permits_can_update_location_and_content() {
+    let mut fx = fixture("test-company-a");
+    let draft = fx.permit();
+    let saved = fx
+        .store
+        .update_work_permit(
+            &fx.permit_id,
+            &fx.company,
+            WorkPermitUpdate {
+                expected_revision: draft.revision,
+                work_location: Some("测试车间一号区".into()),
+                work_content: Some("更换设备防护件".into()),
+                ..WorkPermitUpdate::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.work_location, "测试车间一号区");
+    assert_eq!(saved.work_content, "更换设备防护件");
+    assert_eq!(saved.status, WorkPermitStatus::Draft);
+    assert_eq!(saved.revision, draft.revision + 1);
+    assert_eq!(saved.events, draft.events);
+
+    fx.qualify();
+    let submitted = fx
+        .change(WorkPermitAction::Submit, None, "甲", "申请作业审核")
+        .unwrap();
+    assert!(fx
+        .store
+        .update_work_permit(
+            &fx.permit_id,
+            &fx.company,
+            WorkPermitUpdate {
+                expected_revision: submitted.revision,
+                work_content: Some("冻结后写入".into()),
+                ..WorkPermitUpdate::default()
+            },
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("草稿"));
+    let rejected = fx
+        .change(WorkPermitAction::Reject, None, "审核人甲", "明确隔离范围")
+        .unwrap();
+    let revised = fx
+        .store
+        .update_work_permit(
+            &fx.permit_id,
+            &fx.company,
+            WorkPermitUpdate {
+                expected_revision: rejected.revision,
+                work_location: Some("东侧隔离区".into()),
+                work_content: Some("更换设备防护件并确认东侧隔离".into()),
+                ..WorkPermitUpdate::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(revised.status, WorkPermitStatus::Rejected);
+    assert_eq!(revised.work_location, "东侧隔离区");
+    assert_eq!(revised.work_content, "更换设备防护件并确认东侧隔离");
+}
+
+#[test]
+fn ai_reports_stay_in_the_current_company_and_trigger_stays_unavailable() {
+    let mut fx = fixture("test-company-a");
+    let report = fx
+        .store
+        .save_ai_report(
+            "test-company-a",
+            NewAiReport {
+                work_permit_id: fx.permit_id.clone(),
+                report_type: ReportType::Gsa,
+                weather_analysis: Some(json!({"impact": "low"})),
+                cross_work_analysis: Some(json!({"overlap": false})),
+                personnel_analysis: Some(json!({"qualified": true})),
+                equipment_analysis: Some(json!({"ready": true})),
+                overall_risk_score: 2.5,
+                risk_level: "medium".into(),
+                report_content: "历史报告正文".into(),
+                recommendations: vec!["保持隔离".into()],
+                ai_model_used: Some("local".into()),
+                analysis_duration: Some(12),
+            },
+        )
+        .unwrap();
+    let listed = fx.store.ai_reports("test-company-a").unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, report.id);
+    assert_eq!(listed[0].report_content, "历史报告正文");
+    assert_eq!(listed[0].overall_risk_score, 2.5);
+    assert_eq!(
+        listed[0].weather_analysis.as_ref().unwrap()["impact"],
+        "low"
+    );
+    assert_eq!(
+        fx.store
+            .ai_reports_for_permit(&fx.permit_id, "test-company-a")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(fx.store.ai_reports("test-company-b").unwrap().is_empty());
+    assert!(fx.store.ai_report(&report.id, "test-company-b").is_none());
+    assert!(fx
+        .store
+        .ai_reports_for_permit(&fx.permit_id, "test-company-b")
+        .unwrap_err()
+        .to_string()
+        .contains("当前企业"));
+
+    let before = fx.permit();
+    let unavailable = fx
+        .store
+        .trigger_ai_analysis(&fx.permit_id, "test-company-a")
+        .unwrap_err();
+    assert_eq!(unavailable.code(), Some("FEATURE_UNAVAILABLE"));
+    assert_eq!(unavailable.to_string(), "危险作业 AI 分析功能尚未实现");
+    assert_eq!(fx.permit(), before);
+    assert_eq!(fx.permit().status, WorkPermitStatus::Draft);
+    assert_eq!(
+        fx.store
+            .trigger_ai_analysis("  ", "test-company-a")
+            .unwrap_err()
+            .code(),
+        Some("INVALID_PARAMS")
+    );
+}
+
+#[test]
+fn opening_the_permit_store_does_not_write_schema_version_13() {
+    let dir = std::env::temp_dir().join(format!("vault-permits-schema-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("permits.db");
+    let _store = MemoryStore::open(&path).unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let version: Result<String, _> = conn.query_row(
+        "SELECT value FROM settings WHERE key = 'schema_version'",
+        [],
+        |row| row.get(0),
+    );
+    assert!(version.is_err());
+}
+
+#[test]
 fn sqlite_file_reopen_keeps_the_permit_and_standard_types() {
     let dir = std::env::temp_dir().join(format!("vault-permits-db-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

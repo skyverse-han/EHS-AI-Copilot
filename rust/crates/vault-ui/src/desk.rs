@@ -8,15 +8,17 @@ use rusqlite::OptionalExtension;
 use vault_compliance::batch_insert_articles;
 use vault_compliance::ReasoningEngine;
 use vault_compliance::{
-    add_article_evidence, batch_update_article_status, default_model_path,
-    delete_article_evidence, delete_regulation_files, get_articles_by_regulation_id,
-    get_reasoning_logs_by_article, insert_article, insert_regulation_file, list_article_evidence,
-    rank_by_keyword, search_articles, update_article_content, update_article_non_compliance,
-    update_article_note, update_article_status, update_reasoning_log_action, update_regulation_file,
-    update_regulation_stats,
-    EmbeddingModel, IsCompliant, JudgmentMethod, NewArticleEvidence, NonComplianceDetail,
+    add_article_evidence, batch_update_article_status, classify_regulation, default_model_path,
+    delete_article_evidence, delete_regulation_files, generate_reasoning_suggestion,
+    get_articles_by_regulation_id, get_reasoning_logs_by_article, insert_article,
+    insert_regulation_file, list_article_evidence, load_classification_categories, rank_by_keyword,
+    search_articles, skip_reasoning_suggestion, update_article_content,
+    update_article_non_compliance, update_article_note, update_article_status,
+    update_reasoning_log_action, update_regulation_file, update_regulation_stats, EmbeddingModel,
+    GenerateReasoningInput, IsCompliant, JudgmentMethod, NewArticleEvidence, NonComplianceDetail,
     RegulationArticle, RegulationFile, RegulationMetadataUpdate, SearchArticlesOptions,
 };
+use vault_risk::{create_remediation, parse_create_remediation, RiskDb};
 use vault_session::AppError;
 
 use crate::model::{SessionSnapshot, ShellModel};
@@ -185,6 +187,14 @@ pub(crate) struct ComplianceDesk {
     pub note_edit: String,
     pub evidence: Vec<vault_compliance::ArticleEvidence>,
     pub evidence_note: String,
+    pub article_remediation_open: bool,
+    pub article_rem_source_id: String,
+    pub article_rem_title: String,
+    pub article_rem_description: String,
+    pub article_rem_person: String,
+    pub article_rem_deadline: String,
+    pub article_rem_plan: String,
+    pub article_rem_actor: String,
 }
 
 impl Default for ComplianceDesk {
@@ -232,6 +242,14 @@ impl Default for ComplianceDesk {
             note_edit: String::new(),
             evidence: Vec::new(),
             evidence_note: String::new(),
+            article_remediation_open: false,
+            article_rem_source_id: String::new(),
+            article_rem_title: String::new(),
+            article_rem_description: String::new(),
+            article_rem_person: String::new(),
+            article_rem_deadline: String::new(),
+            article_rem_plan: String::new(),
+            article_rem_actor: String::new(),
         }
     }
 }
@@ -266,8 +284,10 @@ impl ShellModel {
                 embedding_reason: embedding.1,
                 ..ComplianceDesk::default()
             };
+            self.release_vault_sync();
             return;
         }
+        self.ensure_vault_sync();
         if let Err(error) = self.reload_compliance() {
             self.error = Some(error.message);
             self.desk.loaded_for = company_id;
@@ -332,36 +352,17 @@ impl ShellModel {
         if name.is_empty() {
             return Err(self.fail("请填写法规名称"));
         }
-        let category_id = category_id
+        let picked = category_id
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let id = uuid::Uuid::new_v4().to_string();
-        let file = RegulationFile {
-            id: id.clone(),
-            file_name: format!("{name}.docx"),
-            file_type: "docx".to_string(),
-            upload_time: now_ms(),
-            vault_file_path: None,
-            regulation_name: name.to_string(),
-            publish_org: None,
-            publish_date: None,
-            effective_date: None,
-            source_url: None,
-            article_count: 0,
-            category_id: category_id.clone(),
-            category_confidence: None,
-            category_manually_set: category_id.is_some(),
-            compliance_rate: 0.0,
-            compliant_count: 0,
-            non_compliant_count: 0,
-            not_applicable_count: 0,
-            unjudged_count: 0,
-            auto_judged_count: 0,
-            manual_judged_count: 0,
-        };
+        let file_name = format!("{name}.docx");
+        let regulation_name = name.to_string();
         self.with_db(|conn| {
-            if let Some(category) = &category_id {
+            let (category_id, category_confidence, category_manually_set) = if let Some(category) =
+                &picked
+            {
                 let found: Option<i64> = conn
                     .query_row("SELECT 1 FROM categories WHERE id = ?", [category], |row| {
                         row.get(0)
@@ -370,7 +371,40 @@ impl ShellModel {
                 if found.is_none() {
                     return Err(vault_compliance::ComplianceError::new("分类不存在"));
                 }
-            }
+                (Some(category.clone()), None, true)
+            } else {
+                let categories = load_classification_categories(conn)?;
+                let classified =
+                    classify_regulation(&regulation_name, &file_name, &regulation_name, &categories);
+                (
+                    classified.category_id.clone(),
+                    classified.stored_confidence(),
+                    false,
+                )
+            };
+            let file = RegulationFile {
+                id: id.clone(),
+                file_name: file_name.clone(),
+                file_type: "docx".to_string(),
+                upload_time: now_ms(),
+                vault_file_path: None,
+                regulation_name: regulation_name.clone(),
+                publish_org: None,
+                publish_date: None,
+                effective_date: None,
+                source_url: None,
+                article_count: 0,
+                category_id,
+                category_confidence,
+                category_manually_set,
+                compliance_rate: 0.0,
+                compliant_count: 0,
+                non_compliant_count: 0,
+                not_applicable_count: 0,
+                unjudged_count: 0,
+                auto_judged_count: 0,
+                manual_judged_count: 0,
+            };
             insert_regulation_file(conn, &file)?;
             update_regulation_stats(conn, &file.id)?;
             Ok(())
@@ -461,6 +495,7 @@ impl ShellModel {
         }
         self.desk.draft = None;
         self.write_status(article_id, judgment)?;
+        self.schedule_current_vault_sync();
         self.refresh_keywords()?;
         self.error = None;
         Ok(())
@@ -505,6 +540,7 @@ impl ShellModel {
         self.desk.selected_article_id = Some(article_id);
         self.desk.loaded_for = None;
         self.reload_compliance()?;
+        self.schedule_current_vault_sync();
         self.refresh_keywords()?;
         self.error = None;
         Ok(())
@@ -736,7 +772,10 @@ impl ShellModel {
         if ids.is_empty() {
             return Err(self.fail("请先选择要删除的法规"));
         }
-        self.with_db(|conn| delete_regulation_files(conn, &ids))?;
+        if let Err(error) = self.with_db(|conn| delete_regulation_files(conn, &ids)) {
+            self.error = Some(error.message.clone());
+            return Err(error);
+        }
         let count = ids.len();
         self.desk.selected_file_ids.clear();
         self.desk.selected_file_id = None;
@@ -755,6 +794,7 @@ impl ShellModel {
         self.with_db(|conn| update_article_content(conn, &article_id, &content))?;
         self.desk.loaded_for = None;
         self.reload_compliance()?;
+        self.schedule_current_vault_sync();
         self.refresh_keywords()?;
         self.error = None;
         Ok(())
@@ -794,6 +834,7 @@ impl ShellModel {
         self.desk.selected_article_ids.clear();
         self.desk.loaded_for = None;
         self.reload_compliance()?;
+        self.schedule_current_vault_sync();
         self.refresh_keywords()?;
         self.error = None;
         Ok(updated)
@@ -901,6 +942,169 @@ impl ShellModel {
         self.reload_reasoning_logs()?;
         self.error = None;
         Ok(())
+    }
+
+    pub fn generate_selected_reasoning(&mut self) -> Result<String, AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            return Err(self.fail("请先选择条款"));
+        };
+        let company = self
+            .active_company()
+            .ok_or_else(|| self.fail("请先选择企业"))?;
+        let _ = self.ensure_model_settings();
+        let api_enabled = self.settings.draft.api_enabled;
+        let model_id = {
+            let name = self.settings.draft.api_model.trim();
+            if name.is_empty() {
+                None
+            } else {
+                Some(name.to_string())
+            }
+        };
+        let model_response = if api_enabled {
+            self.complete_configured_model(&reasoning_prompt(&article_id))
+                .ok()
+        } else {
+            None
+        };
+        let generated = self.with_db(|conn| {
+            generate_reasoning_suggestion(
+                conn,
+                &GenerateReasoningInput {
+                    company_id: company.id.clone(),
+                    article_id: article_id.clone(),
+                    api_enabled,
+                    model_id,
+                    model_response,
+                },
+            )
+        })?;
+        self.reload_reasoning_logs()?;
+        self.error = None;
+        Ok(generated.log_id)
+    }
+
+    pub fn skip_selected_reasoning(&mut self, log_id: &str) -> Result<(), AppError> {
+        self.with_db(|conn| skip_reasoning_suggestion(conn, log_id))?;
+        self.reload_reasoning_logs()?;
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn article_remediation_open(&self) -> bool {
+        self.desk.article_remediation_open
+    }
+
+    pub fn open_article_remediation(&mut self) -> Result<(), AppError> {
+        let Some(article_id) = self.desk.selected_article_id.clone() else {
+            return Err(self.fail("请先选择不合规条款"));
+        };
+        let Some(article) = self
+            .desk
+            .articles
+            .iter()
+            .find(|article| article.id == article_id)
+        else {
+            return Err(self.fail("条款不存在"));
+        };
+        if article.judgment != ManualJudgment::NonCompliant {
+            return Err(self.fail("请先选择不合规条款"));
+        }
+        self.desk.article_remediation_open = true;
+        self.desk.article_rem_source_id = article_id;
+        if self.desk.article_rem_title.trim().is_empty() {
+            self.desk.article_rem_title = article.number.clone();
+        }
+        if self.desk.article_rem_description.trim().is_empty() {
+            self.desk.article_rem_description = article
+                .description
+                .clone()
+                .unwrap_or_else(|| article.content.clone());
+        }
+        self.error = None;
+        Ok(())
+    }
+
+    pub fn close_article_remediation(&mut self) {
+        self.clear_article_remediation();
+    }
+
+    pub fn create_article_remediation(&mut self) -> Result<String, AppError> {
+        if !self.desk.article_remediation_open {
+            self.open_article_remediation()?;
+        }
+        let company = self
+            .active_company()
+            .ok_or_else(|| self.fail("请先选择企业"))?;
+        let source_id = self.desk.article_rem_source_id.clone();
+        if source_id.is_empty() {
+            return Err(self.fail("请先选择不合规条款"));
+        }
+        let input = parse_create_remediation(&serde_json::json!({
+            "requestId": uuid::Uuid::new_v4().to_string(),
+            "sourceKind": "article",
+            "sourceId": source_id,
+            "title": self.desk.article_rem_title,
+            "description": self.desk.article_rem_description,
+            "responsiblePerson": self.desk.article_rem_person,
+            "deadline": self.desk.article_rem_deadline,
+            "plan": self.desk.article_rem_plan,
+            "actor": self.desk.article_rem_actor,
+        }))
+        .map_err(|error| self.fail(error.message))?;
+        let db = RiskDb::open(std::path::Path::new(&company.data_path))
+            .map_err(|error| self.fail(error.message))?;
+        let order = create_remediation(&db, &company.id, input, now_ms())
+            .map_err(|error| self.fail(error.message))?;
+        self.clear_article_remediation();
+        self.error = None;
+        Ok(order.id)
+    }
+
+    fn clear_article_remediation(&mut self) {
+        self.desk.article_remediation_open = false;
+        self.desk.article_rem_source_id.clear();
+        self.desk.article_rem_title.clear();
+        self.desk.article_rem_description.clear();
+        self.desk.article_rem_person.clear();
+        self.desk.article_rem_deadline.clear();
+        self.desk.article_rem_plan.clear();
+        self.desk.article_rem_actor.clear();
+    }
+
+    pub(crate) fn ensure_vault_sync(&mut self) {
+        let Some(company) = self.active_company() else {
+            self.release_vault_sync();
+            return;
+        };
+        let path = std::path::PathBuf::from(&company.data_path);
+        let same = self
+            .vault_sync
+            .as_ref()
+            .map(|sync| sync.data_path() == path.as_path())
+            .unwrap_or(false);
+        if same {
+            return;
+        }
+        self.release_vault_sync();
+        self.vault_sync = Some(vault_export::vault::DebouncedVaultSync::open(&path));
+    }
+
+    pub(crate) fn schedule_current_vault_sync(&mut self) {
+        let Some(file_id) = self.desk.selected_file_id.clone() else {
+            return;
+        };
+        self.ensure_vault_sync();
+        if let Some(sync) = &self.vault_sync {
+            let _ = vault_export::vault::schedule_vault_sync(sync, &file_id);
+        }
+    }
+
+    pub(crate) fn release_vault_sync(&mut self) {
+        if let Some(sync) = self.vault_sync.take() {
+            let _ = sync.flush();
+            sync.cancel();
+        }
     }
 
     fn reload_reasoning_logs(&mut self) -> Result<(), AppError> {
@@ -1059,6 +1263,7 @@ impl ShellModel {
         self.desk.selected_file_id = Some(file_id.to_string());
         self.desk.selected_article_id = None;
         self.desk.draft = None;
+        self.clear_article_remediation();
         self.clear_keywords();
         self.desk.articles = self.with_db(|conn| load_articles(conn, Some(file_id)))?;
         self.error = None;
@@ -1193,6 +1398,12 @@ fn embedding_notice() -> (bool, String) {
     let model = EmbeddingModel::new(default_model_path(std::path::Path::new(".")));
     let capability = model.capability();
     (capability.available, capability.reason)
+}
+
+fn reasoning_prompt(article_id: &str) -> String {
+    format!(
+        "Return JSON with candidateConclusion, citationArticleIds, evidenceIds, logicChain, missingInformation, and recommendedActions for article {article_id}."
+    )
 }
 
 fn now_ms() -> i64 {
