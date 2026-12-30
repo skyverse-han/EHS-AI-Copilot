@@ -29,9 +29,10 @@ pub use equipment::{
 pub use error::PermitError;
 pub use factory_map::{
     convert_cad_to_zones, convert_image_annotation_to_zones, create_manual_zone,
-    export_factory_map, guess_zone_type, import_factory_map, parse_cad_file, parse_cad_json,
-    parse_dxf, parse_image_annotation, risk_level_by_type, validate_boundary_data, Bounds,
-    CadParseResult, CadZone, ImageAnnotation, ManualZoneConfig, Point, ZoneDraft,
+    export_factory_map, export_factory_zones, factory_zone_export_value, guess_zone_type,
+    import_factory_map, parse_cad_file, parse_cad_json, parse_dxf, parse_image_annotation,
+    risk_level_by_type, validate_boundary_data, write_factory_map, Bounds, CadParseResult, CadZone,
+    ImageAnnotation, ManualZoneConfig, Point, ZoneDraft,
 };
 pub use input::{parse_create_permit, parse_lifecycle, parse_update_permit};
 pub use model::*;
