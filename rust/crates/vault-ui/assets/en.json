@@ -1859,5 +1859,22 @@
   "临时用电作业": "Temporary power",
   "管理人员": "Manager",
   "作业活动 {}\n风险条目 {}": "Work activities {}\nRisk items {}",
-  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}"
+  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}",
+  "更新活动": "Update activity",
+  "新建活动": "New activity",
+  "评价方法": "Evaluation method",
+  "风险矩阵": "Risk matrix",
+  "可能性": "Likelihood",
+  "严重性": "Severity",
+  "矩阵等级": "Matrix level",
+  "如：可能": "For example: possible",
+  "如：严重": "For example: severe",
+  "如：高": "For example: high",
+  "风险等级": "Risk level",
+  "更新矩阵": "Update matrix",
+  "更新风险等级": "Update risk level",
+  "更新措施": "Update control",
+  "新建措施": "New control",
+  "更新排查项": "Update inspection item",
+  "新建排查项": "New inspection item"
 }

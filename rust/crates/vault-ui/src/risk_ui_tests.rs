@@ -287,3 +287,311 @@ fn candidates_stay_within_six_and_reject_missing_or_unknown_citations() {
     assert_eq!(shell.risk_schema_version().unwrap(), "13");
     let _ = fs::remove_dir_all(root);
 }
+
+fn prepare_confirmed_activity(shell: &mut ShellModel, name: &str) -> i64 {
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+    shell.risk.activity_name = name.into();
+    shell.risk.activity_type = "regular".into();
+    shell.set_risk_step(RiskStep::Activities);
+    let activity_id = shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.select_activity(activity_id);
+    activity_id
+}
+
+fn prepare_lec_risk(shell: &mut ShellModel) -> i64 {
+    shell.risk.hazard_source = "吊装坠落".into();
+    shell.risk.hazard_category = "energy".into();
+    shell.risk.accident_type = "物体打击".into();
+    shell.risk.lec_l = "6".into();
+    shell.risk.lec_e = "3".into();
+    shell.risk.lec_c = "15".into();
+    shell.risk.eval_method = "lec".into();
+    shell.set_risk_step(RiskStep::Evaluation);
+    shell.save_lec_risk().unwrap()
+}
+
+fn day_offset(days: i64) -> String {
+    let today = chrono::Local::now().date_naive();
+    let date = if days >= 0 {
+        today
+            .checked_add_days(chrono::Days::new(days as u64))
+            .unwrap()
+    } else {
+        today
+            .checked_sub_days(chrono::Days::new((-days) as u64))
+            .unwrap()
+    };
+    date.format("%Y-%m-%d").to_string()
+}
+
+#[test]
+fn risk_window_edits_activity_measure_and_inspection_item() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    let activity_id = prepare_confirmed_activity(&mut shell, "吊装");
+    assert_eq!(shell.risk.activities.len(), 1);
+
+    shell.select_activity(activity_id);
+    assert_eq!(shell.risk.activity_name, "吊装");
+    shell.risk.activity_name = "夜间吊装".into();
+    shell.risk.activity_type = "unusual".into();
+    let updated_id = shell.update_selected_activity().unwrap();
+    assert_eq!(updated_id, activity_id);
+    assert_eq!(shell.risk.activities.len(), 1);
+    assert!(shell.risk.activities.iter().any(|activity| {
+        activity.id == activity_id
+            && activity.name == "夜间吊装"
+            && activity.activity_type == "unusual"
+            && activity.status == "confirmed"
+    }));
+
+    let risk_id = prepare_lec_risk(&mut shell);
+    shell.select_risk(risk_id);
+    shell.risk.control_content = "设置吊装警戒区".into();
+    shell.risk.hierarchy = "engineering".into();
+    shell.risk.control_level = "workshop".into();
+    shell.risk.responsible_role = "现场监护".into();
+    shell.set_risk_step(RiskStep::Controls);
+    let control_id = shell.save_control_form().unwrap();
+    assert_eq!(shell.risk.controls.len(), 1);
+
+    shell.select_control(control_id);
+    assert_eq!(shell.risk.control_content, "设置吊装警戒区");
+    shell.risk.control_content = "设置警戒区并专人监护".into();
+    shell.risk.hierarchy = "administrative".into();
+    shell.risk.control_level = "team".into();
+    shell.risk.responsible_role = "班组长".into();
+    let updated_control = shell.update_selected_control().unwrap();
+    assert_eq!(updated_control, control_id);
+    assert_eq!(shell.risk.controls.len(), 1);
+    assert!(shell.risk.controls.iter().any(|control| {
+        control.id == control_id
+            && control.content == "设置警戒区并专人监护"
+            && control.hierarchy == "administrative"
+            && control.control_level == "team"
+            && control.responsible_role.as_deref() == Some("班组长")
+    }));
+
+    shell.risk.inspection_content = "检查吊索".into();
+    shell.risk.inspection_standard = "无断丝".into();
+    shell.risk.frequency = "daily".into();
+    shell.risk.inspection_level = "post".into();
+    shell.set_risk_step(RiskStep::Inspections);
+    let inspection_id = shell.save_inspection_form().unwrap();
+    assert_eq!(shell.risk.inspections.len(), 1);
+
+    shell.select_inspection(inspection_id);
+    assert_eq!(shell.risk.inspection_content, "检查吊索");
+    shell.risk.inspection_content = "检查吊索和吊钩".into();
+    shell.risk.inspection_standard = "无断丝、无裂纹".into();
+    shell.risk.frequency = "weekly".into();
+    shell.risk.inspection_level = "team".into();
+    let updated_inspection = shell.update_selected_inspection().unwrap();
+    assert_eq!(updated_inspection, inspection_id);
+    assert_eq!(shell.risk.inspections.len(), 1);
+    assert!(shell.risk.inspections.iter().any(|item| {
+        item.id == inspection_id
+            && item.content == "检查吊索和吊钩"
+            && item.standard == "无断丝、无裂纹"
+            && item.frequency == "weekly"
+            && item.control_level == "team"
+    }));
+
+    shell.risk.adjust_reason.clear();
+    let missing_reason = shell.update_selected_risk_level().unwrap_err();
+    assert!(missing_reason.message.contains("请填写调整理由"));
+    shell.risk.risk_level_edit = "orange".into();
+    shell.risk.adjust_reason = "现场复核后下调".into();
+    shell.update_selected_risk_level().unwrap();
+    assert_eq!(shell.selected_risk_level(), Some("orange"));
+    assert_eq!(
+        shell
+            .risk
+            .risks
+            .iter()
+            .find(|risk| risk.id == risk_id)
+            .and_then(|risk| risk.adjust_reason.as_deref()),
+        Some("现场复核后下调")
+    );
+
+    shell.set_risk_step(RiskStep::Activities);
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let painted = shell.painted_risk_lines().join("\n");
+    for text in ["保存活动", "更新活动", "新建活动"] {
+        assert!(painted.contains(text), "缺少「{text}」\n{painted}");
+    }
+    assert_eq!(shell.risk_schema_version().unwrap(), "13");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn risk_window_deletes_an_inspection_item() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    prepare_confirmed_activity(&mut shell, "吊装");
+    prepare_lec_risk(&mut shell);
+    shell.set_risk_step(RiskStep::Inspections);
+    shell.risk.inspection_content = "检查吊索".into();
+    shell.risk.inspection_standard = "无断丝".into();
+    let first = shell.save_inspection_form().unwrap();
+    shell.start_new_inspection();
+    shell.risk.inspection_content = "检查吊钩".into();
+    shell.risk.inspection_standard = "无裂纹".into();
+    let second = shell.save_inspection_form().unwrap();
+    assert_eq!(shell.risk.inspections.len(), 2);
+
+    shell.select_inspection(first);
+    shell.delete_selected_inspection().unwrap();
+    assert_eq!(shell.risk.inspections.len(), 1);
+    assert!(shell.risk.inspections.iter().all(|item| item.id != first));
+    assert!(shell
+        .risk
+        .inspections
+        .iter()
+        .any(|item| item.id == second && item.content == "检查吊钩"));
+
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let painted = shell.painted_risk_lines().join("\n");
+    for text in ["更新排查项", "删除排查项"] {
+        assert!(painted.contains(text), "缺少「{text}」\n{painted}");
+    }
+    assert_eq!(shell.risk_schema_version().unwrap(), "13");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn risk_window_edits_an_existing_matrix_evaluation() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    prepare_confirmed_activity(&mut shell, "带电作业");
+    shell.set_risk_step(RiskStep::Evaluation);
+    shell.risk.eval_method = "matrix".into();
+    shell.risk.hazard_source = "触电".into();
+    shell.risk.hazard_category = "energy".into();
+    shell.risk.accident_type = "触电".into();
+    shell.risk.matrix_likelihood = "可能".into();
+    shell.risk.matrix_severity = "严重".into();
+    shell.risk.matrix_level = "高".into();
+    shell.risk.risk_level_edit = "red".into();
+    let risk_id = shell.save_matrix_risk().unwrap();
+    assert_eq!(shell.selected_risk_level(), Some("red"));
+    assert_eq!(
+        shell
+            .risk
+            .risks
+            .iter()
+            .find(|risk| risk.id == risk_id)
+            .map(|risk| risk.eval_method.as_str()),
+        Some("matrix")
+    );
+
+    shell.select_risk(risk_id);
+    assert_eq!(shell.risk.eval_method, "matrix");
+    assert_eq!(shell.risk.matrix_likelihood, "可能");
+    shell.risk.matrix_likelihood = "偶然".into();
+    shell.risk.matrix_severity = "较严重".into();
+    shell.risk.matrix_level = "中".into();
+    shell.risk.risk_level_edit = "orange".into();
+    shell.risk.adjust_reason = "矩阵复核".into();
+    shell.update_selected_matrix().unwrap();
+    let updated = shell
+        .risk
+        .risks
+        .iter()
+        .find(|risk| risk.id == risk_id)
+        .unwrap();
+    assert_eq!(updated.eval_method, "matrix");
+    assert_eq!(updated.matrix_likelihood.as_deref(), Some("偶然"));
+    assert_eq!(updated.matrix_severity.as_deref(), Some("较严重"));
+    assert_eq!(updated.matrix_level.as_deref(), Some("中"));
+    assert_eq!(updated.risk_level, "orange");
+    assert_eq!(updated.adjust_reason.as_deref(), Some("矩阵复核"));
+
+    let lec_id = prepare_lec_risk(&mut shell);
+    shell.select_risk(lec_id);
+    let blocked = shell.update_selected_matrix().unwrap_err();
+    assert!(blocked.message.contains("风险矩阵"));
+
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let painted = shell.painted_risk_lines().join("\n");
+    for text in ["风险矩阵", "更新矩阵", "调整理由"] {
+        assert!(painted.contains(text), "缺少「{text}」\n{painted}");
+    }
+    assert_eq!(shell.risk_schema_version().unwrap(), "13");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn risk_window_lists_overdue_and_due_soon_remediations() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    prepare_confirmed_activity(&mut shell, "吊装");
+    prepare_lec_risk(&mut shell);
+    shell.set_risk_step(RiskStep::Inspections);
+    shell.risk.inspection_content = "检查吊索".into();
+    shell.risk.inspection_standard = "无断丝".into();
+    shell.save_inspection_form().unwrap();
+    shell.risk.inspector = "张三".into();
+    shell.risk.inspection_result = "issue".into();
+    shell.risk.rem_description = "发现吊索断丝".into();
+    shell.risk.rem_person = "李四".into();
+    shell.risk.rem_plan = "更换并复查".into();
+    shell.risk.rem_actor = "王五".into();
+    shell.open_remediation_dialog();
+
+    shell.risk.inspection_note = "吊索断丝，已逾期".into();
+    shell.record_risk_inspection().unwrap();
+    shell.risk.rem_title = "逾期待更换".into();
+    shell.risk.rem_deadline = day_offset(-1);
+    let overdue_id = shell.create_inspection_remediation().unwrap();
+
+    shell.risk.inspection_note = "吊索断丝，即将到期".into();
+    shell.record_risk_inspection().unwrap();
+    shell.risk.rem_title = "三日内复查".into();
+    shell.risk.rem_deadline = day_offset(3);
+    let due_soon_id = shell.create_inspection_remediation().unwrap();
+
+    shell.risk.inspection_note = "吊索断丝，下月处理".into();
+    shell.record_risk_inspection().unwrap();
+    shell.risk.rem_title = "下月再查".into();
+    shell.risk.rem_deadline = day_offset(30);
+    let later_id = shell.create_inspection_remediation().unwrap();
+    assert_ne!(overdue_id, due_soon_id);
+    assert_ne!(due_soon_id, later_id);
+
+    shell.open_remediation_dialog();
+    assert!(shell
+        .risk
+        .overdue_orders
+        .iter()
+        .any(|order| order.id == overdue_id && order.title == "逾期待更换"));
+    assert!(shell
+        .risk
+        .overdue_orders
+        .iter()
+        .all(|order| order.id != due_soon_id && order.id != later_id));
+    assert!(shell
+        .risk
+        .due_soon_orders
+        .iter()
+        .any(|order| order.id == due_soon_id && order.title == "三日内复查"));
+    assert!(shell
+        .risk
+        .due_soon_orders
+        .iter()
+        .all(|order| order.id != overdue_id && order.id != later_id));
+
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let painted = shell.painted_risk_lines().join("\n");
+    for text in ["已逾期", "即将到期"] {
+        assert!(painted.contains(text), "缺少「{text}」\n{painted}");
+    }
+    assert_eq!(shell.risk_schema_version().unwrap(), "13");
+    let _ = fs::remove_dir_all(root);
+}
