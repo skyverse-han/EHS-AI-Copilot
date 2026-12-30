@@ -267,6 +267,24 @@ pub fn update_reasoning_log_action(
     Ok(())
 }
 
+/// 跳过一条尚未处理的推理建议。不改条款判定。
+pub fn skip_reasoning_suggestion(conn: &Connection, log_id: &str) -> Result<()> {
+    let existing: Option<Option<String>> = conn
+        .query_row(
+            "SELECT user_action FROM reasoning_logs WHERE id = ?",
+            [log_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(user_action) = existing else {
+        return Err(ComplianceError::new("推理日志不存在"));
+    };
+    if user_action.is_some() {
+        return Err(ComplianceError::new("该推理日志已被处理，不能重复跳过"));
+    }
+    update_reasoning_log_action(conn, log_id, "skipped", None, None)
+}
+
 struct ValidSuggestion<'a> {
     model_used: &'a str,
     target_article_id: &'a str,

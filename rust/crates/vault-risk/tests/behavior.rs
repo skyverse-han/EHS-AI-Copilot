@@ -1315,3 +1315,50 @@ fn risk_excel_rows_keep_zero_lec_and_drop_other_companies() {
     assert!(build_risk_workbook(&db, "company-a", "company-b", None, "time".into()).is_err());
     let _ = fs::remove_dir_all(root);
 }
+
+#[test]
+fn noncompliant_article_opens_a_remediation_ticket_with_source_kind_article() {
+    let (root, db) = open_db("article-remediation");
+    seed_company(&db, "c1", "企业");
+    seed_article(
+        &db,
+        "article-noncompliant",
+        "f",
+        "第一条",
+        "不合规条款",
+        "未落实消防检查",
+        "测试法规",
+        Some(0),
+        "non_compliant",
+    );
+    seed_article(
+        &db,
+        "article-compliant",
+        "f",
+        "第二条",
+        "合规条款",
+        "已落实消防检查",
+        "测试法规",
+        Some(1),
+        "compliant",
+    );
+    let order = create_remediation(
+        &db,
+        "c1",
+        remediation_input("req-article", "article-noncompliant"),
+        10,
+    )
+    .unwrap();
+    assert_eq!(order.source_kind, "article");
+    assert_eq!(order.source_id, "article-noncompliant");
+    assert_eq!(order.status, "open");
+    let refused = create_remediation(
+        &db,
+        "c1",
+        remediation_input("req-compliant", "article-compliant"),
+        11,
+    )
+    .unwrap_err();
+    assert!(refused.to_string().contains("未判为不合规"), "{refused}");
+    let _ = fs::remove_dir_all(root);
+}

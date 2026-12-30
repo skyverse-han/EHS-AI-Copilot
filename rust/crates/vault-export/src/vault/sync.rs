@@ -108,7 +108,7 @@ impl<S: VaultSource> VaultSync<S> {
     }
 }
 
-fn sync_key(regulation_file_id: &str, context: &VaultSyncContext) -> String {
+pub(crate) fn sync_key(regulation_file_id: &str, context: &VaultSyncContext) -> String {
     format!(
         "{}\0{}\0{}\0{regulation_file_id}",
         context.company_id.as_deref().unwrap_or(""),
@@ -202,7 +202,33 @@ impl VaultSource for SqliteVaultSource<'_> {
     }
 }
 
-fn load_from(conn: &rusqlite::Connection, id: &str) -> Result<Option<(VaultFileRow, Vec<VaultArticleRow>)>, VaultError> {
+/// Opens `{data_path}/compliance-vault.db` on each capture and load so a
+/// debounced write can run after the scheduling connection has been released.
+#[derive(Debug, Clone)]
+pub struct OwnedSqliteVaultSource {
+    pub data_path: PathBuf,
+}
+
+impl VaultSource for OwnedSqliteVaultSource {
+    fn capture(&self) -> Result<VaultSyncContext, VaultError> {
+        let conn = rusqlite::Connection::open_with_flags(
+            self.data_path.join("compliance-vault.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).map_err(|e| VaultError::new(e.to_string()))?;
+        SqliteVaultSource { conn: &conn, data_path: &self.data_path }.capture()
+    }
+
+    fn load(&self, context: &VaultSyncContext, regulation_file_id: &str) -> Result<Option<(VaultFileRow, Vec<VaultArticleRow>)>, VaultError> {
+        let data_path = context.data_path.as_deref().unwrap_or(self.data_path.as_path());
+        let conn = rusqlite::Connection::open_with_flags(
+            data_path.join("compliance-vault.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).map_err(|e| VaultError::new(e.to_string()))?;
+        load_from(&conn, regulation_file_id)
+    }
+}
+
+pub(crate) fn load_from(conn: &rusqlite::Connection, id: &str) -> Result<Option<(VaultFileRow, Vec<VaultArticleRow>)>, VaultError> {
     let file = conn.query_row(
         "SELECT id, file_name, file_type, upload_time, regulation_name, publish_org, publish_date, effective_date FROM regulation_files WHERE id = ?1",
         [id],

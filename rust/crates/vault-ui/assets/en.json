@@ -1936,5 +1936,9 @@
   "更新措施": "Update control",
   "新建措施": "New control",
   "更新排查项": "Update inspection item",
-  "新建排查项": "New inspection item"
+  "新建排查项": "New inspection item",
+  "生成建议": "Generate suggestion",
+  "已跳过": "Skipped",
+  "请先选择不合规条款": "Select a non-compliant article first",
+  "该法规已纳入版本历史，不能删除。": "This regulation is in version history and cannot be deleted."
 }
