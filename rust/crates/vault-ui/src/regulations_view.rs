@@ -85,8 +85,9 @@ fn version_body(
     action: &mut VersionAction,
 ) {
     ScrollArea::vertical().show(ui, |ui| {
-        paint(model, "关联法规版本");
-        ui.heading(RichText::new("关联法规版本").color(palette.text_heading));
+        let linked_heading = model.tr("关联法规版本");
+        paint(model, &linked_heading);
+        ui.heading(RichText::new(linked_heading).color(palette.text_heading));
         if let Some(error) = model.versions.error.clone() {
             paint(model, &error);
             ui.label(RichText::new(error).color(palette.danger));
@@ -230,8 +231,9 @@ fn diff_section(
     changes: &[RegulationVersionChange],
     action: &mut VersionAction,
 ) {
-    paint(model, "条款差异");
-    ui.heading(RichText::new("条款差异").color(palette.text_heading));
+    let diff_heading = model.tr("条款差异");
+    paint(model, &diff_heading);
+    ui.heading(RichText::new(diff_heading).color(palette.text_heading));
     let detail = model.versions.detail.clone();
     if let Some(detail) = &detail {
         let mut added = 0;
@@ -394,7 +396,13 @@ fn diff_section(
         } else if ui.button(crate::i18n::tr(model.locale, "标记已复核")).clicked() {
             *action = VersionAction::Review(ReviewStatus::Reviewed);
         }
-        let status = format!("复核状态：{}", crate::i18n::tr(model.locale, review_label(detail.change.status)));
+        let status = model.trf(
+            "复核状态：{}",
+            &[crate::i18n::tr(
+                model.locale,
+                review_label(detail.change.status),
+            )],
+        );
         paint(model, &status);
         ui.label(RichText::new(status).color(palette.text_muted));
     });
@@ -494,8 +502,9 @@ fn history_section(
             .unwrap_or(0)
     });
     ui.separator();
-    paint(model, "版本历史");
-    ui.heading(RichText::new("版本历史").color(palette.text_heading));
+    let history_heading = model.tr("版本历史");
+    paint(model, &history_heading);
+    ui.heading(RichText::new(history_heading).color(palette.text_heading));
     for file in &series_files {
         let Some(version) = &file.version else {
             continue;
@@ -629,8 +638,9 @@ fn scope_body(
     rows: &[ScopeRow],
     action: &mut ScopeAction,
 ) {
-    paint_scope(model, "选择法规依据");
-    ui.heading(RichText::new("选择法规依据").color(palette.text_heading));
+    let scope_heading = model.tr("选择法规依据");
+    paint_scope(model, &scope_heading);
+    ui.heading(RichText::new(scope_heading).color(palette.text_heading));
     ui.label(
         RichText::new(crate::i18n::tr(model.locale, "按基准日判断每部法规是建议纳入、建议排除，还是日期矛盾需要确认。"))
             .color(palette.text_secondary),

@@ -110,13 +110,43 @@ impl eframe::App for ShellApp {
 
 /// 无窗口跑一帧，用来确认条款表只画出可见行。
 pub fn drive_frame(model: &mut ShellModel, width: f32, height: f32) {
+    let _ = drive_frame_texts(model, width, height);
+}
+
+/// 跑一帧并收集仍落在窗口内的可见文字。
+pub fn drive_frame_texts(model: &mut ShellModel, width: f32, height: f32) -> Vec<String> {
     let ctx = egui::Context::default();
     install_cjk_font(&ctx);
     let mut raw = egui::RawInput::default();
-    raw.screen_rect = Some(egui::Rect::from_min_size(
-        egui::Pos2::ZERO,
-        egui::vec2(width, height),
-    ));
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+    raw.screen_rect = Some(screen);
     raw.predicted_dt = 1.0 / 60.0;
-    let _ = ctx.run(raw, |ctx| view::show(ctx, model));
+    let output = ctx.run(raw, |ctx| view::show(ctx, model));
+    let mut texts = Vec::new();
+    for clipped in output.shapes {
+        collect_visible_text(&clipped.shape, clipped.clip_rect, screen, &mut texts);
+    }
+    texts
+}
+
+fn collect_visible_text(
+    shape: &egui::Shape,
+    clip: egui::Rect,
+    screen: egui::Rect,
+    texts: &mut Vec<String>,
+) {
+    match shape {
+        egui::Shape::Vec(shapes) => {
+            for child in shapes {
+                collect_visible_text(child, clip, screen, texts);
+            }
+        }
+        egui::Shape::Text(text) => {
+            let bounds = text.galley.rect.translate(text.pos.to_vec2());
+            if bounds.intersects(clip) && bounds.intersects(screen) {
+                texts.push(text.galley.text().to_owned());
+            }
+        }
+        _ => {}
+    }
 }

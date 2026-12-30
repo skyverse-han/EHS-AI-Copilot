@@ -145,6 +145,32 @@ fn risk_window_runs_profile_lec_inspection_and_remediation_without_a_model() {
     shell.risk.rem_note = "复查通过".into();
     shell.transition_selected_order("close").unwrap();
     assert_eq!(shell.selected_order_status(), Some("closed"));
+    let closed = shell
+        .risk
+        .orders
+        .iter()
+        .find(|order| order.id == shell.risk.selected_order)
+        .cloned()
+        .expect("closed order");
+    assert_eq!(closed.evidence.len(), 1);
+    let evidence = &closed.evidence[0];
+    let db = vault_risk::RiskDb::open(std::path::Path::new(
+        &shell.active_company().unwrap().data_path,
+    ))
+    .unwrap();
+    let reread = vault_risk::read_remediation_evidence(
+        &db,
+        &shell.active_company().unwrap().id,
+        &evidence.id,
+    )
+    .unwrap();
+    assert_eq!(reread.bytes, "已更换吊索".as_bytes());
+    assert_eq!(reread.sha256, evidence.sha256);
+    assert_eq!(reread.sha256, {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(&reread.bytes);
+        digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+    });
 
     let pdf = root.join("risk.pdf");
     let excel = root.join(vault_risk::RISK_EXCEL_FILENAME);

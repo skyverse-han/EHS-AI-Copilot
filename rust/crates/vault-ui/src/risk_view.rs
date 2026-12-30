@@ -749,7 +749,9 @@ fn controls(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action:
         if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成管控措施")).clicked() {
             *action = Act::GenerateStep;
         }
-        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成后续候选")).clicked() {
+        let followup_model = crate::i18n::tr(model.locale, "用已配置模型生成后续候选");
+        paint(model, &followup_model);
+        if ui.button(followup_model).clicked() {
             model.risk.model_reply.clear();
             *action = Act::GenerateFollowup;
         }
@@ -953,13 +955,15 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
             ui.label(RichText::new(crate::i18n::tr(model.locale, "整改单")).color(palette.text_secondary));
             for order in model.risk.orders.clone() {
                 let selected = model.risk.selected_order == order.id;
-                let text = format!(
+                let text = model.trf(
                     "{} · {} · 修订 {}",
-                    order.title,
-                    crate::i18n::tr(model.locale, order_status_label(&order.status)),
-                    order.revision
+                    &[
+                        order.title.clone(),
+                        crate::i18n::tr(model.locale, order_status_label(&order.status)),
+                        order.revision.to_string(),
+                    ],
                 );
-                paint(model, order_status_label(&order.status));
+                paint(model, &text);
                 if ui.selectable_label(selected, text).clicked() {
                     *action = Act::SelectOrder(order.id.clone());
                 }

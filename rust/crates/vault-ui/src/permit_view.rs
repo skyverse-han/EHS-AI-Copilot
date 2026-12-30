@@ -308,14 +308,16 @@ fn permit_form(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
             palette,
             &format!("{} · {}", permit.permit_number, crate::i18n::tr(model.locale, status_label(permit.status))),
         );
-        ui.label(model.trf(
+        let revision_line = model.trf(
             "{} · {} · 修订 {}",
             &[
                 crate::i18n::tr(model.locale, &permit.work_type_name),
                 permit.work_location.clone(),
                 permit.revision.to_string(),
             ],
-        ));
+        );
+        paint(model, &revision_line);
+        ui.label(revision_line);
         ui.label(&permit.work_content);
         field(ui, model.locale, palette, "操作人", &mut model.permits.actor, "操作人");
         field(ui, model.locale, palette, "说明", &mut model.permits.note, "说明");
