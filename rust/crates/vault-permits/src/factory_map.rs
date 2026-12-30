@@ -4,6 +4,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::error::PermitError;
+use crate::model::FactoryZone;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CadParseResult {
@@ -374,6 +375,32 @@ pub fn export_factory_map(zones: &[Value], now: i64) -> String {
         }
     });
     serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+}
+
+pub fn factory_zone_export_value(zone: &FactoryZone) -> Value {
+    json!({
+        "id": zone.id,
+        "zoneName": zone.zone_name,
+        "zoneType": zone.zone_type,
+        "parentZoneId": zone.parent_zone_id,
+        "boundaryData": zone.boundary_data,
+        "riskLevel": zone.risk_level,
+        "description": zone.description,
+        "createdAt": zone.created_at,
+        "updatedAt": zone.updated_at,
+    })
+}
+
+pub fn export_factory_zones(zones: &[FactoryZone], now: i64) -> String {
+    let values: Vec<Value> = zones.iter().map(factory_zone_export_value).collect();
+    export_factory_map(&values, now)
+}
+
+pub fn write_factory_map(path: &Path, zones: &[FactoryZone], now: i64) -> Result<(), PermitError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).ok();
+    }
+    fs::write(path, export_factory_zones(zones, now)).map_err(|error| PermitError::new(error.to_string()))
 }
 
 pub fn import_factory_map(content: &str) -> Result<Value, PermitError> {
