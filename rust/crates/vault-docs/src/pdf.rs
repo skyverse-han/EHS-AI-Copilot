@@ -92,6 +92,10 @@ impl AbortFlag {
             Ok(())
         }
     }
+
+    pub fn flag(&self) -> &AtomicBool {
+        &self.0
+    }
 }
 
 impl Default for AbortFlag {
@@ -576,167 +580,84 @@ fn merge_line_items(items: &[&PdfTextItem], spaces: &[&PdfTextItem]) -> String {
     text
 }
 
-/// 读取本库写出的未压缩页面，或任何把正文放在 `(...) Tj` 里的简单 PDF。
+/// 读取 PDF 各页文本。压缩流、ToUnicode 和普通法规 PDF 都走这一入口。
 pub fn parse_pdf_bytes(
     file_name: &str,
     bytes: &[u8],
     abort: Option<&AbortFlag>,
 ) -> Result<ParseResult, ParseError> {
+    parse_pdf_bytes_with_ocr(
+        file_name,
+        bytes,
+        abort,
+        None::<&crate::ocr::OcrGate<crate::ocr::TesseractCli>>,
+    )
+}
+
+pub fn parse_pdf_bytes_with_ocr<R: crate::ocr::PageRecognizer>(
+    file_name: &str,
+    bytes: &[u8],
+    abort: Option<&AbortFlag>,
+    gate: Option<&crate::ocr::OcrGate<R>>,
+) -> Result<ParseResult, ParseError> {
     check(abort)?;
     if bytes.len() < 5 || &bytes[..5] != b"%PDF-" {
         return Err(ParseError::Message("文件不是有效的 PDF 格式".into()));
     }
-    let text = extract_simple_pdf_text(bytes);
-    let page = PdfPageInput {
-        items: vec![PdfTextItem {
-            text,
-            transform: [1.0, 0.0, 0.0, 1.0, 0.0, 700.0],
-            width: 10.0,
-            height: 10.0,
-        }],
-        width: 600.0,
-    };
+    let loaded = crate::pdf_bytes::load_pdf_pages(bytes, gate.is_some())?;
+    let pages = loaded
+        .iter()
+        .map(|page| page.input.clone())
+        .collect::<Vec<_>>();
+    let pngs = loaded
+        .iter()
+        .map(|page| page.png.clone())
+        .collect::<Vec<_>>();
+    let abort_flag = abort.map(AbortFlag::flag);
+    let mut ocr = gate.map(|gate| {
+        move |page_number: usize| -> Result<String, ParseError> {
+            if abort.is_some_and(|flag| flag.check().is_err()) {
+                return Err(ParseError::Abort);
+            }
+            let png = pngs
+                .get(page_number.saturating_sub(1))
+                .and_then(|page| page.as_ref())
+                .ok_or_else(|| ParseError::Message("PDF 页面没有可识别的图像".into()))?;
+            let id = format!("pdf-page-{page_number}");
+            gate.recognize(&id, png, abort_flag).map_err(|error| {
+                if error.code == "USER_CANCELED" {
+                    ParseError::Abort
+                } else {
+                    ParseError::Message(error.message)
+                }
+            })
+        }
+    });
     parse_pdf_pages(
         file_name,
         bytes.len(),
         bytes,
-        &[page],
+        &pages,
         PdfParseHooks {
             on_page: None,
             on_destroy: None,
             on_progress: None,
             abort,
-            ocr: None,
+            ocr: ocr
+                .as_mut()
+                .map(|callback| callback as &mut dyn FnMut(usize) -> Result<String, ParseError>),
         },
     )
 }
 
 pub fn simple_pdf(page_text: &str) -> Vec<u8> {
-    let stream = format!("BT /F1 12 Tf ({}) Tj ET\n", pdf_escape(page_text));
-    let object = format!(
-        "1 0 obj\n<< /Length {} >>\nstream\n{stream}endstream\nendobj\n",
-        stream.len()
-    );
-    let mut out = Vec::new();
-    out.extend_from_slice(b"%PDF-1.4\n");
-    let offset = out.len();
-    out.extend(object.as_bytes());
-    let xref = out.len();
-    let trailer = format!("xref\n0 2\n0000000000 65535 f \n{offset:010} 00000 n \ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
-    out.extend(trailer.as_bytes());
-    out
+    crate::pdf_bytes::build_text_pdf(page_text, false)
 }
 
-fn pdf_escape(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.chars() {
-        match ch {
-            '(' | ')' | '\\' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            _ => out.push(ch),
-        }
-    }
-    out
+pub fn compressed_text_pdf(page_text: &str) -> Vec<u8> {
+    crate::pdf_bytes::compressed_text_pdf(page_text)
 }
 
-fn extract_simple_pdf_text(bytes: &[u8]) -> String {
-    let mut text = String::new();
-    let mut cursor = 0;
-    while let Some(start) = find_bytes(bytes, b"stream", cursor) {
-        let mut content_at = start + b"stream".len();
-        if bytes.get(content_at) == Some(&b'\r') {
-            content_at += 1;
-        }
-        if bytes.get(content_at) == Some(&b'\n') {
-            content_at += 1;
-        }
-        let end = find_bytes(bytes, b"endstream", content_at).unwrap_or(bytes.len());
-        text.push_str(&literals_in_stream(&bytes[content_at..end]));
-        cursor = end + b"endstream".len();
-    }
-    text
-}
-
-fn literals_in_stream(stream: &[u8]) -> String {
-    let mut out = String::new();
-    let mut index = 0;
-    while index < stream.len() {
-        if stream[index] == b'(' {
-            let (literal, next) = read_literal(stream, index);
-            if next < stream.len() {
-                let rest = &stream[next..];
-                let trimmed = trim_ascii_start(rest);
-                if trimmed.starts_with(b"Tj") || trimmed.starts_with(b"TJ") {
-                    if !out.is_empty() {
-                        out.push('\n');
-                    }
-                    out.push_str(&literal);
-                }
-            }
-            index = next;
-        } else {
-            index += 1;
-        }
-    }
-    out
-}
-
-fn read_literal(bytes: &[u8], open: usize) -> (String, usize) {
-    let mut out = Vec::new();
-    let mut index = open + 1;
-    while index < bytes.len() {
-        match bytes[index] {
-            b')' => return (String::from_utf8_lossy(&out).into_owned(), index + 1),
-            b'\\' if index + 1 < bytes.len() => {
-                let next = bytes[index + 1];
-                match next {
-                    b'n' => out.push(b'\n'),
-                    b'r' => out.push(b'\r'),
-                    b't' => out.push(b'\t'),
-                    b'(' | b')' | b'\\' => out.push(next),
-                    b'0'..=b'7' => {
-                        let mut value = 0u8;
-                        let mut consumed = 0;
-                        while consumed < 3
-                            && index + 1 + consumed < bytes.len()
-                            && bytes[index + 1 + consumed].is_ascii_digit()
-                            && bytes[index + 1 + consumed] <= b'7'
-                        {
-                            value = value * 8 + (bytes[index + 1 + consumed] - b'0');
-                            consumed += 1;
-                        }
-                        out.push(value);
-                        index += consumed;
-                        continue;
-                    }
-                    _ => out.push(next),
-                }
-                index += 2;
-            }
-            byte => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    (String::from_utf8_lossy(&out).into_owned(), bytes.len())
-}
-
-fn trim_ascii_start(bytes: &[u8]) -> &[u8] {
-    let offset = bytes
-        .iter()
-        .position(|byte| !byte.is_ascii_whitespace())
-        .unwrap_or(bytes.len());
-    &bytes[offset..]
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    haystack[from..]
-        .windows(needle.len())
-        .position(|window| window == needle)
-        .map(|pos| from + pos)
+pub fn render_pdf_page_png(bytes: &[u8], page_number: u32) -> Result<Vec<u8>, ParseError> {
+    crate::pdf_bytes::render_pdf_page_png(bytes, page_number)
 }

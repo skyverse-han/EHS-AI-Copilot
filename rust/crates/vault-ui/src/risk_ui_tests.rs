@@ -147,7 +147,7 @@ fn risk_window_runs_profile_lec_inspection_and_remediation_without_a_model() {
     assert_eq!(shell.selected_order_status(), Some("closed"));
 
     let pdf = root.join("risk.pdf");
-    let excel = root.join("risk.tsv");
+    let excel = root.join(vault_risk::RISK_EXCEL_FILENAME);
     shell.export_risk_pdf(&pdf).unwrap();
     shell.export_risk_excel(&excel).unwrap();
     let pdf_bytes = fs::read(&pdf).unwrap();
@@ -162,8 +162,25 @@ fn risk_window_runs_profile_lec_inspection_and_remediation_without_a_model() {
         .iter()
         .any(|header| header == "危险源"));
     assert!(shell.excel_headers().iter().any(|header| header == "L"));
-    let table = fs::read_to_string(&excel).unwrap();
-    assert!(table.contains("吊装坠落"));
+    let book = vault_risk::read_exported_xlsx(&excel).unwrap();
+    assert!(book
+        .iter()
+        .any(|sheet| sheet.name == vault_risk::RISK_SHEET_NAME));
+    assert!(book
+        .iter()
+        .any(|sheet| sheet.name == vault_risk::SUMMARY_SHEET_NAME));
+    let risk_sheet = book
+        .iter()
+        .find(|sheet| sheet.name == vault_risk::RISK_SHEET_NAME)
+        .unwrap();
+    let joined = risk_sheet
+        .rows
+        .iter()
+        .flatten()
+        .map(xlsx_cell)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(joined.contains("吊装坠落"), "{joined}");
     assert_eq!(shell.schema_version().as_deref(), Some("13"));
     assert_eq!(shell.risk_schema_version().unwrap(), "13");
 
@@ -184,9 +201,188 @@ fn risk_window_runs_profile_lec_inspection_and_remediation_without_a_model() {
         "已关闭",
         "导出 PDF",
         "导出 Excel",
+        "导出风险清单",
+        "导出隐患排查表",
     ] {
         assert!(painted.contains(text), "缺少「{text}」\n{painted}");
     }
+    let _ = fs::remove_dir_all(root);
+}
+
+fn xlsx_cell(cell: &vault_risk::Cell) -> String {
+    match cell {
+        vault_risk::Cell::Empty => String::new(),
+        vault_risk::Cell::Text(text) => text.clone(),
+        vault_risk::Cell::Int(value) => value.to_string(),
+        vault_risk::Cell::Number(value) => value.to_string(),
+    }
+}
+
+fn sheet_headers(book: &[vault_risk::XlsxSheet], name: &str) -> Vec<String> {
+    book.iter()
+        .find(|sheet| sheet.name == name)
+        .unwrap_or_else(|| panic!("缺少工作表 {name}"))
+        .rows
+        .first()
+        .map(|row| row.iter().map(xlsx_cell).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn risk_window_exports_xlsx_by_sheet_and_column_and_rejects_non_xlsx() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+
+    shell.risk.activity_name = "吊装".into();
+    shell.risk.activity_type = "regular".into();
+    shell.set_risk_step(RiskStep::Activities);
+    let activity_id = shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.select_activity(activity_id);
+    shell.risk.hazard_source = "吊装坠落".into();
+    shell.risk.hazard_category = "energy".into();
+    shell.risk.accident_type = "物体打击".into();
+    shell.risk.lec_l = "6".into();
+    shell.risk.lec_e = "3".into();
+    shell.risk.lec_c = "15".into();
+    shell.set_risk_step(RiskStep::Evaluation);
+    let risk_id = shell.save_lec_risk().unwrap();
+    shell.select_risk(risk_id);
+    shell.risk.control_content = "设置吊装警戒区".into();
+    shell.risk.hierarchy = "engineering".into();
+    shell.risk.control_level = "workshop".into();
+    shell.risk.responsible_role = "现场监护".into();
+    shell.set_risk_step(RiskStep::Controls);
+    shell.save_control_form().unwrap();
+    shell.risk.inspection_content = "检查吊索".into();
+    shell.risk.inspection_standard = "无断丝".into();
+    shell.risk.frequency = "daily".into();
+    shell.risk.inspection_level = "post".into();
+    shell.set_risk_step(RiskStep::Inspections);
+    shell.save_inspection_form().unwrap();
+
+    let risk_path = root.join(vault_risk::RISK_EXCEL_FILENAME);
+    let inspection_path = root.join(vault_risk::INSPECTION_EXCEL_FILENAME);
+    shell.export_risk_excel(&risk_path).unwrap();
+    shell.export_inspection_excel(&inspection_path).unwrap();
+
+    let risk_bytes = fs::read(&risk_path).unwrap();
+    let inspection_bytes = fs::read(&inspection_path).unwrap();
+    assert_eq!(&risk_bytes[..2], b"PK");
+    assert_eq!(&inspection_bytes[..2], b"PK");
+
+    let risk_book = vault_risk::read_exported_xlsx(&risk_path).unwrap();
+    assert_eq!(
+        risk_book
+            .iter()
+            .map(|sheet| sheet.name.as_str())
+            .collect::<Vec<_>>(),
+        [vault_risk::RISK_SHEET_NAME, vault_risk::SUMMARY_SHEET_NAME]
+    );
+    assert_eq!(
+        sheet_headers(&risk_book, vault_risk::RISK_SHEET_NAME),
+        [
+            "风险ID",
+            "活动ID",
+            "作业活动",
+            "危险源",
+            "危险源类别",
+            "事故类型",
+            "评价方法",
+            "L",
+            "E",
+            "C",
+            "实际D",
+            "风险等级",
+            "法规依据",
+            "管控措施",
+            "责任岗位",
+            "矩阵可能性",
+            "矩阵严重性",
+            "矩阵等级",
+        ]
+    );
+    let risk_rows = &risk_book
+        .iter()
+        .find(|sheet| sheet.name == vault_risk::RISK_SHEET_NAME)
+        .unwrap()
+        .rows;
+    assert_eq!(xlsx_cell(&risk_rows[1][2]), "吊装");
+    assert_eq!(xlsx_cell(&risk_rows[1][3]), "吊装坠落");
+    assert_eq!(xlsx_cell(&risk_rows[1][7]), "6");
+    let risk_summary = risk_book
+        .iter()
+        .find(|sheet| sheet.name == vault_risk::SUMMARY_SHEET_NAME)
+        .unwrap();
+    assert_eq!(xlsx_cell(&risk_summary.rows[0][0]), "项目");
+    assert_eq!(xlsx_cell(&risk_summary.rows[0][1]), "值");
+    assert!(risk_summary
+        .rows
+        .iter()
+        .any(|row| xlsx_cell(&row[0]) == "企业" && xlsx_cell(&row[1]) == "风险整改验收企业"));
+
+    let inspection_book = vault_risk::read_exported_xlsx(&inspection_path).unwrap();
+    assert_eq!(
+        inspection_book
+            .iter()
+            .map(|sheet| sheet.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            vault_risk::INSPECTION_SHEET_NAME,
+            vault_risk::SUMMARY_SHEET_NAME
+        ]
+    );
+    assert_eq!(
+        sheet_headers(&inspection_book, vault_risk::INSPECTION_SHEET_NAME),
+        [
+            "排查项ID",
+            "风险ID",
+            "活动ID",
+            "作业活动",
+            "危险源",
+            "检查内容",
+            "检查标准",
+            "检查方式",
+            "频率",
+            "管控层级",
+            "责任岗位",
+        ]
+    );
+    let inspection_rows = &inspection_book
+        .iter()
+        .find(|sheet| sheet.name == vault_risk::INSPECTION_SHEET_NAME)
+        .unwrap()
+        .rows;
+    assert_eq!(xlsx_cell(&inspection_rows[1][5]), "检查吊索");
+    assert!(inspection_book
+        .iter()
+        .any(|sheet| sheet.name == vault_risk::SUMMARY_SHEET_NAME));
+
+    let bad = root.join("risk.tsv");
+    let error = shell.export_risk_excel(&bad).unwrap_err();
+    assert!(
+        error.message.contains("请将文件保存为 .xlsx"),
+        "{}",
+        error.message
+    );
+    assert!(!bad.exists());
+    let bad_inspection = root.join("inspection.csv");
+    let error = shell.export_inspection_excel(&bad_inspection).unwrap_err();
+    assert!(
+        error.message.contains("请将文件保存为 .xlsx"),
+        "{}",
+        error.message
+    );
+    assert!(!bad_inspection.exists());
+
+    let cancelled = root.join("cancelled.xlsx");
+    shell.export_risk_excel_choice(None).unwrap();
+    shell.export_inspection_excel_choice(None).unwrap();
+    assert!(!cancelled.exists());
+    assert_eq!(shell.schema_version().as_deref(), Some("13"));
     let _ = fs::remove_dir_all(root);
 }
 

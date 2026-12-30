@@ -5,18 +5,19 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use vault_risk::{
-    add_remediation_evidence, build_risk_workbook, calculate_risk_candidate_lec,
-    confirm_activities, create_remediation, delete_activity, delete_control, generate_risk_pdf,
+    add_remediation_evidence, build_step1_prompt, build_step2_prompt, build_step3_prompt,
+    build_step4_prompt, build_step5_prompt, calculate_risk_candidate_lec, confirm_activities,
+    create_remediation, delete_activity, delete_control, generate_risk_pdf,
     get_risk_company_profile, list_activities, list_controls, list_inspection_executions,
     list_inspection_items, list_remediations, list_risk_items, parse_create_remediation,
-    parse_profile, parse_record_inspection, parse_transition, record_inspection, save_activities,
-    save_controls, save_inspection_items, save_risk_company_profile, save_risk_items,
-    transition_remediation, update_risk_lec, validate_lec, ActiveCompany, ActivityInput,
+    parse_profile, parse_record_inspection, parse_transition, read_exported_xlsx,
+    record_inspection, save_activities, save_controls, save_inspection_items,
+    save_risk_company_profile, save_risk_items, transition_remediation, update_risk_lec,
+    validate_lec, write_inspection_excel, write_risk_excel, ActiveCompany, ActivityInput,
     AddRemediationEvidenceInput, AdoptRiskCandidateInput, AiSettings, Cell, ControlInput,
     FollowupGenerateInput, InspectionInput, PdfRequest, PromptCompany, PromptControl,
     RiskCandidateService, RiskDb, RiskFollowupCandidate, RiskFollowupService, RiskItemInput,
-    SessionState, Workbook, build_step1_prompt, build_step2_prompt, build_step3_prompt,
-    build_step4_prompt, build_step5_prompt,
+    SessionState, INSPECTION_EXCEL_FILENAME, RISK_EXCEL_FILENAME,
 };
 use vault_session::AppError;
 
@@ -117,6 +118,7 @@ pub(crate) struct RiskDesk {
     pub evidence_note: String,
     pub pdf_path: String,
     pub excel_path: String,
+    pub inspection_excel_path: String,
     pub excel_headers: Vec<String>,
     pub error: Option<String>,
     pub notice: Option<String>,
@@ -194,6 +196,7 @@ impl Default for RiskDesk {
             evidence_note: String::new(),
             pdf_path: String::new(),
             excel_path: String::new(),
+            inspection_excel_path: String::new(),
             excel_headers: Vec::new(),
             error: None,
             notice: None,
@@ -930,11 +933,22 @@ impl ShellModel {
     }
 
     pub fn export_risk_excel(&mut self, path: &Path) -> Result<(), AppError> {
+        self.export_risk_excel_choice(Some(path))
+    }
+
+    pub fn export_inspection_excel(&mut self, path: &Path) -> Result<(), AppError> {
+        self.export_inspection_excel_choice(Some(path))
+    }
+
+    pub fn export_risk_excel_choice(&mut self, path: Option<&Path>) -> Result<(), AppError> {
+        let Some(path) = path else {
+            return Ok(());
+        };
         let company = self.company_for_risk()?;
         self.reload_risk()?;
-        let book = {
+        {
             let db = self.db()?;
-            build_risk_workbook(
+            write_risk_excel(
                 db,
                 &company.id,
                 &company.id,
@@ -943,21 +957,66 @@ impl ShellModel {
                     name: &company.name,
                 }),
                 "界面导出".to_string(),
+                path,
             )
             .map_err(lift)
         }
         .map_err(|error| self.note_app(error))?;
+        self.refresh_excel_headers(path, true)?;
+        self.ok("已导出风险清单");
+        Ok(())
+    }
+
+    pub fn export_inspection_excel_choice(&mut self, path: Option<&Path>) -> Result<(), AppError> {
+        let Some(path) = path else {
+            return Ok(());
+        };
+        let company = self.company_for_risk()?;
+        self.reload_risk()?;
+        {
+            let db = self.db()?;
+            write_inspection_excel(
+                db,
+                &company.id,
+                &company.id,
+                Some(&ActiveCompany {
+                    id: &company.id,
+                    name: &company.name,
+                }),
+                "界面导出".to_string(),
+                path,
+            )
+            .map_err(lift)
+        }
+        .map_err(|error| self.note_app(error))?;
+        self.refresh_excel_headers(path, false)?;
+        self.ok("已导出隐患排查表");
+        Ok(())
+    }
+
+    pub fn default_risk_excel_name() -> &'static str {
+        RISK_EXCEL_FILENAME
+    }
+
+    pub fn default_inspection_excel_name() -> &'static str {
+        INSPECTION_EXCEL_FILENAME
+    }
+
+    fn refresh_excel_headers(&mut self, path: &Path, risk_sheet: bool) -> Result<(), AppError> {
+        let book = read_exported_xlsx(path)
+            .map_err(lift)
+            .map_err(|error| self.note_app(error))?;
+        let sheet_name = if risk_sheet {
+            vault_risk::RISK_SHEET_NAME
+        } else {
+            vault_risk::INSPECTION_SHEET_NAME
+        };
         self.risk.excel_headers = book
-            .risk_sheet
-            .first()
+            .iter()
+            .find(|sheet| sheet.name == sheet_name)
+            .and_then(|sheet| sheet.rows.first())
             .map(|row| row.iter().map(cell_text).collect())
             .unwrap_or_default();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).ok();
-        }
-        std::fs::write(path, workbook_text(&book))
-            .map_err(|error| self.note_app(AppError::message(error.to_string())))?;
-        self.ok("已导出风险 Excel");
         Ok(())
     }
 
@@ -1183,7 +1242,8 @@ impl ShellModel {
                 }
                 {
                     let db = self.db()?;
-                    save_activities(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                    save_activities(db, &company_id, &inputs)
+                        .map_err(|error| self.note_err(error))?;
                 }
                 self.refresh_lists()?;
                 self.ok("已用模型生成作业活动");
@@ -1199,7 +1259,8 @@ impl ShellModel {
                     .find(|item| item.id == activity_id)
                     .cloned()
                     .ok_or_else(|| self.note_app(AppError::message("请先选择作业活动")))?;
-                let prompt = build_step3_prompt(&prompt_company, &activity.name, &activity.activity_type);
+                let prompt =
+                    build_step3_prompt(&prompt_company, &activity.name, &activity.activity_type);
                 let text = self
                     .complete_configured_model(&prompt)
                     .map_err(|error| self.note_app(error))?;
@@ -1207,9 +1268,18 @@ impl ShellModel {
                 let company_id = company.id.clone();
                 let mut inputs = Vec::new();
                 for item in items {
-                    let l = item.get("lecL").and_then(|value| value.as_f64()).unwrap_or(1.0);
-                    let e = item.get("lecE").and_then(|value| value.as_f64()).unwrap_or(1.0);
-                    let c = item.get("lecC").and_then(|value| value.as_f64()).unwrap_or(1.0);
+                    let l = item
+                        .get("lecL")
+                        .and_then(|value| value.as_f64())
+                        .unwrap_or(1.0);
+                    let e = item
+                        .get("lecE")
+                        .and_then(|value| value.as_f64())
+                        .unwrap_or(1.0);
+                    let c = item
+                        .get("lecC")
+                        .and_then(|value| value.as_f64())
+                        .unwrap_or(1.0);
                     let (lec_d, level) = calculate_risk_candidate_lec(l, e, c);
                     inputs.push(RiskItemInput {
                         id: None,
@@ -1249,7 +1319,8 @@ impl ShellModel {
                 }
                 {
                     let db = self.db()?;
-                    save_risk_items(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                    save_risk_items(db, &company_id, &inputs)
+                        .map_err(|error| self.note_err(error))?;
                 }
                 self.refresh_lists()?;
                 self.ok("已用模型生成风险条目");
@@ -1314,7 +1385,8 @@ impl ShellModel {
                 }
                 {
                     let db = self.db()?;
-                    save_controls(db, &company_id, &inputs).map_err(|error| self.note_err(error))?;
+                    save_controls(db, &company_id, &inputs)
+                        .map_err(|error| self.note_err(error))?;
                 }
                 self.refresh_lists()?;
                 self.ok("已用模型生成管控措施");
@@ -1633,20 +1705,4 @@ fn cell_text(cell: &Cell) -> String {
         Cell::Int(value) => value.to_string(),
         Cell::Number(value) => format_d(*value),
     }
-}
-
-fn workbook_text(book: &Workbook) -> String {
-    let mut text = String::from("风险分级\n");
-    text.push_str(&sheet(&book.risk_sheet));
-    text.push_str("\n排查项\n");
-    text.push_str(&sheet(&book.inspection_sheet));
-    text.push('\n');
-    text
-}
-
-fn sheet(rows: &[Vec<Cell>]) -> String {
-    rows.iter()
-        .map(|row| row.iter().map(cell_text).collect::<Vec<_>>().join("\t"))
-        .collect::<Vec<_>>()
-        .join("\n")
 }
