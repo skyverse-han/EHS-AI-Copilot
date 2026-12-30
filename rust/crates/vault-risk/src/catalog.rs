@@ -1,6 +1,6 @@
 use crate::db::RiskDb;
 use crate::error::{invalid, AppError};
-use crate::lec::{apply_lec_change, apply_risk_level};
+use crate::lec::{apply_lec_change, apply_risk_level, apply_risk_matrix};
 use crate::repo::{self, require_company};
 use crate::types::{
     control_level_ok, eval_method_ok, frequency_ok, hazard_category_ok, hierarchy_ok,
@@ -155,6 +155,32 @@ pub fn update_risk_level(
         company_ok(conn, company_id)?;
         let mut row = repo::owned_risk(conn, company_id, id)?;
         apply_risk_level(&mut row, level, reason)?;
+        repo::update_risk(conn, &row)?;
+        Ok(row)
+    })
+}
+
+pub fn update_risk_matrix(
+    db: &RiskDb,
+    company_id: &str,
+    id: i64,
+    likelihood: &str,
+    severity: &str,
+    matrix_level: &str,
+    risk_level: Option<&str>,
+    reason: Option<&str>,
+) -> Result<RiskItem, AppError> {
+    db.transaction(|conn| {
+        company_ok(conn, company_id)?;
+        let mut row = repo::owned_risk(conn, company_id, id)?;
+        apply_risk_matrix(
+            &mut row,
+            likelihood,
+            severity,
+            matrix_level,
+            risk_level,
+            reason,
+        )?;
         repo::update_risk(conn, &row)?;
         Ok(row)
     })

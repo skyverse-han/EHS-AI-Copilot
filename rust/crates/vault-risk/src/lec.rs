@@ -74,3 +74,35 @@ pub fn apply_risk_level(
     item.adjust_reason = Some(reason.unwrap_or("人工调整风险等级").to_string());
     Ok(())
 }
+
+/// 仅当已有条目的 `eval_method` 为 `matrix` 时改矩阵字段。
+pub fn apply_risk_matrix(
+    item: &mut RiskItem,
+    likelihood: &str,
+    severity: &str,
+    matrix_level: &str,
+    risk_level: Option<&str>,
+    reason: Option<&str>,
+) -> Result<(), AppError> {
+    if item.eval_method != "matrix" {
+        return Err(invalid("当前风险条目不是风险矩阵评价"));
+    }
+    let likelihood = crate::types::trimmed_text(likelihood, crate::types::MAX_TEXT)
+        .map_err(|_| invalid("风险矩阵参数无效"))?;
+    let severity = crate::types::trimmed_text(severity, crate::types::MAX_TEXT)
+        .map_err(|_| invalid("风险矩阵参数无效"))?;
+    let matrix_level = crate::types::trimmed_text(matrix_level, crate::types::MAX_TEXT)
+        .map_err(|_| invalid("风险矩阵参数无效"))?;
+    if let Some(level) = risk_level {
+        if !crate::types::risk_level_ok(level) {
+            return Err(invalid("请求参数无效"));
+        }
+        item.risk_level = level.to_string();
+    }
+    item.matrix_likelihood = Some(likelihood);
+    item.matrix_severity = Some(severity);
+    item.matrix_level = Some(matrix_level);
+    item.ai_adjusted = 1;
+    item.adjust_reason = Some(reason.unwrap_or("人工调整风险矩阵").to_string());
+    Ok(())
+}
