@@ -450,6 +450,16 @@ pub struct FactoryZone {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ZoneUpdate {
+    pub zone_name: Option<String>,
+    pub zone_type: Option<String>,
+    pub parent_zone_id: Option<String>,
+    pub boundary_data: Option<Value>,
+    pub risk_level: Option<i64>,
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EquipmentStatus {
     Normal,
