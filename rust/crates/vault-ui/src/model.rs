@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde_json::Value;
+use vault_export::vault::DebouncedVaultSync;
 use vault_session::{
     AppError, CompanyInfo, CompanyRuntime, CompanySession, NewCompany, StartupState,
 };
@@ -108,6 +109,7 @@ pub struct ShellModel {
     pub company_dialog_open: bool,
     pub company_delete_id: Option<String>,
     pub company_path_draft: String,
+    pub(crate) vault_sync: Option<DebouncedVaultSync>,
 }
 
 impl ShellModel {
@@ -123,6 +125,7 @@ impl ShellModel {
             company_dialog_open: false,
             company_delete_id: None,
             company_path_draft: String::new(),
+            vault_sync: None,
             form: SetupForm::default(),
             creating: false,
             error,
@@ -237,6 +240,7 @@ impl ShellModel {
     }
 
     pub fn switch_active_company(&mut self, id: &str) -> Result<CompanyInfo, AppError> {
+        self.release_vault_sync();
         self.abort_settings_ping();
         let company = self.runtime.switch_company(id)?;
         self.reset_desks_after_company_change();
@@ -245,6 +249,7 @@ impl ShellModel {
     }
 
     pub fn delete_listed_company(&mut self, id: &str) -> Result<Option<CompanyInfo>, AppError> {
+        self.release_vault_sync();
         self.abort_settings_ping();
         let active = self.runtime.delete_company(id)?;
         self.reset_desks_after_company_change();
@@ -260,6 +265,7 @@ impl ShellModel {
             .active_company()
             .ok_or_else(|| AppError::message("请先选择企业"))?
             .id;
+        self.release_vault_sync();
         let company = self.runtime.update_data_path(&id, new_base_path)?;
         self.reset_desks_after_company_change();
         self.company_path_draft = company.base_path.clone();
@@ -268,6 +274,14 @@ impl ShellModel {
 
     fn reset_desks_after_company_change(&mut self) {
         self.desk.loaded_for = None;
+        self.desk.article_remediation_open = false;
+        self.desk.article_rem_source_id.clear();
+        self.desk.article_rem_title.clear();
+        self.desk.article_rem_description.clear();
+        self.desk.article_rem_person.clear();
+        self.desk.article_rem_deadline.clear();
+        self.desk.article_rem_plan.clear();
+        self.desk.article_rem_actor.clear();
         self.imports = ImportDesk::default();
         self.exports = ExportDesk::default();
         self.versions = VersionsDesk::default();
@@ -339,6 +353,7 @@ impl ShellModel {
     }
 
     pub fn recover(&mut self, data_path: &str) -> Result<CompanyInfo, AppError> {
+        self.release_vault_sync();
         self.busy = true;
         self.error = None;
         let result = self.runtime.recover_company(data_path);
@@ -387,6 +402,12 @@ impl ShellModel {
 
     pub fn schema_version(&self) -> Option<String> {
         self.runtime.schema_version().ok().flatten()
+    }
+}
+
+impl Drop for ShellModel {
+    fn drop(&mut self) {
+        self.release_vault_sync();
     }
 }
 

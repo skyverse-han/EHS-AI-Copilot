@@ -334,6 +334,59 @@ fn find<'a>(
 }
 
 #[test]
+fn citation_impact_includes_the_training_task_name() {
+    let mut conn = open();
+    insert_file(
+        &conn,
+        "old",
+        Some("2022-02-01"),
+        None,
+        "in_force",
+        None,
+        Some("2022-01-01"),
+        10,
+    );
+    insert_file(
+        &conn,
+        "new",
+        Some("2026-02-01"),
+        None,
+        "in_force",
+        None,
+        Some("2026-01-01"),
+        20,
+    );
+    insert_article(&conn, "old-1", "old", "第一条", OLD_TEXT, "compliant");
+    insert_article(&conn, "new-1", "new", "第一条", NEW_TEXT, "unassessed");
+    conn.execute(
+        "INSERT INTO st_training_jobs(id, created_at, updated_at, input, stage, status, stage2_output)
+         VALUES ('training-1', 1, 1, ?1, 2, 'paused', ?2)",
+        params![
+            r#"{"topic":"检修断电培训","audience":"operator","duration":30}"#,
+            format!(r#"{{"regulations":[{{"name":"合成设备检修规程","article":"第一条","summary":"{OLD_TEXT}","articleId":"old-1","contentHash":"abc"}}],"accidentCases":[],"standards":[],"structureNotes":[]}}"#),
+        ],
+    )
+    .unwrap();
+
+    let comparison = link(&mut conn, "old", "new", Some("2022 版"), Some("2026 版"));
+    let detail = get_regulation_version_comparison(&conn, &comparison.id).unwrap();
+    let changed = detail
+        .changes
+        .iter()
+        .find(|change| change.kind == ChangeKind::Changed)
+        .unwrap();
+    let affected = get_regulation_version_change(&conn, &changed.id).unwrap();
+    let training = affected
+        .impacts
+        .iter()
+        .find(|item| item.kind == "training")
+        .expect("training impact");
+    assert_eq!(training.entity_id, "training-1");
+    assert_eq!(training.title, "检修断电培训");
+    assert_eq!(training.article_id, "old-1");
+}
+
+#[test]
 fn diff_ignores_width_and_spacing_and_marks_ambiguous_numbers() {
     let mut conn = open();
     insert_file(

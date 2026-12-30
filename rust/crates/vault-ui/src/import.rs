@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use vault_compliance::{
-    insert_article, insert_regulation_file, update_regulation_stats, IsCompliant, JudgmentMethod,
-    RegulationArticle, RegulationFile as ComplianceFile,
+    classify_regulation, insert_article, insert_regulation_file, load_classification_categories,
+    update_regulation_stats, IsCompliant, JudgmentMethod, RegulationArticle,
+    RegulationFile as ComplianceFile,
 };
 use vault_docs::{
     parse_document_import_bytes, DocumentDraft, DocumentError, DocumentStore, DraftClause,
@@ -924,7 +925,7 @@ impl ShellModel {
             FileType::Pdf => "pdf",
             FileType::Docx => "docx",
         };
-        let regulation = ComplianceFile {
+        let mut regulation = ComplianceFile {
             id: file_id.to_string(),
             file_name: file_name.to_string(),
             file_type: file_type.to_string(),
@@ -947,6 +948,12 @@ impl ShellModel {
             auto_judged_count: 0,
             manual_judged_count: 0,
         };
+        let classify_text = draft
+            .clauses
+            .iter()
+            .map(|clause| clause.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
         self.with_db(|conn| {
             let exists: Option<i64> = conn
                 .query_row(
@@ -958,6 +965,15 @@ impl ShellModel {
             if exists.is_some() {
                 return Ok(());
             }
+            let categories = load_classification_categories(conn)?;
+            let classified = classify_regulation(
+                &classify_text,
+                &regulation.file_name,
+                &regulation.regulation_name,
+                &categories,
+            );
+            regulation.category_id = classified.category_id.clone();
+            regulation.category_confidence = classified.stored_confidence();
             conn.execute("BEGIN", [])?;
             let inserted = (|| {
                 insert_regulation_file(conn, &regulation)?;
