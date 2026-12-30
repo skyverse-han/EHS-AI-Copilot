@@ -49,7 +49,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
                 ui.label(RichText::new(error).color(palette.danger));
             }
             if let Some(notice) = model.import_notice() {
-                ui.label(RichText::new(notice).color(palette.warning));
+                ui.label(RichText::new(model.tr(notice)).color(palette.warning));
             }
             ui.separator();
             ui.horizontal(|ui| {

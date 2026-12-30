@@ -43,7 +43,8 @@ enum Act {
     PickEvidence,
     AddEvidence,
     ExportPdf,
-    ExportExcel,
+    ExportRiskExcel,
+    ExportInspectionExcel,
 }
 
 pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compact: bool) {
@@ -162,12 +163,49 @@ fn apply(model: &mut ShellModel, action: Act) {
             let path = model.risk.pdf_path.clone();
             model.export_risk_pdf(std::path::Path::new(&path))
         }
-        Act::ExportExcel => {
-            let path = model.risk.excel_path.clone();
-            model.export_risk_excel(std::path::Path::new(&path))
+        Act::ExportRiskExcel => {
+            let chosen = choose_xlsx_target(
+                model,
+                &model.risk.excel_path.clone(),
+                ShellModel::default_risk_excel_name(),
+                "选择风险清单保存位置",
+            );
+            if let Some(path) = &chosen {
+                model.risk.excel_path = path.display().to_string();
+            }
+            model.export_risk_excel_choice(chosen.as_deref())
+        }
+        Act::ExportInspectionExcel => {
+            let chosen = choose_xlsx_target(
+                model,
+                &model.risk.inspection_excel_path.clone(),
+                ShellModel::default_inspection_excel_name(),
+                "选择隐患排查表保存位置",
+            );
+            if let Some(path) = &chosen {
+                model.risk.inspection_excel_path = path.display().to_string();
+            }
+            model.export_inspection_excel_choice(chosen.as_deref())
         }
     };
     let _ = result;
+}
+
+fn choose_xlsx_target(
+    model: &ShellModel,
+    typed: &str,
+    default_name: &str,
+    title: &str,
+) -> Option<std::path::PathBuf> {
+    let typed = typed.trim();
+    if !typed.is_empty() {
+        return Some(std::path::PathBuf::from(typed));
+    }
+    rfd::FileDialog::new()
+        .set_title(crate::i18n::tr(model.locale, title))
+        .set_file_name(default_name)
+        .add_filter(crate::i18n::tr(model.locale, "Excel 文件"), &["xlsx"])
+        .save_file()
 }
 
 fn pick_evidence(model: &mut ShellModel) -> Result<(), vault_session::AppError> {
@@ -276,11 +314,24 @@ fn detail(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &
     paint(model, "导出 Excel");
     ui.add(
         TextEdit::singleline(&mut model.risk.excel_path)
-            .hint_text(crate::i18n::tr(model.locale, "Excel 保存路径"))
+            .hint_text(crate::i18n::tr(model.locale, "风险清单保存路径"))
             .desired_width(f32::INFINITY),
     );
+    paint(model, "导出风险清单");
+    if ui.button(crate::i18n::tr(model.locale, "导出风险清单")).clicked() {
+        *action = Act::ExportRiskExcel;
+    }
+    ui.add(
+        TextEdit::singleline(&mut model.risk.inspection_excel_path)
+            .hint_text(crate::i18n::tr(model.locale, "隐患排查表保存路径"))
+            .desired_width(f32::INFINITY),
+    );
+    paint(model, "导出隐患排查表");
+    if ui.button(crate::i18n::tr(model.locale, "导出隐患排查表")).clicked() {
+        *action = Act::ExportInspectionExcel;
+    }
     if ui.button(crate::i18n::tr(model.locale, "导出 Excel")).clicked() {
-        *action = Act::ExportExcel;
+        *action = Act::ExportRiskExcel;
     }
     ui.separator();
     ai_box(ui, model, palette);

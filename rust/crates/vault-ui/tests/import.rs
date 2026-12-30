@@ -33,9 +33,13 @@ fn company(shell: &mut ShellModel, root: &std::path::Path) {
 }
 
 fn wait_ocr(shell: &mut ShellModel) {
+    wait_ocr_for(shell, Duration::from_secs(40));
+}
+
+fn wait_ocr_for(shell: &mut ShellModel, timeout: Duration) {
     let start = Instant::now();
     while shell.ocr_text().is_empty() && shell.ocr_error().is_none() {
-        assert!(start.elapsed() < Duration::from_secs(40), "OCR 没有返回");
+        assert!(start.elapsed() < timeout, "OCR 没有返回");
         shell.poll_ocr();
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -162,4 +166,158 @@ fn ocr_reads_a_png_and_rejects_an_oversized_image() {
     let error = shell.ocr_error().unwrap_or("");
     assert!(error.contains("像素"), "{error}");
     assert!(error.contains("INVALID_PARAMS"), "{error}");
+}
+
+fn comparable(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_whitespace()).collect()
+}
+
+fn scanned_pdf() -> Vec<u8> {
+    fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vault-docs/tests/fixtures/scanned-two-page-zh.pdf"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn compressed_pdf_import_reads_regulation_text() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+
+    let bytes = vault_docs::compressed_text_pdf(
+        "第一条 生产经营单位必须遵守安全生产法规。\n第二条 从业人员应当接受安全培训。",
+    );
+    assert!(
+        bytes
+            .windows(b"/FlateDecode".len())
+            .any(|window| window == b"/FlateDecode"),
+        "fixture must use a compressed stream"
+    );
+    let id = shell.import_bytes("压缩法规.pdf", &bytes).unwrap();
+    assert_eq!(shell.import_status_label(&id).as_deref(), Some("待核对"));
+    assert_eq!(shell.stored_regulation_count(), 0);
+    let clauses = shell.review_clauses();
+    assert_eq!(
+        clauses
+            .iter()
+            .map(|clause| clause.1.as_str())
+            .collect::<Vec<_>>(),
+        vec!["第一条", "第二条"]
+    );
+    assert!(comparable(&clauses[0].2).contains("安全生产法规"));
+    assert!(comparable(&clauses[1].2).contains("安全培训"));
+    assert!(clauses[0].3.as_deref().unwrap().contains("PDF 第 1 页"));
+}
+
+#[test]
+fn scanned_two_page_pdf_ocr_keeps_page_numbers_through_commit() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+
+    let bytes = scanned_pdf();
+    let id = shell
+        .import_bytes("扫描版安全检修规程.pdf", &bytes)
+        .expect("scanned PDF OCR import");
+    assert_eq!(shell.import_status_label(&id).as_deref(), Some("待核对"));
+    assert_eq!(shell.stored_regulation_count(), 0);
+    let clauses = shell.review_clauses();
+    let first = clauses
+        .iter()
+        .find(|clause| comparable(&clause.1) == "第一条")
+        .unwrap_or_else(|| panic!("draft {clauses:?}"));
+    let second = clauses
+        .iter()
+        .find(|clause| comparable(&clause.1) == "第二条")
+        .unwrap_or_else(|| panic!("draft {clauses:?}"));
+    assert!(comparable(&first.2).contains("设备检修计划"), "{}", first.2);
+    assert!(
+        comparable(&second.2).contains("填写检查记录"),
+        "{}",
+        second.2
+    );
+    assert!(
+        first.3.as_deref().unwrap().contains("PDF 第 1 页"),
+        "{:?}",
+        first.3
+    );
+    assert!(
+        second.3.as_deref().unwrap().contains("PDF 第 2 页"),
+        "{:?}",
+        second.3
+    );
+    assert!(shell
+        .review_warnings()
+        .iter()
+        .any(|warning| warning.contains("离线 OCR")));
+
+    shell.set_review_name("扫描版安全检修规程");
+    shell.commit_import().unwrap();
+    assert_eq!(shell.stored_regulation_count(), 1);
+    let judgments = shell.article_judgments();
+    assert_eq!(judgments.len(), 2);
+    let stored_first = judgments
+        .iter()
+        .find_map(|(article_id, _)| {
+            let record = shell.article_record(article_id)?;
+            comparable(&record.content)
+                .contains("设备检修计划")
+                .then_some(record)
+        })
+        .expect("stored first article");
+    let stored_second = judgments
+        .iter()
+        .find_map(|(article_id, _)| {
+            let record = shell.article_record(article_id)?;
+            comparable(&record.content)
+                .contains("填写检查记录")
+                .then_some(record)
+        })
+        .expect("stored second article");
+    let first_anchor = stored_first
+        .source_anchor
+        .as_deref()
+        .expect("first page anchor");
+    let second_anchor = stored_second
+        .source_anchor
+        .as_deref()
+        .expect("second page anchor");
+    assert!(first_anchor.contains("\"pageStart\":1"), "{first_anchor}");
+    assert!(first_anchor.contains("\"pageEnd\":1"), "{first_anchor}");
+    assert!(second_anchor.contains("\"pageStart\":2"), "{second_anchor}");
+    assert!(second_anchor.contains("\"pageEnd\":2"), "{second_anchor}");
+    assert_unassessed(&stored_first);
+    assert_unassessed(&stored_second);
+}
+
+#[test]
+fn png_ocr_enters_the_import_draft() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    shell.open_import();
+
+    let png = vault_docs::render_pdf_page_png(&scanned_pdf(), 1).unwrap();
+    shell.submit_ocr_named("扫描页.png", png);
+    wait_ocr_for(&mut shell, Duration::from_secs(120));
+    assert!(shell.ocr_error().is_none(), "{:?}", shell.ocr_error());
+    assert!(
+        comparable(shell.ocr_text()).contains("设备检修计划"),
+        "识别结果：{:?}",
+        shell.ocr_text()
+    );
+    let clauses = shell.review_clauses();
+    let first = clauses
+        .iter()
+        .find(|clause| comparable(&clause.1) == "第一条")
+        .unwrap_or_else(|| panic!("png draft {clauses:?}"));
+    assert!(comparable(&first.2).contains("设备检修计划"));
+    assert!(
+        first.3.as_deref().unwrap().contains("PDF 第 1 页"),
+        "{:?}",
+        first.3
+    );
+    assert_eq!(shell.stored_regulation_count(), 0);
 }
