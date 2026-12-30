@@ -1859,5 +1859,15 @@
   "临时用电作业": "Temporary power",
   "管理人员": "Manager",
   "作业活动 {}\n风险条目 {}": "Work activities {}\nRisk items {}",
-  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}"
+  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}",
+  "PNG 识别结果已进入核对稿。": "PNG recognition entered the review draft.",
+  "导出风险清单": "Export risk register",
+  "导出隐患排查表": "Export inspection checklist",
+  "风险清单保存路径": "Risk register save path",
+  "隐患排查表保存路径": "Inspection checklist save path",
+  "选择风险清单保存位置": "Choose where to save the risk register",
+  "选择隐患排查表保存位置": "Choose where to save the inspection checklist",
+  "已导出风险清单": "Risk register exported",
+  "已导出隐患排查表": "Inspection checklist exported",
+  "请将文件保存为 .xlsx": "Please save the file as .xlsx"
 }
