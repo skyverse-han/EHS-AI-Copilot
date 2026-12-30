@@ -31,7 +31,7 @@ pub use candidate::{
 pub use catalog::{
     delete_control, delete_inspection_item, list_controls, list_inspection_items, list_risk_items,
     save_controls, save_inspection_items, save_risk_items, update_risk_lec, update_risk_level,
-    ControlInput, InspectionInput, RiskItemInput,
+    update_risk_matrix, ControlInput, InspectionInput, RiskItemInput,
 };
 pub use citations::find_citations;
 pub use db::RiskDb;
@@ -46,7 +46,9 @@ pub use followup::{
     RiskFollowupService,
 };
 pub use inspection::{list_inspection_executions, record_inspection};
-pub use lec::{apply_lec_change, apply_risk_level, calculate_risk_candidate_lec, validate_lec};
+pub use lec::{
+    apply_lec_change, apply_risk_level, apply_risk_matrix, calculate_risk_candidate_lec, validate_lec,
+};
 pub use pdf::{extract_pdf_text, generate_risk_pdf, render_risk_report_text, PdfRequest};
 pub use profile::{get_risk_company_profile, save_risk_company_profile, seed_company_name};
 pub use prompts::{
@@ -56,8 +58,10 @@ pub use prompts::{
 };
 pub use remediation::{
     add_remediation_evidence, article_compliance, create_remediation, evidence_removed_at,
-    get_remediation, list_remediation_order_summaries, list_remediations,
-    read_remediation_evidence, remove_remediation_evidence, transition_remediation,
+    get_remediation, is_remediation_overdue, list_due_soon_remediations,
+    list_overdue_remediations, list_remediation_order_summaries, list_remediation_queues,
+    list_remediations, read_remediation_evidence, remove_remediation_evidence,
+    transition_remediation, RemediationQueues,
 };
 pub use session::{Clock, SessionState};
 pub use snapshot::{
@@ -67,7 +71,7 @@ pub use types::{
     normalize_legal_basis, parse_create_remediation, parse_profile, parse_record_inspection,
     parse_transition, Activity, AddRemediationEvidenceInput, AiSettings, Article, Company,
     CompanySession, ControlMeasure, CreateRemediationInput, InspectionExecution, InspectionItem,
-    RecordInspectionInput, RemediationOrder, RiskCompanyProfile, RiskItem, RiskLevel,
-    SourceSnapshot, TransitionRemediationInput,
+    RecordInspectionInput, RemediationOrder, RemediationOrderSummary, RiskCompanyProfile, RiskItem,
+    RiskLevel, SourceSnapshot, TransitionRemediationInput,
 };
 pub use xlsx::XlsxSheet;

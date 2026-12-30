@@ -13,11 +13,15 @@ enum Act {
     Step(RiskStep),
     SaveProfile,
     SaveActivity,
+    UpdateActivity,
+    NewActivity,
     ConfirmActivities,
     DeleteActivity,
     SelectActivity(i64),
     SaveRisk,
     UpdateLec,
+    UpdateRiskLevel,
+    UpdateMatrix,
     SelectRisk(i64),
     LaunchTrainingFromRisk(i64),
     LaunchTrainingFromOrder(String),
@@ -26,12 +30,17 @@ enum Act {
     SelectCandidate(String),
     AdoptCandidate,
     SaveControl,
+    UpdateControl,
+    NewControl,
     SelectControl(i64),
     DeleteControl,
     GenerateFollowup,
     SelectFollowup(String),
     AdoptFollowup,
     SaveInspection,
+    UpdateInspection,
+    NewInspection,
+    DeleteInspection,
     SelectInspection(i64),
     RecordInspection,
     OpenRemediation,
@@ -100,14 +109,27 @@ fn apply(model: &mut ShellModel, action: Act) {
         }
         Act::SaveProfile => model.save_risk_profile().map(|_| ()),
         Act::SaveActivity => model.save_activity_form().map(|_| ()),
+        Act::UpdateActivity => model.update_selected_activity().map(|_| ()),
+        Act::NewActivity => {
+            model.start_new_activity();
+            return;
+        }
         Act::ConfirmActivities => model.confirm_risk_activities(),
         Act::DeleteActivity => model.delete_selected_activity(),
         Act::SelectActivity(id) => {
             model.select_activity(id);
             return;
         }
-        Act::SaveRisk => model.save_lec_risk().map(|_| ()),
+        Act::SaveRisk => {
+            if model.risk.eval_method == "matrix" {
+                model.save_matrix_risk().map(|_| ())
+            } else {
+                model.save_lec_risk().map(|_| ())
+            }
+        }
         Act::UpdateLec => model.update_selected_lec(),
+        Act::UpdateRiskLevel => model.update_selected_risk_level(),
+        Act::UpdateMatrix => model.update_selected_matrix(),
         Act::SelectRisk(id) => {
             model.select_risk(id);
             return;
@@ -122,6 +144,11 @@ fn apply(model: &mut ShellModel, action: Act) {
         }
         Act::AdoptCandidate => model.adopt_selected_candidate().map(|_| ()),
         Act::SaveControl => model.save_control_form().map(|_| ()),
+        Act::UpdateControl => model.update_selected_control().map(|_| ()),
+        Act::NewControl => {
+            model.start_new_control();
+            return;
+        }
         Act::SelectControl(id) => {
             model.select_control(id);
             return;
@@ -134,6 +161,12 @@ fn apply(model: &mut ShellModel, action: Act) {
         }
         Act::AdoptFollowup => model.adopt_selected_followup().map(|_| ()),
         Act::SaveInspection => model.save_inspection_form().map(|_| ()),
+        Act::UpdateInspection => model.update_selected_inspection().map(|_| ()),
+        Act::NewInspection => {
+            model.start_new_inspection();
+            return;
+        }
+        Act::DeleteInspection => model.delete_selected_inspection(),
         Act::SelectInspection(id) => {
             model.select_inspection(id);
             return;
@@ -397,9 +430,18 @@ fn activities(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         }
     });
     model.risk.activity_type = kind;
-    ui.horizontal(|ui| {
+    paint(model, "保存活动");
+    paint(model, "更新活动");
+    paint(model, "新建活动");
+    ui.horizontal_wrapped(|ui| {
         if ui.button(crate::i18n::tr(model.locale, "保存活动")).clicked() {
             *action = Act::SaveActivity;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "更新活动")).clicked() {
+            *action = Act::UpdateActivity;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "新建活动")).clicked() {
+            *action = Act::NewActivity;
         }
         if ui.button(crate::i18n::tr(model.locale, "确认全部活动")).clicked() {
             *action = Act::ConfirmActivities;
@@ -436,6 +478,34 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
             .color(palette.text_muted)
             .size(12.0),
     );
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "评价方法")).color(palette.text_secondary));
+    let mut method = model.risk.eval_method.clone();
+    combo(
+        ui,
+        "eval-method",
+        crate::i18n::tr(
+            model.locale,
+            if method == "matrix" {
+                "风险矩阵"
+            } else {
+                "LEC 评价"
+            },
+        ),
+        |ui| {
+            ui.selectable_value(
+                &mut method,
+                "lec".to_string(),
+                crate::i18n::tr(model.locale, "LEC 评价"),
+            );
+            ui.selectable_value(
+                &mut method,
+                "matrix".to_string(),
+                crate::i18n::tr(model.locale, "风险矩阵"),
+            );
+        },
+    );
+    model.risk.eval_method = method;
+    paint(model, "风险矩阵");
     field(
         ui,
         model.locale,
@@ -464,21 +534,86 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         &mut model.risk.accident_type,
         "如：物体打击",
     );
-    ui.horizontal(|ui| {
-        lec_box(ui, "L", &mut model.risk.lec_l);
-        lec_box(ui, "E", &mut model.risk.lec_e);
-        lec_box(ui, "C", &mut model.risk.lec_c);
-    });
-    if let Some(preview) = preview_lec(&model.risk.lec_l, &model.risk.lec_e, &model.risk.lec_c) {
-        paint(model, &preview);
-        ui.label(RichText::new(&preview).color(palette.text_heading));
+    if model.risk.eval_method == "matrix" {
+        field(
+            ui,
+            model.locale,
+            palette,
+            "可能性",
+            &mut model.risk.matrix_likelihood,
+            "如：可能",
+        );
+        field(
+            ui,
+            model.locale,
+            palette,
+            "严重性",
+            &mut model.risk.matrix_severity,
+            "如：严重",
+        );
+        field(
+            ui,
+            model.locale,
+            palette,
+            "矩阵等级",
+            &mut model.risk.matrix_level,
+            "如：高",
+        );
+        paint(model, "可能性");
+        paint(model, "严重性");
+        paint(model, "矩阵等级");
+    } else {
+        ui.horizontal(|ui| {
+            lec_box(ui, "L", &mut model.risk.lec_l);
+            lec_box(ui, "E", &mut model.risk.lec_e);
+            lec_box(ui, "C", &mut model.risk.lec_c);
+        });
+        if let Some(preview) = preview_lec(&model.risk.lec_l, &model.risk.lec_e, &model.risk.lec_c) {
+            paint(model, &preview);
+            ui.label(RichText::new(&preview).color(palette.text_heading));
+        }
     }
-    ui.horizontal(|ui| {
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "风险等级")).color(palette.text_secondary));
+    let mut level = model.risk.risk_level_edit.clone();
+    combo(
+        ui,
+        "risk-level-edit",
+        crate::i18n::tr(model.locale, level_label(&level)),
+        |ui| {
+            for (value, label) in [
+                ("red", crate::i18n::tr(model.locale, "重大风险")),
+                ("orange", crate::i18n::tr(model.locale, "较大风险")),
+                ("yellow", crate::i18n::tr(model.locale, "一般风险")),
+                ("blue", crate::i18n::tr(model.locale, "低风险")),
+            ] {
+                ui.selectable_value(&mut level, value.to_string(), label);
+            }
+        },
+    );
+    model.risk.risk_level_edit = level;
+    field(
+        ui,
+        model.locale,
+        palette,
+        "调整理由",
+        &mut model.risk.adjust_reason,
+        "请输入调整理由（必填）",
+    );
+    paint(model, "调整理由");
+    paint(model, "更新矩阵");
+    paint(model, "更新风险等级");
+    ui.horizontal_wrapped(|ui| {
         if ui.button(crate::i18n::tr(model.locale, "保存风险")).clicked() {
             *action = Act::SaveRisk;
         }
         if ui.button(crate::i18n::tr(model.locale, "更新 LEC")).clicked() {
             *action = Act::UpdateLec;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "更新矩阵")).clicked() {
+            *action = Act::UpdateMatrix;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "更新风险等级")).clicked() {
+            *action = Act::UpdateRiskLevel;
         }
         if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成风险条目")).clicked() {
             *action = Act::GenerateStep;
@@ -487,12 +622,21 @@ fn evaluation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
     ui.separator();
     for risk in model.risk.risks.clone() {
         let selected = model.risk.selected_risk == Some(risk.id);
-        let text = format!(
-            "{} · {} · D {}",
-            risk.hazard_source,
-            crate::i18n::tr(model.locale, level_label(&risk.risk_level)),
-            risk.lec_d.map(format_d).unwrap_or_else(|| "—".to_string())
-        );
+        let text = if risk.eval_method == "matrix" {
+            format!(
+                "{} · {} · {}",
+                risk.hazard_source,
+                crate::i18n::tr(model.locale, level_label(&risk.risk_level)),
+                risk.matrix_level.clone().unwrap_or_else(|| "—".to_string())
+            )
+        } else {
+            format!(
+                "{} · {} · D {}",
+                risk.hazard_source,
+                crate::i18n::tr(model.locale, level_label(&risk.risk_level)),
+                risk.lec_d.map(format_d).unwrap_or_else(|| "—".to_string())
+            )
+        };
         if ui.selectable_label(selected, text).clicked() {
             *action = Act::SelectRisk(risk.id);
         }
@@ -585,9 +729,16 @@ fn controls(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action:
         &mut model.risk.responsible_role,
         "如：现场监护",
     );
+    paint(model, "更新措施");
     ui.horizontal_wrapped(|ui| {
         if ui.button(crate::i18n::tr(model.locale, "保存措施")).clicked() {
             *action = Act::SaveControl;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "更新措施")).clicked() {
+            *action = Act::UpdateControl;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "新建措施")).clicked() {
+            *action = Act::NewControl;
         }
         if ui.button(crate::i18n::tr(model.locale, "删除措施")).clicked() {
             *action = Act::DeleteControl;
@@ -658,12 +809,25 @@ fn inspections(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
         }
     });
     model.risk.inspection_level = level;
-    if ui.button(crate::i18n::tr(model.locale, "保存排查项")).clicked() {
-        *action = Act::SaveInspection;
-    }
-    if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成排查项")).clicked() {
-        *action = Act::GenerateStep;
-    }
+    paint(model, "更新排查项");
+    paint(model, "删除排查项");
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(crate::i18n::tr(model.locale, "保存排查项")).clicked() {
+            *action = Act::SaveInspection;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "更新排查项")).clicked() {
+            *action = Act::UpdateInspection;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "新建排查项")).clicked() {
+            *action = Act::NewInspection;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "删除排查项")).clicked() {
+            *action = Act::DeleteInspection;
+        }
+        if ui.button(crate::i18n::tr(model.locale, "用已配置模型生成排查项")).clicked() {
+            *action = Act::GenerateStep;
+        }
+    });
     for item in model.risk.inspections.clone() {
         let selected = model.risk.selected_inspection == Some(item.id);
         let text = format!("{} · {}", item.content, crate::i18n::tr(model.locale, frequency_label(&item.frequency)));
@@ -753,6 +917,36 @@ fn remediation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
                 );
                 if ui.selectable_label(selected, text).clicked() {
                     *action = Act::SelectExecution(execution.id);
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new(crate::i18n::tr(model.locale, "已逾期")).color(palette.text_secondary));
+            paint(model, "已逾期");
+            for order in model.risk.overdue_orders.clone() {
+                let selected = model.risk.selected_order == order.id;
+                let text = format!(
+                    "{} · {} · {}",
+                    order.title,
+                    crate::i18n::tr(model.locale, order_status_label(&order.status)),
+                    order.deadline
+                );
+                if ui.selectable_label(selected, text).clicked() {
+                    *action = Act::SelectOrder(order.id.clone());
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new(crate::i18n::tr(model.locale, "即将到期")).color(palette.text_secondary));
+            paint(model, "即将到期");
+            for order in model.risk.due_soon_orders.clone() {
+                let selected = model.risk.selected_order == order.id;
+                let text = format!(
+                    "{} · {} · {}",
+                    order.title,
+                    crate::i18n::tr(model.locale, order_status_label(&order.status)),
+                    order.deadline
+                );
+                if ui.selectable_label(selected, text).clicked() {
+                    *action = Act::SelectOrder(order.id.clone());
                 }
             }
             ui.separator();
