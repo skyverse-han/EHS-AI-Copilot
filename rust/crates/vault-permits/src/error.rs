@@ -22,6 +22,13 @@ impl PermitError {
         }
     }
 
+    pub fn feature_unavailable(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code: Some("FEATURE_UNAVAILABLE"),
+        }
+    }
+
     pub fn code(&self) -> Option<&'static str> {
         self.code
     }
