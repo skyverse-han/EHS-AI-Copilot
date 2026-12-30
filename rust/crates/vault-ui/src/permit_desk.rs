@@ -7,12 +7,13 @@ use std::process::Command;
 use chrono::{Local, NaiveDate, TimeZone};
 use vault_permits::{
     convert_cad_to_zones, generate_personnel_excel, get_weather_analysis, import_personnel_excel,
-    parse_cad_file, read_equipment_file, sync_equipment, write_equipment_file,
-    sync_external_system, CertificateInput, CompanySession, EquipmentAsset, EquipmentHttp,
-    ExternalSystemConfig, ExternalSystemKind, FactoryZone, HttpResponse, LifecycleInput,
-    MemoryStore, NewWorkPermit, PermitError, PermitListFilter, PersonnelInput, PersonnelRole,
-    WeatherAnalysisResult, WeatherHttp, WorkPermit, WorkPermitAction, WorkPermitStatus, WorkType,
-    WorkTypeCategory, PERSONNEL_HEADERS, STANDARD_WORK_TYPES,
+    map_equipment_status, parse_cad_file, parse_update_permit, read_equipment_file, sync_equipment,
+    write_equipment_file, sync_external_system, AiAnalysisReport, CertificateInput, CompanySession,
+    EquipmentAsset, EquipmentHttp, EquipmentStatus, EquipmentUpdate, ExternalSystemConfig,
+    ExternalSystemKind, FactoryZone, HttpResponse, LifecycleInput, MemoryStore, NewEquipment,
+    NewWorkPermit, PermitError, PermitListFilter, PersonnelInput, PersonnelRole, WeatherAnalysisResult,
+    WeatherHttp, WorkPermit, WorkPermitAction, WorkPermitStatus, WorkType, WorkTypeCategory,
+    ZoneUpdate, PERSONNEL_HEADERS, STANDARD_WORK_TYPES,
 };
 use vault_session::AppError;
 
@@ -25,6 +26,7 @@ pub(crate) enum PermitPane {
     Zones,
     Equipment,
     Weather,
+    Ai,
 }
 
 pub(crate) struct PermitDesk {
@@ -57,10 +59,22 @@ pub(crate) struct PermitDesk {
     pub excel_path: String,
     pub excel_headers: Vec<String>,
     pub zone_path: String,
+    pub annotation_path: String,
     pub zone_name: String,
+    pub zone_type: String,
+    pub zone_risk: String,
+    pub zone_description: String,
+    pub selected_zone_id: String,
+    pub zone_export_path: String,
     pub zones: Vec<FactoryZone>,
     pub equipment_path: String,
     pub equipment_export_path: String,
+    pub equipment_name: String,
+    pub equipment_code: String,
+    pub equipment_type: String,
+    pub equipment_status: String,
+    pub equipment_description: String,
+    pub selected_equipment_id: String,
     pub custom_type_name: String,
     pub sync_kind: String,
     pub sync_endpoint: String,
@@ -72,6 +86,11 @@ pub(crate) struct PermitDesk {
     pub weather_key: String,
     pub weather_line: String,
     pub weather_http: Option<Box<dyn WeatherHttp>>,
+    pub ai_reports: Vec<AiAnalysisReport>,
+    pub permit_ai_reports: Vec<AiAnalysisReport>,
+    pub selected_report_id: String,
+    pub current_report: Option<AiAnalysisReport>,
+    pub ai_line: String,
     pub error: Option<String>,
     pub notice: Option<String>,
     pub painted: Vec<String>,
@@ -112,10 +131,22 @@ impl Default for PermitDesk {
                 .map(|header| (*header).to_string())
                 .collect(),
             zone_path: String::new(),
+            annotation_path: String::new(),
             zone_name: String::new(),
+            zone_type: String::new(),
+            zone_risk: "1".into(),
+            zone_description: String::new(),
+            selected_zone_id: String::new(),
+            zone_export_path: String::new(),
             zones: Vec::new(),
             equipment_path: String::new(),
             equipment_export_path: String::new(),
+            equipment_name: String::new(),
+            equipment_code: String::new(),
+            equipment_type: String::new(),
+            equipment_status: "正常".into(),
+            equipment_description: String::new(),
+            selected_equipment_id: String::new(),
             custom_type_name: String::new(),
             sync_kind: "file".into(),
             sync_endpoint: String::new(),
@@ -127,6 +158,11 @@ impl Default for PermitDesk {
             weather_key: String::new(),
             weather_line: String::new(),
             weather_http: None,
+            ai_reports: Vec::new(),
+            permit_ai_reports: Vec::new(),
+            selected_report_id: String::new(),
+            current_report: None,
+            ai_line: String::new(),
             error: None,
             notice: None,
             painted: Vec::new(),
@@ -269,7 +305,49 @@ impl ShellModel {
 
     pub fn select_permit(&mut self, id: &str) -> Result<(), AppError> {
         self.permits.selected_id = id.to_string();
-        self.refresh_permit_lists()
+        self.refresh_permit_lists()?;
+        if let Some(permit) = self.permits.current.clone() {
+            self.permits.work_type_id = permit.work_type_id;
+            self.permits.work_location = permit.work_location;
+            self.permits.work_content = permit.work_content;
+            self.permits.applicant_name = permit.applicant_name;
+            if let Some(start) = permit.work_start_time.as_millis() {
+                self.permits.work_start = start.to_string();
+            }
+            if let Some(end) = permit.work_end_time.as_millis() {
+                self.permits.work_end = end.to_string();
+            }
+        }
+        Ok(())
+    }
+
+    /// 草稿或驳回的申请可改地点和内容。参数先走 `parse_update_permit`，再写入 `update_work_permit`。
+    pub fn update_permit_from_form(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let company_id = self.company_id_for_permit()?;
+        let permit = self
+            .permits
+            .current
+            .clone()
+            .ok_or_else(|| self.note_permit(AppError::message("请先选择作业申请")))?;
+        if permit.status != WorkPermitStatus::Draft && permit.status != WorkPermitStatus::Rejected {
+            return Err(self.note_permit(AppError::message("只有草稿和驳回的申请可修改")));
+        }
+        let body = serde_json::json!({
+            "expectedRevision": permit.revision,
+            "workLocation": self.permits.work_location,
+            "workContent": self.permits.work_content,
+        });
+        let update = parse_update_permit(&body).map_err(|error| self.note_permit(lift(error)))?;
+        {
+            let store = self.permit_store_mut()?;
+            store
+                .update_work_permit(&permit.id, &company_id, update)
+                .map_err(lift)?;
+        }
+        self.refresh_permit_lists()?;
+        self.ok_permit("已更新作业申请");
+        Ok(())
     }
 
     pub fn add_permit_person(&mut self) -> Result<String, AppError> {
@@ -426,6 +504,107 @@ impl ShellModel {
         Ok(count)
     }
 
+    pub fn import_image_annotation_file(&mut self, path: &Path) -> Result<usize, AppError> {
+        self.reload_permits()?;
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| self.note_permit(AppError::message(error.to_string())))?;
+        let created = {
+            let store = self.permit_store_mut()?;
+            store
+                .import_image_annotation(&text, None)
+                .map_err(lift)?
+        };
+        let count = created.len();
+        self.permits.annotation_path = path.to_string_lossy().into_owned();
+        self.refresh_permit_lists()?;
+        self.ok_permit(format!("已导入 {count} 个图片标注区域"));
+        Ok(count)
+    }
+
+    pub fn select_zone(&mut self, id: &str) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let zone = self
+            .permits
+            .zones
+            .iter()
+            .find(|zone| zone.id == id)
+            .cloned()
+            .ok_or_else(|| self.note_permit(AppError::message("区域不存在")))?;
+        self.permits.selected_zone_id = zone.id;
+        self.permits.zone_name = zone.zone_name;
+        self.permits.zone_type = zone.zone_type.unwrap_or_default();
+        self.permits.zone_risk = zone.risk_level.to_string();
+        self.permits.zone_description = zone.description.unwrap_or_default();
+        Ok(())
+    }
+
+    pub fn update_selected_zone(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let id = if self.permits.selected_zone_id.is_empty() {
+            return Err(self.note_permit(AppError::message("请先选择工厂区域")));
+        } else {
+            self.permits.selected_zone_id.clone()
+        };
+        let name = self.permits.zone_name.trim().to_string();
+        if name.is_empty() {
+            return Err(self.note_permit(AppError::message("请填写区域名称")));
+        }
+        let risk = self
+            .permits
+            .zone_risk
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| self.note_permit(AppError::message("区域风险等级无效")))?;
+        let zone_type = self.permits.zone_type.clone();
+        let description = self.permits.zone_description.clone();
+        {
+            let store = self.permit_store_mut()?;
+            store
+                .update_zone(
+                    &id,
+                    ZoneUpdate {
+                        zone_name: Some(name),
+                        zone_type: Some(zone_type),
+                        risk_level: Some(risk),
+                        description: Some(description),
+                        ..ZoneUpdate::default()
+                    },
+                )
+                .map_err(lift)?;
+        }
+        self.refresh_permit_lists()?;
+        self.ok_permit("已更新工厂区域");
+        Ok(())
+    }
+
+    pub fn delete_selected_zone(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let id = if self.permits.selected_zone_id.is_empty() {
+            return Err(self.note_permit(AppError::message("请先选择工厂区域")));
+        } else {
+            self.permits.selected_zone_id.clone()
+        };
+        {
+            let store = self.permit_store_mut()?;
+            store.delete_zone(&id).map_err(lift)?;
+        }
+        self.permits.selected_zone_id.clear();
+        self.refresh_permit_lists()?;
+        self.ok_permit("已删除工厂区域");
+        Ok(())
+    }
+
+    pub fn export_factory_map_file(&mut self, path: &Path) -> Result<(), AppError> {
+        self.reload_permits()?;
+        {
+            let store = self.permit_store()?;
+            store.write_factory_map(path).map_err(lift)?;
+        }
+        self.permits.zone_export_path = path.to_string_lossy().into_owned();
+        self.ok_permit(format!("已导出工厂区域：{}", path.display()));
+        Ok(())
+    }
+
     pub fn save_manual_zone(&mut self) -> Result<(), AppError> {
         self.reload_permits()?;
         let name = self.permits.zone_name.trim().to_string();
@@ -529,6 +708,161 @@ impl ShellModel {
         Ok(imported)
     }
 
+    pub fn create_equipment_from_form(&mut self) -> Result<String, AppError> {
+        self.reload_permits()?;
+        let name = self.permits.equipment_name.trim().to_string();
+        if name.is_empty() {
+            return Err(self.note_permit(AppError::message("请填写设备名称")));
+        }
+        let equipment_code = empty_to_none(&self.permits.equipment_code);
+        let equipment_type = empty_to_none(&self.permits.equipment_type);
+        let location_zone_id = empty_to_none(&self.permits.selected_zone_id);
+        let status = parse_equipment_status(&self.permits.equipment_status);
+        let description = empty_to_none(&self.permits.equipment_description);
+        let created = {
+            let store = self.permit_store_mut()?;
+            store.create_equipment(NewEquipment {
+                equipment_name: name,
+                equipment_code,
+                equipment_type,
+                location_zone_id,
+                status: Some(status),
+                last_maintenance_date: None,
+                next_maintenance_date: None,
+                description,
+            })
+        };
+        self.permits.selected_equipment_id = created.id.clone();
+        self.refresh_permit_lists()?;
+        self.ok_permit("已添加设备");
+        Ok(created.id)
+    }
+
+    pub fn select_equipment(&mut self, id: &str) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let asset = self
+            .permits
+            .equipment
+            .iter()
+            .find(|item| item.id == id)
+            .cloned()
+            .ok_or_else(|| self.note_permit(AppError::message("设备不存在")))?;
+        self.permits.selected_equipment_id = asset.id;
+        self.permits.equipment_name = asset.equipment_name;
+        self.permits.equipment_code = asset.equipment_code.unwrap_or_default();
+        self.permits.equipment_type = asset.equipment_type.unwrap_or_default();
+        self.permits.equipment_status = equipment_status_label(asset.status).into();
+        self.permits.equipment_description = asset.description.unwrap_or_default();
+        if let Some(zone_id) = asset.location_zone_id {
+            self.permits.selected_zone_id = zone_id;
+        }
+        Ok(())
+    }
+
+    pub fn update_selected_equipment(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let id = if self.permits.selected_equipment_id.is_empty() {
+            return Err(self.note_permit(AppError::message("请先选择设备")));
+        } else {
+            self.permits.selected_equipment_id.clone()
+        };
+        let name = self.permits.equipment_name.trim().to_string();
+        if name.is_empty() {
+            return Err(self.note_permit(AppError::message("请填写设备名称")));
+        }
+        let equipment_code = self.permits.equipment_code.clone();
+        let equipment_type = self.permits.equipment_type.clone();
+        let location_zone_id = self.permits.selected_zone_id.clone();
+        let status = parse_equipment_status(&self.permits.equipment_status);
+        let description = self.permits.equipment_description.clone();
+        {
+            let store = self.permit_store_mut()?;
+            store
+                .update_equipment(
+                    &id,
+                    EquipmentUpdate {
+                        equipment_name: Some(name),
+                        equipment_code: Some(equipment_code),
+                        equipment_type: Some(equipment_type),
+                        location_zone_id: Some(location_zone_id),
+                        status: Some(status),
+                        description: Some(description),
+                        ..EquipmentUpdate::default()
+                    },
+                )
+                .map_err(lift)?;
+        }
+        self.refresh_permit_lists()?;
+        self.ok_permit("已更新设备");
+        Ok(())
+    }
+
+    pub fn delete_selected_equipment(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let id = if self.permits.selected_equipment_id.is_empty() {
+            return Err(self.note_permit(AppError::message("请先选择设备")));
+        } else {
+            self.permits.selected_equipment_id.clone()
+        };
+        {
+            let store = self.permit_store_mut()?;
+            store.delete_equipment(&id).map_err(lift)?;
+        }
+        self.permits.selected_equipment_id.clear();
+        self.refresh_permit_lists()?;
+        self.ok_permit("已删除设备");
+        Ok(())
+    }
+
+    pub fn select_ai_report(&mut self, id: &str) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let company_id = self.company_id_for_permit()?;
+        let report = {
+            let store = self.permit_store()?;
+            store.ai_report(id, &company_id)
+        }
+        .ok_or_else(|| self.note_permit(AppError::message("分析报告不存在")))?;
+        self.permits.selected_report_id = report.id.clone();
+        self.permits.current_report = Some(report);
+        Ok(())
+    }
+
+    pub fn trigger_permit_ai_analysis(&mut self) -> Result<(), AppError> {
+        self.reload_permits()?;
+        let company_id = self.company_id_for_permit()?;
+        let permit_id = self.require_permit_id()?;
+        let before = self.permits.current.clone();
+        let result = {
+            let store = self.permit_store()?;
+            store.trigger_ai_analysis(&permit_id, &company_id)
+        };
+        match result {
+            Ok(()) => {
+                self.refresh_permit_lists()?;
+                Ok(())
+            }
+            Err(error) => {
+                let lifted = lift(error);
+                let line = match lifted.code.as_str() {
+                    "" => lifted.message.clone(),
+                    code => format!("{code}: {}", lifted.message),
+                };
+                self.permits.ai_line = line;
+                self.refresh_permit_lists()?;
+                if let Some(before) = before {
+                    if let Some(current) = &self.permits.current {
+                        if current.status != before.status {
+                            return Err(self.note_permit(AppError::message(
+                                "触发分析后许可状态被改写",
+                            )));
+                        }
+                    }
+                }
+                Err(self.note_permit(lifted))
+            }
+        }
+    }
+
     pub fn query_permit_weather(&mut self) -> Result<WeatherAnalysisResult, AppError> {
         self.reload_permits()?;
         let location = if self.permits.weather_location.trim().is_empty() {
@@ -599,7 +933,7 @@ impl ShellModel {
 
     fn refresh_permit_lists(&mut self) -> Result<(), AppError> {
         let company_id = self.company_id_for_permit()?;
-        let (types, permits, zones, equipment, current) = {
+        let (types, permits, zones, equipment, current, reports, permit_reports, current_report) = {
             let store = self.permit_store()?;
             let types = store.work_types();
             let permits = store.work_permits(&PermitListFilter {
@@ -611,7 +945,29 @@ impl ShellModel {
             } else {
                 store.work_permit(&self.permits.selected_id, &company_id)
             };
-            (types, permits, store.zones(), store.equipment(), current)
+            let reports = store.ai_reports(&company_id).map_err(lift)?;
+            let permit_reports = if self.permits.selected_id.is_empty() {
+                Vec::new()
+            } else {
+                store
+                    .ai_reports_for_permit(&self.permits.selected_id, &company_id)
+                    .map_err(lift)?
+            };
+            let current_report = if self.permits.selected_report_id.is_empty() {
+                permit_reports.first().cloned().or_else(|| reports.first().cloned())
+            } else {
+                store.ai_report(&self.permits.selected_report_id, &company_id)
+            };
+            (
+                types,
+                permits,
+                store.zones(),
+                store.equipment(),
+                current,
+                reports,
+                permit_reports,
+                current_report,
+            )
         };
         if self.permits.work_type_id.is_empty() {
             if let Some(first) = types.first() {
@@ -628,6 +984,14 @@ impl ShellModel {
         self.permits.zones = zones;
         self.permits.equipment = equipment;
         self.permits.current = current;
+        self.permits.ai_reports = reports;
+        self.permits.permit_ai_reports = permit_reports;
+        if let Some(report) = &current_report {
+            self.permits.selected_report_id = report.id.clone();
+        } else {
+            self.permits.selected_report_id.clear();
+        }
+        self.permits.current_report = current_report;
         self.permits.excel_headers = PERSONNEL_HEADERS
             .iter()
             .map(|header| (*header).to_string())
@@ -783,6 +1147,18 @@ fn parse_local_datetime(text: &str) -> Option<i64> {
         .from_local_datetime(&naive)
         .earliest()
         .map(|value| value.timestamp_millis())
+}
+
+pub(crate) fn equipment_status_label(status: EquipmentStatus) -> &'static str {
+    match status {
+        EquipmentStatus::Normal => "正常",
+        EquipmentStatus::Maintenance => "维修中",
+        EquipmentStatus::OutOfService => "停用",
+    }
+}
+
+fn parse_equipment_status(value: &str) -> EquipmentStatus {
+    map_equipment_status(value)
 }
 
 fn empty_to_none(value: &str) -> Option<String> {

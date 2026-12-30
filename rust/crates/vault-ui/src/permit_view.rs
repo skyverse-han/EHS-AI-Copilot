@@ -6,15 +6,17 @@ use egui::{RichText, ScrollArea, TextEdit};
 
 use crate::model::{CompactPane, ShellModel};
 use crate::permit_desk::{
-    action_label, available_actions, standard_type_names, status_label, PermitPane,
+    action_label, available_actions, equipment_status_label, standard_type_names, status_label,
+    PermitPane,
 };
 use crate::theme::Palette;
-use vault_permits::{WorkPermitAction, PERSONNEL_HEADERS};
+use vault_permits::{EquipmentStatus, WorkPermitAction, WorkPermitStatus, PERSONNEL_HEADERS};
 
 enum Act {
     None,
     Pane(PermitPane),
     Create,
+    UpdatePermit,
     Select(String),
     AddPerson,
     SelectPerson(String),
@@ -23,12 +25,23 @@ enum Act {
     ExportExcel,
     ImportExcel,
     ImportZones,
+    ImportAnnotation,
     SaveZone,
+    SelectZone(String),
+    UpdateZone,
+    DeleteZone,
+    ExportZones,
     ImportEquipment,
+    CreateEquipment,
+    SelectEquipment(String),
+    UpdateEquipment,
+    DeleteEquipment,
     CreateCustomType,
     ExportEquipment(&'static str),
     SyncEquipment,
     QueryWeather,
+    TriggerAi,
+    SelectReport(String),
 }
 
 pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette, compact: bool) {
@@ -68,6 +81,7 @@ fn apply(model: &mut ShellModel, action: Act) {
             return;
         }
         Act::Create => model.create_permit_from_form().map(|_| ()),
+        Act::UpdatePermit => model.update_permit_from_form(),
         Act::Select(id) => model.select_permit(&id),
         Act::AddPerson => model.add_permit_person().map(|_| ()),
         Act::SelectPerson(id) => {
@@ -88,11 +102,30 @@ fn apply(model: &mut ShellModel, action: Act) {
             let path = Path::new(model.permits.zone_path.trim()).to_path_buf();
             model.import_factory_file(&path).map(|_| ())
         }
+        Act::ImportAnnotation => {
+            let path = Path::new(model.permits.annotation_path.trim()).to_path_buf();
+            model.import_image_annotation_file(&path).map(|_| ())
+        }
         Act::SaveZone => model.save_manual_zone(),
+        Act::SelectZone(id) => model.select_zone(&id),
+        Act::UpdateZone => model.update_selected_zone(),
+        Act::DeleteZone => model.delete_selected_zone(),
+        Act::ExportZones => {
+            let path = if model.permits.zone_export_path.trim().is_empty() {
+                std::env::temp_dir().join("factory-map.json")
+            } else {
+                Path::new(model.permits.zone_export_path.trim()).to_path_buf()
+            };
+            model.export_factory_map_file(&path)
+        }
         Act::ImportEquipment => {
             let path = Path::new(model.permits.equipment_path.trim()).to_path_buf();
             model.import_equipment_file(&path).map(|_| ())
         }
+        Act::CreateEquipment => model.create_equipment_from_form().map(|_| ()),
+        Act::SelectEquipment(id) => model.select_equipment(&id),
+        Act::UpdateEquipment => model.update_selected_equipment(),
+        Act::DeleteEquipment => model.delete_selected_equipment(),
         Act::CreateCustomType => model.create_custom_work_type().map(|_| ()),
         Act::ExportEquipment(ext) => {
             let path = if model.permits.equipment_export_path.trim().is_empty() {
@@ -109,6 +142,8 @@ fn apply(model: &mut ShellModel, action: Act) {
         }
         Act::SyncEquipment => model.sync_equipment_from_config().map(|_| ()),
         Act::QueryWeather => model.query_permit_weather().map(|_| ()),
+        Act::TriggerAi => model.trigger_permit_ai_analysis(),
+        Act::SelectReport(id) => model.select_ai_report(&id),
     };
     if let Err(error) = result {
         model.permits.error = Some(error.message);
@@ -138,6 +173,7 @@ fn navigation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, actio
         (PermitPane::Zones, crate::i18n::tr(model.locale, "工厂区域")),
         (PermitPane::Equipment, crate::i18n::tr(model.locale, "设备台账")),
         (PermitPane::Weather, crate::i18n::tr(model.locale, "天气影响")),
+        (PermitPane::Ai, crate::i18n::tr(model.locale, "AI 分析报告")),
     ] {
         if ui
             .selectable_label(model.permits.pane == pane, label)
@@ -180,6 +216,7 @@ fn work(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mu
         PermitPane::Zones => zones(ui, model, palette, action),
         PermitPane::Equipment => equipment(ui, model, palette, action),
         PermitPane::Weather => weather(ui, model, palette, action),
+        PermitPane::Ai => ai_reports(ui, model, palette, action),
     }
     if let Some(error) = model.permit_error().map(str::to_string) {
         paint(model, &error);
@@ -249,6 +286,19 @@ fn permit_form(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, acti
     }
     if ui.button(crate::i18n::tr(model.locale, "创建作业申请")).clicked() {
         *action = Act::Create;
+    }
+    if let Some(permit) = model.permits.current.clone() {
+        if permit.status == WorkPermitStatus::Draft || permit.status == WorkPermitStatus::Rejected {
+            paint(model, "草稿或驳回后可改地点和内容");
+            ui.label(
+                RichText::new(crate::i18n::tr(model.locale, "草稿或驳回后可改地点和内容"))
+                    .color(palette.text_muted)
+                    .size(12.0),
+            );
+            if ui.button(crate::i18n::tr(model.locale, "保存地点和内容")).clicked() {
+                *action = Act::UpdatePermit;
+            }
+        }
     }
     ui.separator();
     if let Some(permit) = model.permits.current.clone() {
@@ -386,16 +436,63 @@ fn zones(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &m
     if ui.button(crate::i18n::tr(model.locale, "导入 DXF/JSON")).clicked() {
         *action = Act::ImportZones;
     }
-    field(ui, model.locale, palette, "区域名称", &mut model.permits.zone_name, "手填区域");
-    if ui.button(crate::i18n::tr(model.locale, "保存区域")).clicked() {
-        *action = Act::SaveZone;
+    field(
+        ui,
+        model.locale,
+        palette,
+        "图片标注文件",
+        &mut model.permits.annotation_path,
+        "图片标注 JSON",
+    );
+    paint(model, "导入图片标注 JSON");
+    if ui.button(crate::i18n::tr(model.locale, "导入图片标注 JSON")).clicked() {
+        *action = Act::ImportAnnotation;
     }
-    for zone in &model.permits.zones {
-        ui.label(format!(
-            "{} · {}",
-            zone.zone_name,
-            zone.zone_type.clone().unwrap_or_default()
-        ));
+    field(ui, model.locale, palette, "区域名称", &mut model.permits.zone_name, "手填区域");
+    field(ui, model.locale, palette, "区域类型", &mut model.permits.zone_type, "储罐区");
+    field(ui, model.locale, palette, "风险等级", &mut model.permits.zone_risk, "1");
+    field(ui, model.locale, palette, "区域说明", &mut model.permits.zone_description, "区域说明");
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(crate::i18n::tr(model.locale, "保存区域")).clicked() {
+            *action = Act::SaveZone;
+        }
+        paint(model, "更新区域");
+        if ui.button(crate::i18n::tr(model.locale, "更新区域")).clicked() {
+            *action = Act::UpdateZone;
+        }
+        paint(model, "删除区域");
+        if ui.button(crate::i18n::tr(model.locale, "删除区域")).clicked() {
+            *action = Act::DeleteZone;
+        }
+        paint(model, "导出工厂区域");
+        if ui.button(crate::i18n::tr(model.locale, "导出工厂区域")).clicked() {
+            *action = Act::ExportZones;
+        }
+    });
+    field(
+        ui,
+        model.locale,
+        palette,
+        "区域导出路径",
+        &mut model.permits.zone_export_path,
+        "factory-map.json",
+    );
+    let zones = model.permits.zones.clone();
+    for zone in zones {
+        let selected = model.permits.selected_zone_id == zone.id;
+        if ui
+            .selectable_label(
+                selected,
+                format!(
+                    "{} · {}",
+                    zone.zone_name,
+                    zone.zone_type.clone().unwrap_or_default()
+                ),
+            )
+            .clicked()
+        {
+            *action = Act::SelectZone(zone.id);
+        }
     }
 }
 
@@ -412,6 +509,48 @@ fn equipment(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action
     if ui.button(crate::i18n::tr(model.locale, "导入设备")).clicked() {
         *action = Act::ImportEquipment;
     }
+    field(ui, model.locale, palette, "设备名称", &mut model.permits.equipment_name, "设备名称");
+    field(ui, model.locale, palette, "设备编号", &mut model.permits.equipment_code, "设备编号");
+    field(ui, model.locale, palette, "设备类型", &mut model.permits.equipment_type, "设备类型");
+    ui.label(RichText::new(crate::i18n::tr(model.locale, "设备状态")).color(palette.text_secondary));
+    egui::ComboBox::from_id_salt("permit-equipment-status")
+        .selected_text(crate::i18n::tr(model.locale, &model.permits.equipment_status))
+        .show_ui(ui, |ui| {
+            for status in [
+                EquipmentStatus::Normal,
+                EquipmentStatus::Maintenance,
+                EquipmentStatus::OutOfService,
+            ] {
+                let label = equipment_status_label(status);
+                ui.selectable_value(
+                    &mut model.permits.equipment_status,
+                    label.to_string(),
+                    crate::i18n::tr(model.locale, label),
+                );
+            }
+        });
+    field(
+        ui,
+        model.locale,
+        palette,
+        "设备说明",
+        &mut model.permits.equipment_description,
+        "设备说明",
+    );
+    ui.horizontal_wrapped(|ui| {
+        paint(model, "添加设备");
+        if ui.button(crate::i18n::tr(model.locale, "添加设备")).clicked() {
+            *action = Act::CreateEquipment;
+        }
+        paint(model, "更新设备");
+        if ui.button(crate::i18n::tr(model.locale, "更新设备")).clicked() {
+            *action = Act::UpdateEquipment;
+        }
+        paint(model, "删除设备");
+        if ui.button(crate::i18n::tr(model.locale, "删除设备")).clicked() {
+            *action = Act::DeleteEquipment;
+        }
+    });
     field(
         ui,
         model.locale,
@@ -421,12 +560,14 @@ fn equipment(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action
         "equipment.json / equipment.csv / equipment.xlsx",
     );
     ui.horizontal_wrapped(|ui| {
+        paint(model, "导出设备 JSON");
         if ui.button(crate::i18n::tr(model.locale, "导出设备 JSON")).clicked() {
             *action = Act::ExportEquipment("json");
         }
         if ui.button(crate::i18n::tr(model.locale, "导出设备 CSV")).clicked() {
             *action = Act::ExportEquipment("csv");
         }
+        paint(model, "导出设备 XLSX");
         if ui.button(crate::i18n::tr(model.locale, "导出设备 XLSX")).clicked() {
             *action = Act::ExportEquipment("xlsx");
         }
@@ -450,12 +591,23 @@ fn equipment(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action
     if ui.button(crate::i18n::tr(model.locale, "同步外部系统")).clicked() {
         *action = Act::SyncEquipment;
     }
-    for asset in &model.permits.equipment {
-        ui.label(format!(
-            "{} · {}",
-            asset.equipment_name,
-            asset.equipment_code.clone().unwrap_or_default()
-        ));
+    let equipment = model.permits.equipment.clone();
+    for asset in equipment {
+        let selected = model.permits.selected_equipment_id == asset.id;
+        if ui
+            .selectable_label(
+                selected,
+                format!(
+                    "{} · {} · {}",
+                    asset.equipment_name,
+                    asset.equipment_code.clone().unwrap_or_default(),
+                    crate::i18n::tr(model.locale, equipment_status_label(asset.status))
+                ),
+            )
+            .clicked()
+        {
+            *action = Act::SelectEquipment(asset.id);
+        }
     }
 }
 
@@ -485,6 +637,104 @@ fn weather(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: 
     }
 }
 
+fn ai_reports(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Act) {
+    heading(ui, model, palette, "AI 分析报告");
+    paint(model, "危险作业 AI 分析功能尚未实现");
+    ui.label(
+        RichText::new(crate::i18n::tr(
+            model.locale,
+            "危险作业 AI 分析功能尚未实现",
+        ))
+        .color(palette.text_muted),
+    );
+    if ui.button(crate::i18n::tr(model.locale, "触发 AI 分析")).clicked() {
+        *action = Act::TriggerAi;
+    }
+    if !model.permits.ai_line.is_empty() {
+        let line = model.permits.ai_line.clone();
+        paint(model, &line);
+        ui.label(RichText::new(&line).color(palette.danger));
+    }
+    ui.separator();
+    heading(ui, model, palette, "历史分析");
+    let reports = if model.permits.selected_id.is_empty() {
+        model.permits.ai_reports.clone()
+    } else {
+        model.permits.permit_ai_reports.clone()
+    };
+    if reports.is_empty() {
+        ui.label(
+            RichText::new(crate::i18n::tr(model.locale, "还没有分析报告。"))
+                .color(palette.text_muted),
+        );
+    }
+    for report in reports {
+        let selected = model.permits.selected_report_id == report.id;
+        let line = format!(
+            "{} · {} · {}",
+            report.risk_level,
+            report.overall_risk_score,
+            report.report_content
+        );
+        paint(model, &line);
+        if ui.selectable_label(selected, line).clicked() {
+            *action = Act::SelectReport(report.id);
+        }
+    }
+    if let Some(report) = model.permits.current_report.clone() {
+        ui.separator();
+        heading(ui, model, palette, "报告正文");
+        paint(model, "综合风险分");
+        ui.label(model.trf(
+            "综合风险分 {}",
+            &[report.overall_risk_score.to_string()],
+        ));
+        ui.label(model.trf("风险等级 {}", &[report.risk_level.clone()]));
+        paint(model, &report.report_content);
+        ui.label(&report.report_content);
+        paint_analysis(ui, model, palette, "天气分析", report.weather_analysis.as_ref());
+        paint_analysis(
+            ui,
+            model,
+            palette,
+            "交叉作业",
+            report.cross_work_analysis.as_ref(),
+        );
+        paint_analysis(
+            ui,
+            model,
+            palette,
+            "人员分析",
+            report.personnel_analysis.as_ref(),
+        );
+        paint_analysis(
+            ui,
+            model,
+            palette,
+            "设备分析",
+            report.equipment_analysis.as_ref(),
+        );
+        for item in report.recommendations {
+            ui.label(item);
+        }
+    }
+}
+
+fn paint_analysis(
+    ui: &mut egui::Ui,
+    model: &mut ShellModel,
+    palette: Palette,
+    title: &str,
+    value: Option<&serde_json::Value>,
+) {
+    heading(ui, model, palette, title);
+    if let Some(value) = value {
+        let text = value.to_string();
+        paint(model, &text);
+        ui.label(text);
+    }
+}
+
 fn detail(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &mut Act) {
     heading(ui, model, palette, "许可详情");
     if let Some(permit) = &model.permits.current {
@@ -500,6 +750,8 @@ fn detail(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette, action: &
     } else {
         ui.label(RichText::new(crate::i18n::tr(model.locale, "尚未选择作业申请。")).color(palette.text_muted));
     }
+    ui.separator();
+    ai_reports(ui, model, palette, action);
     ui.separator();
     weather(ui, model, palette, action);
 }
