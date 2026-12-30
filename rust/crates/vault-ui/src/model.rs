@@ -198,6 +198,16 @@ impl ShellModel {
         tr(self.locale, source)
     }
 
+    pub fn trf(&self, source: &str, values: &[impl AsRef<str>]) -> String {
+        let mut text = self.tr(source);
+        for value in values {
+            if let Some(index) = text.find("{}") {
+                text.replace_range(index..index + 2, value.as_ref());
+            }
+        }
+        text
+    }
+
     pub fn set_locale(&mut self, locale: Locale) {
         self.locale = locale;
         let _ = save_locale(&self.user_data, locale);

@@ -408,5 +408,335 @@ fn permit_custom_type_equipment_export_and_file_sync() {
     shell.export_equipment_file(&export).unwrap();
     let csv = fs::read_to_string(&export).unwrap();
     assert!(csv.contains("桥式起重机"));
+    let json_path = root.join("equipment.json");
+    shell.export_equipment_file(&json_path).unwrap();
+    let json = fs::read_to_string(&json_path).unwrap();
+    assert!(json.contains("桥式起重机"));
+    let xlsx_path = root.join("equipment.xlsx");
+    shell.export_equipment_file(&xlsx_path).unwrap();
+    let imported = vault_permits::read_equipment_file(&xlsx_path).unwrap();
+    assert!(imported.iter().any(|item| item.name == "桥式起重机"));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn backup_restore_keeps_original_company_lifecycle() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "生命周期企业");
+    let original = shell.active_company().unwrap();
+    let file_id = shell.create_regulation("生命周期法规", None).unwrap();
+    let article = shell.create_article("第一条", "每月检查消防设施。").unwrap();
+    shell
+        .judge(&article, ManualJudgment::Compliant)
+        .unwrap();
+    let zip = root.join("company.zip");
+    assert_eq!(shell.create_backup_at(&zip.display().to_string()).unwrap(), 2);
+
+    let restored = root.join("restored-company");
+    shell
+        .restore_backup_at(&zip.display().to_string(), &restored.display().to_string())
+        .unwrap();
+
+    let restore_profile = sandbox();
+    let mut restored_shell = ShellModel::boot(&restore_profile).unwrap();
+    let recovered = restored_shell
+        .recover(&restored.display().to_string())
+        .unwrap();
+    assert_eq!(recovered.id, original.id);
+    assert_eq!(recovered.name, original.name);
+    restored_shell.ensure_compliance_loaded();
+    assert!(restored_shell
+        .regulations()
+        .iter()
+        .any(|file| file.id == file_id && file.name == "生命周期法规"));
+    restored_shell.select_file(&file_id).unwrap();
+    assert_eq!(
+        restored_shell.article_status_label(&article),
+        Some("合规")
+    );
+    let continued = restored_shell
+        .create_article("第二条", "恢复后继续记录条款。")
+        .unwrap();
+    restored_shell
+        .judge(&continued, ManualJudgment::NotApplicable)
+        .unwrap();
+    assert_eq!(
+        restored_shell.article_status_label(&continued),
+        Some("不适用")
+    );
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(restore_profile);
+}
+
+#[test]
+fn risk_candidate_http_rejects_bad_and_overflow_citations() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "候选HTTP企业");
+    shell.create_regulation("吊装安全规程", None).unwrap();
+    shell
+        .create_article("第一条", "吊装作业应当设置警戒区域并检查吊索。")
+        .unwrap();
+    let too_many_items = serde_json::json!({
+        "items": (0..7).map(|_| serde_json::json!({
+            "hazardSource": "吊装坠落",
+            "hazardCategory": "energy",
+            "accidentType": "物体打击",
+            "verification": "核实现场警戒和吊索",
+            "citations": ["R1"]
+        })).collect::<Vec<_>>()
+    })
+    .to_string();
+    let too_many_citations = serde_json::json!({
+        "items": [{
+            "hazardSource": "吊装坠落",
+            "hazardCategory": "energy",
+            "accidentType": "物体打击",
+            "verification": "核实现场警戒和吊索",
+            "citations": ["R1", "R2", "R3", "R4", "R5", "R6", "R1"]
+        }]
+    })
+    .to_string();
+    let bad_citation = serde_json::json!({
+        "items": [{
+            "hazardSource": "吊装坠落",
+            "hazardCategory": "energy",
+            "accidentType": "物体打击",
+            "verification": "核实现场警戒和吊索",
+            "citations": ["R7"]
+        }]
+    })
+    .to_string();
+    let transport = enable_model(
+        &mut shell,
+        vec![too_many_items, too_many_citations, bad_citation],
+    );
+    shell.open_risk_module();
+    shell.ensure_risk_loaded();
+    shell.risk.activity_name = "吊装".into();
+    shell.save_activity_form().unwrap();
+    shell.confirm_risk_activities().unwrap();
+    shell.set_risk_step(RiskStep::Evaluation);
+    shell.risk.model_reply.clear();
+
+    let overflow_items = shell.generate_shown_candidates().unwrap_err();
+    assert!(overflow_items.message.contains("字段无效"), "{}", overflow_items.message);
+    let overflow_citations = shell.generate_shown_candidates().unwrap_err();
+    assert!(
+        overflow_citations.message.contains("字段无效"),
+        "{}",
+        overflow_citations.message
+    );
+    let bad = shell.generate_shown_candidates().unwrap_err();
+    assert!(bad.message.contains("字段无效"), "{}", bad.message);
+    assert_eq!(transport.prompts.lock().unwrap().len(), 3);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn permit_lifecycle_runs_through_close() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "许可关闭企业");
+    shell.open_permit_module();
+    shell.ensure_permit_loaded();
+    let now = chrono::Local::now().timestamp_millis();
+    let start = now - 60 * 60 * 1000;
+    let end = now + 2 * 60 * 60 * 1000;
+    shell.permits.work_type_id = "wt-hot-work".into();
+    shell.permits.work_location = "一车间".into();
+    shell.permits.work_start = start.to_string();
+    shell.permits.work_end = end.to_string();
+    shell.permits.work_content = "管道动火".into();
+    shell.permits.applicant_name = "甲".into();
+    let permit_id = shell.create_permit_from_form().unwrap();
+    shell.select_permit(&permit_id).unwrap();
+    shell.permits.person_name = "乙".into();
+    shell.permits.person_employee_id = "001".into();
+    shell.permits.person_role = "作业人员".into();
+    shell.add_permit_person().unwrap();
+    shell.permits.cert_type = "动火作业".into();
+    shell.permits.cert_number = "0001".into();
+    shell.permits.cert_issue = start.to_string();
+    shell.permits.cert_expiry = end.to_string();
+    shell.add_permit_certificate().unwrap();
+
+    shell.permits.actor = "甲".into();
+    shell.permits.note = "提交审核".into();
+    assert_eq!(
+        shell
+            .transition_permit(vault_permits::WorkPermitAction::Submit)
+            .unwrap(),
+        vault_permits::WorkPermitStatus::Submitted
+    );
+    shell.permits.actor = "审核人".into();
+    shell.permits.note = "资质已核".into();
+    assert_eq!(
+        shell
+            .transition_permit(vault_permits::WorkPermitAction::Approve)
+            .unwrap(),
+        vault_permits::WorkPermitStatus::Approved
+    );
+    shell.permits.actor = "甲".into();
+    shell.permits.note = "开工".into();
+    assert_eq!(
+        shell
+            .transition_permit(vault_permits::WorkPermitAction::Start)
+            .unwrap(),
+        vault_permits::WorkPermitStatus::Executing
+    );
+    shell.permits.note = "完成关闭".into();
+    assert_eq!(
+        shell
+            .transition_permit(vault_permits::WorkPermitAction::Close)
+            .unwrap(),
+        vault_permits::WorkPermitStatus::Closed
+    );
+    let closed_again = shell
+        .transition_permit(vault_permits::WorkPermitAction::Start)
+        .unwrap_err();
+    assert!(!closed_again.message.is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn training_model_generation_sends_one_request() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "培训一次请求企业");
+    let stage1 = serde_json::json!({
+        "objectives": ["能够核对隔离"],
+        "knowledgePoints": ["动火隔离"],
+        "searchKeywords": ["动火"]
+    })
+    .to_string();
+    let transport = enable_model(&mut shell, vec![stage1]);
+    shell.open_training_module();
+    shell.ensure_training_loaded();
+    shell.training.topic = "动火作业安全".into();
+    shell.training.audience = "operator".into();
+    shell.training.duration = "60".into();
+    shell.create_training_from_form().unwrap();
+    shell.generate_training_stage1_from_model().unwrap();
+    assert_eq!(transport.prompts.lock().unwrap().len(), 1);
+    assert!(shell.training.current.as_ref().unwrap().stage1_output.is_some());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn right_panel_can_adopt_or_override_reasoning() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root, "推理面板企业");
+    shell.create_regulation("消防管理规定", None).unwrap();
+    let cited = shell
+        .create_article("第一条", "每月检查消防设施。")
+        .unwrap();
+    let target = shell
+        .create_article("第四条", "企业应当完成消防设施维修并留存验收记录。")
+        .unwrap();
+    shell.judge(&cited, ManualJudgment::Compliant).unwrap();
+    let company_id = shell.active_company().unwrap().id;
+    let data_path = PathBuf::from(shell.active_company().unwrap().data_path);
+    let evidence_id = uuid::Uuid::new_v4().to_string();
+    let bytes = b"test attachment bytes";
+    let sha = {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(bytes))
+    };
+    fs::create_dir_all(data_path.join("evidence")).unwrap();
+    fs::write(
+        data_path.join("evidence").join(format!("{evidence_id}.pdf")),
+        bytes,
+    )
+    .unwrap();
+    let note = "9月维修验收记录待复核";
+    let adopt_id = uuid::Uuid::new_v4().to_string();
+    let override_id = uuid::Uuid::new_v4().to_string();
+    let target_content = "企业应当完成消防设施维修并留存验收记录。";
+    let source_content = "每月检查消防设施。";
+    let hash = |text: &str| {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(text.as_bytes()))
+    };
+    let provenance = |log_target: &str| {
+        serde_json::json!({
+            "version": 1,
+            "promptVersion": "grounded-compliance-v1",
+            "modelId": "mock-api",
+            "modelUsed": "api",
+            "companyId": company_id,
+            "target": {"articleId": log_target, "contentHash": hash(target_content), "content": target_content},
+            "citations": [{
+                "articleId": cited, "contentHash": hash(source_content),
+                "regulationName": "消防管理规定", "articleNumber": "第一条", "title": "检查",
+                "content": source_content, "assessmentStatus": "compliant"
+            }],
+            "evidence": [{
+                "id": evidence_id, "articleId": target, "sha256": sha, "fileName": "维修验收记录.pdf",
+                "byteSize": bytes.len(), "mimeType": "application/pdf", "note": note, "createdAt": 50
+            }],
+            "suggestion": {"conclusion": false, "missingInformation": ["需要核对整改是否完成。"], "recommendedActions": ["补充维修验收记录。"]},
+            "generatedAt": 100
+        })
+    };
+    let conn = rusqlite::Connection::open(data_path.join("compliance-vault.db")).unwrap();
+    conn.execute(
+        "INSERT INTO article_evidence (id, company_id, article_id, file_name, storage_name, sha256, byte_size, mime_type, note, created_at)
+         VALUES (?1, ?2, ?3, '维修验收记录.pdf', ?4, ?5, ?6, 'application/pdf', ?7, 50)",
+        rusqlite::params![evidence_id, company_id, target, format!("{evidence_id}.pdf"), sha, bytes.len() as i64, note],
+    )
+    .unwrap();
+    for log_id in [&adopt_id, &override_id] {
+        conn.execute(
+            "INSERT INTO reasoning_logs (id, timestamp, target_article_id, target_article_content, model_used, conclusion, confidence, logic_chain, requires_manual_review, user_action, provenance_json)
+             VALUES (?1, 100, ?2, ?3, 'api', 'AI建议：不合规（待人工确认）', 0, '[]', 1, NULL, ?4)",
+            rusqlite::params![log_id, target, target_content, provenance(&target).to_string()],
+        )
+        .unwrap();
+    }
+    drop(conn);
+
+    shell.select_article(&target).unwrap();
+    assert_eq!(shell.reasoning_logs().len(), 2);
+    shell.adopt_selected_reasoning(&adopt_id).unwrap();
+    assert_eq!(shell.article_status_label(&target), Some("不合规"));
+    shell.select_article(&target).unwrap();
+    shell.desk.override_reason = "现场已整改，覆盖为合规".into();
+    shell.desk.override_compliant = true;
+    shell.override_selected_reasoning(&override_id).unwrap();
+    let conn = rusqlite::Connection::open(data_path.join("compliance-vault.db")).unwrap();
+    let action: String = conn
+        .query_row(
+            "SELECT user_action FROM reasoning_logs WHERE id = ?1",
+            [&override_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(action, "overridden");
+    drive_frame(&mut shell, 1100.0, 760.0);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn english_first_run_and_workbench_translate_primary_labels() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    shell.set_locale(crate::Locale::En);
+    assert_eq!(shell.tr("欢迎使用 EHS management system"), "Welcome to the EHS management system");
+    assert_eq!(shell.tr("开始使用"), "Get started");
+    drive_frame(&mut shell, 1100.0, 760.0);
+    company(&mut shell, &root, "English Co");
+    shell.set_locale(crate::Locale::En);
+    assert_eq!(shell.tr("法规"), "Regulations");
+    assert_eq!(shell.tr("条款"), "Articles");
+    assert_eq!(shell.tr("未判定"), "Undetermined");
+    assert_eq!(shell.tr("使用浅色"), "Use light theme");
+    assert_eq!(
+        shell.tr("用已配置模型生成后续候选"),
+        "Generate follow-up candidates with the configured model"
+    );
+    drive_frame(&mut shell, 1100.0, 760.0);
     let _ = fs::remove_dir_all(root);
 }

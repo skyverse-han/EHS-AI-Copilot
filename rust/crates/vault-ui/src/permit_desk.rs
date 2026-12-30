@@ -7,7 +7,7 @@ use std::process::Command;
 use chrono::{Local, NaiveDate, TimeZone};
 use vault_permits::{
     convert_cad_to_zones, generate_personnel_excel, get_weather_analysis, import_personnel_excel,
-    export_equipment_csv, parse_cad_file, read_equipment_file, sync_equipment,
+    parse_cad_file, read_equipment_file, sync_equipment, write_equipment_file,
     sync_external_system, CertificateInput, CompanySession, EquipmentAsset, EquipmentHttp,
     ExternalSystemConfig, ExternalSystemKind, FactoryZone, HttpResponse, LifecycleInput,
     MemoryStore, NewWorkPermit, PermitError, PermitListFilter, PersonnelInput, PersonnelRole,
@@ -473,11 +473,8 @@ impl ShellModel {
 
     pub fn export_equipment_file(&mut self, path: &Path) -> Result<(), AppError> {
         self.reload_permits()?;
-        let csv = export_equipment_csv(&self.permits.equipment);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).ok();
-        }
-        std::fs::write(path, csv).map_err(|_| self.note_permit(AppError::message("无法写入设备文件")))?;
+        write_equipment_file(path, &self.permits.equipment)
+            .map_err(|_| self.note_permit(AppError::message("无法写入设备文件")))?;
         self.permits.equipment_export_path = path.to_string_lossy().into_owned();
         self.ok_permit(format!("已导出设备：{}", path.display()));
         Ok(())
