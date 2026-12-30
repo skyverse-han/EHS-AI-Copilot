@@ -1859,5 +1859,9 @@
   "临时用电作业": "Temporary power",
   "管理人员": "Manager",
   "作业活动 {}\n风险条目 {}": "Work activities {}\nRisk items {}",
-  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}"
+  "重大风险 {}\n较大风险 {}\n一般风险 {}\n低风险 {}": "Major risk {}\nSignificant risk {}\nModerate risk {}\nLow risk {}",
+  "生成建议": "Generate suggestion",
+  "已跳过": "Skipped",
+  "请先选择不合规条款": "Select a non-compliant article first",
+  "该法规已纳入版本历史，不能删除。": "This regulation is in version history and cannot be deleted."
 }

@@ -31,6 +31,8 @@ mod settings_ui_tests;
 mod training_ui_tests;
 #[cfg(test)]
 mod window_gaps_tests;
+#[cfg(test)]
+mod library_gaps_tests;
 mod theme;
 mod view;
 mod workbench;

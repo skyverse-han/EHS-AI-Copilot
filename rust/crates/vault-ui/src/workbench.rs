@@ -46,6 +46,7 @@ pub fn show(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
         egui::CentralPanel::default().show(ctx, |ui| articles(ui, model, palette));
     }
     non_compliance_dialog(ctx, model, palette);
+    article_remediation_dialog(ctx, model, palette);
     crate::import_view::show(ctx, model, palette);
     crate::export_view::show(ctx, model, palette);
     crate::regulations_view::show(ctx, model, palette);
@@ -274,7 +275,9 @@ fn navigation(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
             let _ = model.open_regulation_metadata();
         }
         if ui.button(model.tr("批量删除")).clicked() {
-            let _ = model.delete_selected_regulations();
+            if let Err(error) = model.delete_selected_regulations() {
+                model.error = Some(error.message);
+            }
         }
     });
     ui.separator();
@@ -420,6 +423,13 @@ fn articles(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
                     let _ = model.delete_article_evidence_item(&item.id);
                 }
             });
+        }
+        if let Some(article_id) = model.desk.selected_article_id.clone() {
+            if model.article_status_label(&article_id) == Some("不合规")
+                && ui.button(model.tr("创建整改工单")).clicked()
+            {
+                let _ = model.open_article_remediation();
+            }
         }
     } else if let Some(text) = selected_text(model) {
         ui.label(RichText::new(snippet(&text, 180)).color(palette.text_primary));
@@ -632,6 +642,11 @@ fn details(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
         }
         ui.separator();
         ui.heading(RichText::new(model.tr("推理建议")).color(palette.text_heading));
+        if model.desk.selected_article_id.is_some()
+            && ui.button(model.tr("生成建议")).clicked()
+        {
+            let _ = model.generate_selected_reasoning();
+        }
         for line in model.reasoning_lines() {
             ui.label(RichText::new(model.tr(line)).color(palette.text_secondary).size(12.0));
         }
@@ -658,11 +673,15 @@ fn details(ui: &mut egui::Ui, model: &mut ShellModel, palette: Palette) {
                     if ui.button(model.tr("覆盖建议")).clicked() {
                         let _ = model.override_selected_reasoning(&log.id);
                     }
+                    if ui.button(model.tr("跳过")).clicked() {
+                        let _ = model.skip_selected_reasoning(&log.id);
+                    }
                 });
             } else if let Some(action) = &log.user_action {
                 let label = match action.as_str() {
                     "accepted" => crate::i18n::tr(model.locale, "已采纳"),
                     "overridden" => crate::i18n::tr(model.locale, "已覆盖"),
+                    "skipped" => crate::i18n::tr(model.locale, "已跳过"),
                     other => other.to_string(),
                 };
                 ui.label(RichText::new(label).color(palette.success).size(12.0));
@@ -774,6 +793,63 @@ fn non_compliance_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: P
         let _ = model.confirm_non_compliance();
     } else if action == 2 {
         model.cancel_non_compliance();
+    }
+}
+
+fn article_remediation_dialog(ctx: &egui::Context, model: &mut ShellModel, palette: Palette) {
+    if !model.article_remediation_open() {
+        return;
+    }
+    let mut action = 0;
+    egui::Window::new(model.tr("创建整改工单"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.label(RichText::new(model.tr("整改标题")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::singleline(&mut model.desk.article_rem_title).desired_width(360.0),
+            );
+            ui.label(RichText::new(model.tr("不合规情况描述 *")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::multiline(&mut model.desk.article_rem_description)
+                    .desired_rows(3)
+                    .desired_width(360.0),
+            );
+            ui.label(RichText::new(model.tr("整改负责人")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::singleline(&mut model.desk.article_rem_person).desired_width(360.0),
+            );
+            ui.label(RichText::new(model.tr("计划完成时间")).color(palette.text_secondary));
+            let deadline_hint = model.tr("例如 2026-12-31");
+            ui.add(
+                TextEdit::singleline(&mut model.desk.article_rem_deadline)
+                    .hint_text(deadline_hint)
+                    .desired_width(360.0),
+            );
+            ui.label(RichText::new(model.tr("整改措施")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::multiline(&mut model.desk.article_rem_plan)
+                    .desired_rows(2)
+                    .desired_width(360.0),
+            );
+            ui.label(RichText::new(model.tr("操作人")).color(palette.text_secondary));
+            ui.add(
+                TextEdit::singleline(&mut model.desk.article_rem_actor).desired_width(360.0),
+            );
+            ui.horizontal(|ui| {
+                if ui.button(model.tr("取消")).clicked() {
+                    action = 2;
+                }
+                if ui.button(model.tr("建立整改单")).clicked() {
+                    action = 1;
+                }
+            });
+        });
+    if action == 1 {
+        let _ = model.create_article_remediation();
+    } else if action == 2 {
+        model.close_article_remediation();
     }
 }
 

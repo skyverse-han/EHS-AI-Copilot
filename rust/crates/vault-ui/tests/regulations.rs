@@ -235,3 +235,75 @@ fn scope_dialog_requires_confirmation_for_contradictory_dates() {
         .iter()
         .any(|report| report.content == first));
 }
+
+#[test]
+fn version_history_refuses_regulation_delete_with_the_original_sentence() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    let old = shell.create_regulation("合成设备检修规程", None).unwrap();
+    shell
+        .create_article("第一条", "开展设备检修前，应当切断电源。")
+        .unwrap();
+    let newer = shell.create_regulation("合成设备检修规程", None).unwrap();
+    shell
+        .create_article("第一条", "开展设备检修前，应当切断电源、加锁并验电。")
+        .unwrap();
+    shell
+        .link_versions(&old, &newer, "2022 版", "2026 版")
+        .unwrap();
+    shell.toggle_file_selection(&old);
+    let error = shell.delete_selected_regulations().unwrap_err();
+    assert_eq!(error.message, "该法规已纳入版本历史，不能删除。");
+    assert!(shell.regulations().iter().any(|file| file.id == old));
+}
+
+#[test]
+fn version_citation_impact_shows_the_training_task_name() {
+    let root = sandbox();
+    let mut shell = ShellModel::boot(&root).unwrap();
+    company(&mut shell, &root);
+    let old = shell.create_regulation("合成设备检修规程", None).unwrap();
+    let old_first = shell
+        .create_article("第一条", "开展设备检修前，应当切断电源。")
+        .unwrap();
+    shell.judge(&old_first, ManualJudgment::Compliant).unwrap();
+    let newer = shell.create_regulation("合成设备检修规程", None).unwrap();
+    shell
+        .create_article("第一条", "开展设备检修前，应当切断电源、加锁并验电。")
+        .unwrap();
+
+    shell.open_training_module();
+    shell.ensure_training_loaded();
+    let data_path = PathBuf::from(shell.active_company().unwrap().data_path);
+    let conn = rusqlite::Connection::open(data_path.join("compliance-vault.db")).unwrap();
+    conn.execute(
+        "INSERT INTO st_training_jobs(id, created_at, updated_at, input, stage, status, stage2_output)
+         VALUES ('training-1', 1, 1, ?1, 2, 'paused', ?2)",
+        rusqlite::params![
+            r#"{"topic":"检修断电培训","audience":"operator","duration":30}"#,
+            format!(
+                r#"{{"regulations":[{{"name":"合成设备检修规程","article":"第一条","summary":"开展设备检修前，应当切断电源。","articleId":"{old_first}","contentHash":"abc"}}],"accidentCases":[],"standards":[],"structureNotes":[]}}"#
+            ),
+        ],
+    )
+    .unwrap();
+
+    shell
+        .link_versions(&old, &newer, "2022 版", "2026 版")
+        .unwrap();
+    let changed = shell.version_change_id("changed").unwrap();
+    shell.select_version_change(&changed).unwrap();
+    assert!(shell
+        .selected_impact_kinds()
+        .iter()
+        .any(|kind| kind == "training"));
+    shell.open_versions();
+    drive_frame(&mut shell, 1280.0, 800.0);
+    let painted = shell.painted_version_lines().join("\n");
+    assert!(
+        painted.contains("检修断电培训"),
+        "training task name missing from {painted}"
+    );
+    assert!(painted.contains("培训任务"), "{painted}");
+}
